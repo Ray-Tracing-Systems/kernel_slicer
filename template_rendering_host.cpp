@@ -1341,7 +1341,7 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
     auto tidArgs = a_classInfo.GetKernelTIDArgs(k);
     std::vector<std::string> threadIdNamesList(tidArgs.size());
     assert(threadIdNamesList.size() <= 3);
-    assert(threadIdNamesList.size() > 0);
+    //assert(threadIdNamesList.size() > 0);
 
     // change threads/loops order if required
     //

@@ -371,7 +371,7 @@
             "name"   : "Launch (app_31/Slang)",
             "type"   : "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/cmake-build-release/kslicer",
+            "program": "${workspaceFolder}/cmake-build-debug/kslicer",
             "args"   : ["${workspaceFolder}/apps/31_gp_textured_cube/kmake.json",
                         "-DKERNEL_SLICER",
                         "-v"],
