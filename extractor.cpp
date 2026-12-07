@@ -162,29 +162,38 @@ public:
         func.name = baseClassName + "_" + func.name;
     }
 
-    const std::string fsrc = kslicer::GetRangeSourceCode(f->getSourceRange(), m_compiler);
-    if(fsrc.find("{") == std::string::npos) // if don't have full source code in this node, just decl, need to obtain correct node
+    const auto* memberCall = clang::dyn_cast<clang::CXXMemberCallExpr>(call);
+    auto* recordDecl = memberCall != nullptr ? memberCall->getRecordDecl() : nullptr;
+    std::string typeName;
+    if(recordDecl != nullptr)
+    {
+      const auto* pType = kslicer::GetTypeForDecl(recordDecl);
+      const auto qt = pType->getLocallyUnqualifiedSingleStepDesugaredType();
+      typeName = kslicer::CleanTypeName(qt.getAsString());
+    }
+
+    const auto pPrefix = m_patternImpl.composPrefix.find(typeName);
+    if(pPrefix != m_patternImpl.composPrefix.end())
+    {
+      func.name = pPrefix->second + "_" + func.name;
+      func.hasPrefix = true;
+      func.prefixName = pPrefix->second;
+
+      // Resolve the override of the exact overload selected by Clang.
+      const auto* method = memberCall->getMethodDecl();
+      if(method->isVirtual() && m_patternImpl.composImplASTNode != nullptr)
+      {
+        if(const auto* overrider = method->getCorrespondingMethodInClass(m_patternImpl.composImplASTNode))
+          f = overrider;
+      }
+      if(const auto* definition = f->getDefinition())
+        f = definition;
+    }
+    else if(kslicer::GetRangeSourceCode(f->getSourceRange(), m_compiler).find("{") == std::string::npos)
     {
       auto pNodeByDecl = m_patternImpl.allMemberFunctions.find(func.name);
       if(pNodeByDecl != m_patternImpl.allMemberFunctions.end())
         f = pNodeByDecl->second;
-      else if (clang::isa<clang::CXXMemberCallExpr>(call)) // try to find composed functions
-      {
-        clang::CXXRecordDecl* recordDecl = clang::dyn_cast<clang::CXXMemberCallExpr>(call)->getRecordDecl();
-        const auto pType    = kslicer::GetTypeForDecl(recordDecl);
-        const auto qt       = pType->getLocallyUnqualifiedSingleStepDesugaredType();
-        const auto typeName = kslicer::CleanTypeName(qt.getAsString());
-
-        const auto pPrefix  = m_patternImpl.composPrefix.find(typeName);
-        if(pPrefix != m_patternImpl.composPrefix.end()) {
-          func.name        = pPrefix->second + "_" + func.name;
-          func.hasPrefix   = true;
-          func.prefixName  = pPrefix->second;
-          auto pNodeByDecl = m_patternImpl.allMemberFunctions.find(func.name);
-          if(pNodeByDecl != m_patternImpl.allMemberFunctions.end())
-            f = pNodeByDecl->second;
-        }
-      }
     }
 
     func.astNode   = f;
@@ -216,38 +225,11 @@ public:
     else if(func.isKernel)
       return true;
 
-    if(func.isMember && clang::isa<clang::CXXMemberCallExpr>(call)) // currently we support export for members of current class only
+    if(func.isMember && memberCall != nullptr && !func.hasPrefix)
     {
-      clang::CXXRecordDecl* recordDecl = clang::dyn_cast<clang::CXXMemberCallExpr>(call)->getRecordDecl();
-      const auto pType    = kslicer::GetTypeForDecl(recordDecl);
-      const auto qt       = pType->getLocallyUnqualifiedSingleStepDesugaredType();
-      const auto typeName = kslicer::CleanTypeName(qt.getAsString());
-      const auto pPrefix  = m_patternImpl.composPrefix.find(typeName);
-
       const bool isRTX    = kslicer::IsAccelStruct(typeName) && (func.name.find("RayQuery_") != std::string::npos);
 
-      if(pPrefix != m_patternImpl.composPrefix.end())
-      {
-        if(func.name.find(pPrefix->second) == std::string::npos) { // please see code upper, probably we already changed the name if it is a member function
-          func.name        = pPrefix->second + "_" + func.name;
-          func.hasPrefix   = true;
-          func.prefixName  = pPrefix->second;
-        }
-        // a composed class may be a hierarchy: the merged function list holds the most derived implementation,
-        // which is what a (virtual) call on the composed object executes
-        auto pMerged = m_patternImpl.allMemberFunctions.find(func.name);
-        if(pMerged != m_patternImpl.allMemberFunctions.end() && pMerged->second != func.astNode)
-        {
-          const std::string msrc = kslicer::GetRangeSourceCode(pMerged->second->getSourceRange(), m_compiler);
-          if(msrc.find("{") != std::string::npos)
-          {
-            func.astNode  = pMerged->second;
-            func.srcRange = func.astNode->getSourceRange();
-            func.srcHash  = kslicer::GetHashOfSourceRange(func.srcRange);
-          }
-        }
-      }
-      else if(func.isVirtual && typeName != m_patternImpl.mainClassName && m_patternImpl.mainClassNames.find(typeName) == m_patternImpl.mainClassNames.end()) 
+      if(func.isVirtual && typeName != m_patternImpl.mainClassName && m_patternImpl.mainClassNames.find(typeName) == m_patternImpl.mainClassNames.end())
       {
         if(isRTX)
           return true;  // do not process HW accelerated 'RayQuery_' calls

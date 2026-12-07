@@ -1,0 +1,10 @@
+{
+    "mainClass": "TestClass",
+    "options": {
+        "-composInterface": "IOperation",
+        "-composImplementation": "Operation"
+    },
+    "source": ["test_class.cpp"],
+    "includeIgnore": ["../../LiteMath", "../../LiteMathAux"],
+    "defines": {"KERNEL_SLICER": ""}
+}

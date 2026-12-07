@@ -1827,6 +1827,7 @@ namespace kslicer
     
     kslicer::umap<std::string, std::string> composPrefix;
     kslicer::uset<std::string>              composIntersection;
+    const clang::CXXRecordDecl* composImplASTNode = nullptr;
     const clang::CXXRecordDecl* mainClassASTNode = nullptr;
     std::vector<const clang::CXXConstructorDecl* > ctors;
     std::string shaderFolderPrefix = "";

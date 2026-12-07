@@ -979,6 +979,7 @@ int main(int argc, const char **argv)
     }
 
     std::string composMemberName = kslicer::PerformClassComposition(firstPassData.rv.mci, pComposAPI->second, pComposImpl->second);     // perform class composition
+    inputCodeInfo.composImplASTNode = pComposImpl->second.astNode;
     for(const auto& name : composClassNames)
       inputCodeInfo.composPrefix[name] = composMemberName;
     
