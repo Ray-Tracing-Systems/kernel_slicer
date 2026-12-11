@@ -83,7 +83,7 @@ Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `reduction` | Reduction to a class member (`+=`, `min`, `max`), also over arrays | ✅ | ✅ | ✅ | ✅ | 003, app 04 |
+| `reduction` | Reduction to a class member (`+=`, `min`, `max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | ✅ | ✅ | 003, 101, 102, app 04 |
 | `reduce_add` | `LiteMath::ReduceAdd` into a buffer | ✅ | ❌ | ✅ | ❔ | 045 |
 | `scan` | `std::exclusive_scan`, `std::inclusive_scan` | ✅ | ✅ | ❌ | ✅ | 023, 024 |
 | `sort` | `std::sort` with a lambda comparator | ✅ | ✅ | ❌ | 🟡¹² | 025, 026 |

@@ -1028,14 +1028,8 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
         continue;
       }
 
-      auto p = subjToRedArray.find(var.second.arrayName);
-      if(p != subjToRedArray.end())
-        p->second.arrayTmpBufferNames.push_back(var.second.tmpVarName);
-      else
-      {
+      if(subjToRedArray.find(var.second.arrayName) == subjToRedArray.end()) // all accesses to the same array share temp buffers, one for each element
         subjToRedArray[var.second.arrayName] = var.second;
-        subjToRedArray[var.second.arrayName].arrayTmpBufferNames.push_back(var.second.tmpVarName);
-      }
     }
 
     bool needFinishReductionPass = false;

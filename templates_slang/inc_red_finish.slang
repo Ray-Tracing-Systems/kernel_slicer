@@ -39,9 +39,9 @@
     {% for redvar in Kernel.ArrsToRed %}              {# /* begin put subgroup */ #}
     {% for index in range(redvar.ArraySize) %}        {# /* begin put subgroup */ #}
     {% if redvar.BinFuncForm %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Op}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{offset}}]) );
+    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Op2}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}]) );
     {% else %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{offset}}] );
+    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op2}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}] );
     {% endif %}
     {% endfor %}                                      {# /* end put subgroup here */ #}
     {% endfor %}                                      {# /* end put subgroup here */ #}
@@ -86,12 +86,14 @@
     {% endif %}
     {% endfor %}
     {% for redvar in Kernel.ArrsToRed %}
-    {% for outName in redvar.OutTempNameA %}
     {% if redvar.SupportAtomic %}
+    {% for index in range(redvar.ArraySize) %}
     {{redvar.AtomicOp}}(ubo[0].{{redvar.Name}}[{{loop.index}}], {{redvar.Name}}Shared[{{loop.index}}][0]);
-    {% else %}
-    {{ outName }}[offset] = {{redvar.Name}}Shared[{{loop.index}}][0]; // finish reduction in subsequent kernel passes
-    {% endif %}
     {% endfor %}
+    {% else %}
+    {% for outName in redvar.OutTempNameA %}
+    {{ outName }}[offset] = {{redvar.Name}}Shared[{{loop.index}}][0]; // finish reduction in subsequent kernel passes
+    {% endfor %}
+    {% endif %}
     {% endfor %}
   }

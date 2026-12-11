@@ -1,0 +1,8 @@
+{
+    "variants": [
+        {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
+        {"name": "slang_sg", "backend": "slang", "kmake": "kmake.json", "options": {"-enableSubgroup": 1}},
+        {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
+        {"name": "glsl_sg", "backend": "glsl", "kmake": "kmake.json", "options": {"-enableSubgroup": 1}}
+    ]
+}

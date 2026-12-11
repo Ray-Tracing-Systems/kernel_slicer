@@ -109,9 +109,9 @@ void main()
     {% if not redvar.SupportAtomic %}
     {% for index in range(redvar.ArraySize) %}        {# /* begin put subgroup */ #}
     {% if redvar.BinFuncForm %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Op}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{offset}}]) );
+    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Op2}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}]) );
     {% else %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{offset}}] );
+    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op2}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}] );
     {% endif %}
     {% endfor %}                                      {# /* end put subgroup here */ #}
     {% endif %}

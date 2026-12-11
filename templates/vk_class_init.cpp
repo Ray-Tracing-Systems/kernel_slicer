@@ -110,21 +110,23 @@ void {{MainClassName}}{{MainClassSuffix}}::InitVulkanObjects(VkDevice a_device, 
   auto queueAllFID = vk_utils::getQueueFamilyIndex(m_physicalDevice, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT);
   {% endif %}
   {% for ScnObj in SceneMembers %}
-  uint32_t userRestrictions[4];
-  this->SceneRestrictions(userRestrictions);
-  uint32_t maxMeshes            = userRestrictions[0];
-  uint32_t maxTotalVertices     = userRestrictions[1];
-  uint32_t maxTotalPrimitives   = userRestrictions[2];
-  uint32_t maxPrimitivesPerMesh = userRestrictions[3];
+  {
+    uint32_t userRestrictions[4];
+    this->SceneRestrictions(userRestrictions);
+    uint32_t maxMeshes            = userRestrictions[0];
+    uint32_t maxTotalVertices     = userRestrictions[1];
+    uint32_t maxTotalPrimitives   = userRestrictions[2];
+    uint32_t maxPrimitivesPerMesh = userRestrictions[3];
   {% if ScnObj.HasIntersectionShader or ForceProxy %}
-  auto {{ScnObj.Name}}Old = {{ScnObj.Name}}; // save user implementation
+    auto {{ScnObj.Name}}Old = {{ScnObj.Name}}; // save user implementation
   {% endif %}
-  {{ScnObj.Name}} = std::shared_ptr<ISceneObject>(CreateVulkanRTX(a_device, a_physicalDevice, queueAllFID, m_ctx.pCopyHelper,
-                                                             maxMeshes, maxTotalVertices, maxTotalPrimitives, maxPrimitivesPerMesh, true, {{ScnObj.HasIntersectionShader}}),
-                                                             [](ISceneObject *p) { DeleteSceneRT(p); } );
+    {{ScnObj.Name}} = std::shared_ptr<ISceneObject>(CreateVulkanRTX(a_device, a_physicalDevice, queueAllFID, m_ctx.pCopyHelper,
+                                                               maxMeshes, maxTotalVertices, maxTotalPrimitives, maxPrimitivesPerMesh, true, {{ScnObj.HasIntersectionShader}}),
+                                                               [](ISceneObject *p) { DeleteSceneRT(p); } );
   {% if ScnObj.HasIntersectionShader or ForceProxy %}
-  {{ScnObj.Name}} = std::make_shared<RTX_Proxy>({{ScnObj.Name}}Old, {{ScnObj.Name}}{% if ScnObj.HasIntersectionShader2 %}, true{% endif %}); // wrap both user and RTX implementation with proxy object 
+    {{ScnObj.Name}} = std::make_shared<RTX_Proxy>({{ScnObj.Name}}Old, {{ScnObj.Name}}{% if ScnObj.HasIntersectionShader2 %}, true{% endif %}); // wrap both user and RTX implementation with proxy object 
   {% endif %}
+  }
   {% endfor %}
   {% if UseSubGroups %}
   if((m_ctx.subgroupProps.supportedOperations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) == 0)
@@ -152,7 +154,7 @@ static uint32_t ComputeReductionAuxBufferElements(uint32_t whole_size, uint32_t 
     whole_size  = (whole_size + wg_size - 1) / wg_size;
     sizeTotal  += std::max<uint32_t>(whole_size, 1);
   }
-  return sizeTotal;
+  return std::max<uint32_t>(sizeTotal, 1); // kernel of a single work group still writes 1 element
 }
 
 VkBufferUsageFlags {{MainClassName}}{{MainClassSuffix}}::GetAdditionalFlagsForUBO() const

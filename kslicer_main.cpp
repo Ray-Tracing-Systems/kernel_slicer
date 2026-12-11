@@ -1190,10 +1190,31 @@ int main(int argc, const char **argv)
     if(kernel.hasFinishPass) // add additional buffers for reduction
     {
       uint32_t buffNumber = 0;
+      kslicer::umap<std::string, std::vector<std::string> > arrayBuffers; // array name => one buffer for each array element
       for(auto& redVar : kernel.subjectedToReduction)
       {
         if(inputCodeInfo.pShaderCC->SupportAtomicGlobal(redVar.second))
           continue;
+
+        if(redVar.second.leftIsArray) // any access to array ('m_arr[0]', 'm_arr[i]', ...) reduces all its elements
+        {
+          auto p = arrayBuffers.find(redVar.second.arrayName);
+          if(p == arrayBuffers.end())
+          {
+            std::vector<std::string> names(redVar.second.arraySize);
+            for(auto& name : names)
+            {
+              std::stringstream strOut;
+              strOut << "tmpred" << buffNumber << redVar.second.GetSizeOfDataType();
+              inputCodeInfo.AddTempBufferToKernel(strOut.str(), redVar.second.dataType, kernel);
+              name = strOut.str();
+              buffNumber++;
+            }
+            p = arrayBuffers.insert({redVar.second.arrayName, names}).first;
+          }
+          redVar.second.arrayTmpBufferNames = p->second;
+          continue;
+        }
 
         std::stringstream strOut;
         strOut << "tmpred" << buffNumber << redVar.second.GetSizeOfDataType();

@@ -1413,12 +1413,25 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
     // identify wherther we nedd to add reduction pass after current kernel
     //
     json reductionVarNames = std::vector<json>();
+    kslicer::uset<std::string> redArraysDone;
     for(const auto& var : k.subjectedToReduction)
     {
-      if(!a_classInfo.pShaderCC->SupportAtomicGlobal(var.second))
+      if(a_classInfo.pShaderCC->SupportAtomicGlobal(var.second))
+        continue;
+
+      std::vector<std::string> buffNames = {var.second.tmpVarName};
+      if(var.second.leftIsArray) // all accesses to the same array share temp buffers, one for each element
+      {
+        if(redArraysDone.find(var.second.arrayName) != redArraysDone.end())
+          continue;
+        redArraysDone.insert(var.second.arrayName);
+        buffNames = var.second.arrayTmpBufferNames;
+      }
+
+      for(const auto& name : buffNames)
       {
         json varData;
-        varData["Name"] = var.second.tmpVarName;
+        varData["Name"] = name;
         varData["Type"] = kslicer::CleanTypeName(var.second.dataType);
         reductionVarNames.push_back(varData);
       }
