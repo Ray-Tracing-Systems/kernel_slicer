@@ -143,6 +143,7 @@ rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS:
 | `gp_namespaces` | `LiteRS` and `LiteMath` names with and without namespace (`using`, namespace alias, argument dependent lookup) | ✅ | ✅ | ❌ | ✅ | 081 |
 | `gp_resize` | `ResizeGraphicsTargets()` after host image resize, before recording commands; preserves scene buffers and updates target descriptors | ✅ | ✅ | ❌ | ❔ | 080 |
 | `gp_raw_uint4` | Raw `Image2D<uint4>` attachments (`RGBA32_UINT`), `uint4` pixel outputs, mixed float/uint MRT and `clearUintColor`; integer attachments ignore blending | ✅ | ✅ | ❌ | ❌ | 082 |
+| `gp_flat_varyings` | Not interpolated data of shaders: `VS(..., V* a_out, F* a_flat)`, `PS(const V& a_in, const F& a_flat)`; fields of `F` (`int`, `uint`, `int2-4`, `uint2-4`, float types) are taken from the first vertex of a triangle (Vulkan provoking vertex), also after clipping; integer fields in `V` are an error | ✅ | ✅ | ❌ | ✅ | 103 |
 
 ### Ray tracing and virtual functions
 

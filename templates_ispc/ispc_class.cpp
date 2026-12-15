@@ -292,7 +292,7 @@ protected:
 
   void {{Draw.Name}}_ISPC(LiteRS::Pipeline& a_pipe, const uint32_t* a_indices, uint32_t a_num, uint32_t a_instNum, const std::tuple<{% for Arg in Draw.UserArgs %}{{Arg.Type}}{% if not loop.is_last %}, {% endif %}{% endfor %}>& a_args)
   {
-    using V = LiteRS::detail::FloatArray<{{Draw.NumFloats}}>;
+    using V = {{Draw.VertexType}}; // varyings and not interpolated data as arrays of floats
     static_assert(sizeof(ispc::{{Draw.Name}}_Tri) == sizeof(LiteRS::detail::Triangle<V>), "different layout of triangle in C++ and ISPC");
     [[maybe_unused]] const auto& args = a_args;
     {% for Arg in Draw.UserArgs %}

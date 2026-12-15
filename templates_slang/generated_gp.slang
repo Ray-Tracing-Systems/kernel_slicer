@@ -13,6 +13,9 @@ struct GPVertexOut // output of vertex shader and input of pixel shader, must be
   {% if Kernel.GPHasVaryings %}
   {{Kernel.GPVaryings}} v : VARYINGS;
   {% endif %}
+  {% if Kernel.GPHasFlat %}
+  nointerpolation {{Kernel.GPFlat}} f : FLAT; // not interpolated: values of the first vertex of a triangle
+  {% endif %}
 };
 
 {% if Kernel.GPStage == 1 %}
@@ -28,7 +31,7 @@ struct KernelArgs
 GPVertexOut main(uint a_vertexId : SV_VertexID, {% if Kernel.GPInstanced %}uint a_instanceId : SV_InstanceID, {% endif %}uniform KernelArgs kgenArgs)
 {
   GPVertexOut res;
-  res.pos = {{Kernel.GPFuncName}}(a_vertexId{% if Kernel.GPInstanced %}, a_instanceId{% endif %}{% for UserArg in Kernel.UserArgs %}, kgenArgs.{{UserArg.Name}}{% endfor %}{% if Kernel.GPHasVaryings %}, res.v{% endif %});
+  res.pos = {{Kernel.GPFuncName}}(a_vertexId{% if Kernel.GPInstanced %}, a_instanceId{% endif %}{% for UserArg in Kernel.UserArgs %}, kgenArgs.{{UserArg.Name}}{% endfor %}{% if Kernel.GPHasVaryings %}, res.v{% endif %}{% if Kernel.GPHasFlat %}, res.f{% endif %});
   return res;
 }
 {% else %}
@@ -50,12 +53,12 @@ GPPixelOut main(GPVertexOut a_in)
 {
   GPPixelOut res;
   {% if Kernel.GPOutputIsStruct %}
-  const {{Kernel.GPOutputType}} psOut = {{Kernel.GPFuncName}}(a_in.v);
+  const {{Kernel.GPOutputType}} psOut = {{Kernel.GPFuncName}}(a_in.v{% if Kernel.GPHasFlat %}, a_in.f{% endif %});
   {% for Out in Kernel.GPOutputs %}
   res.{{Out.Name}} = {% if Out.PackRGBA8 %}GPPackRGBA8(psOut.{{Out.Name}}){% else %}psOut.{{Out.Name}}{% endif %};
   {% endfor %}
   {% else %}
-  res.color0 = {% if Kernel.GPOutputs.0.PackRGBA8 %}GPPackRGBA8({{Kernel.GPFuncName}}(a_in.v)){% else %}{{Kernel.GPFuncName}}(a_in.v){% endif %};
+  res.color0 = {% if Kernel.GPOutputs.0.PackRGBA8 %}GPPackRGBA8({{Kernel.GPFuncName}}(a_in.v{% if Kernel.GPHasFlat %}, a_in.f{% endif %})){% else %}{{Kernel.GPFuncName}}(a_in.v{% if Kernel.GPHasFlat %}, a_in.f{% endif %}){% endif %};
   {% endif %}
   return res;
 }

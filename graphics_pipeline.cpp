@@ -339,6 +339,90 @@ void kslicer::ProcessGraphicsPipelines(MainClassInfo& a_codeInfo, const clang::C
   }
 }
 
+/// kind of a field of varyings: float types (float, float2, float3, float4) or 32-bit integers (int, uint, int2-4, uint2-4);
+/// interpolated varyings 'V' may have float fields only, not interpolated data 'F' (the value of the first vertex of a triangle,
+/// as 'Flat' in Vulkan with the default provoking vertex) may have both
+enum class VARYING_KIND { INVALID = 0, FLOAT = 1, INTEGER = 2 };
+
+static VARYING_KIND VaryingFieldKind(clang::QualType a_type)
+{
+  a_type = a_type.getCanonicalType().getUnqualifiedType();
+  if(const clang::BuiltinType* pBuiltin = a_type->getAs<clang::BuiltinType>())
+  {
+    if(pBuiltin->getKind() == clang::BuiltinType::Float)
+      return VARYING_KIND::FLOAT;
+    if(pBuiltin->getKind() == clang::BuiltinType::Int || pBuiltin->getKind() == clang::BuiltinType::UInt)
+      return VARYING_KIND::INTEGER;
+    return VARYING_KIND::INVALID;
+  }
+  std::string name = a_type.getAsString();
+  for(const std::string& prefix : {"struct ", "class ", "LiteMath::"})
+    ReplaceFirst(name, prefix, "");
+  if(name == "float2" || name == "float3" || name == "float4")
+    return VARYING_KIND::FLOAT;
+  if(name == "int2" || name == "int3" || name == "int4" || name == "uint2" || name == "uint3" || name == "uint4")
+    return VARYING_KIND::INTEGER;
+  return VARYING_KIND::INVALID;
+}
+
+/// pointee of parameter a_index of a function if it is a pointer to a struct, null type otherwise
+static clang::QualType StructPointee(const clang::FunctionDecl* a_func, int a_index)
+{
+  if(a_func == nullptr || a_index < 0 || a_index >= int(a_func->getNumParams()))
+    return clang::QualType();
+  const clang::QualType type = a_func->getParamDecl(unsigned(a_index))->getType();
+  if(!type->isPointerType() || !type->getPointeeType()->isRecordType())
+    return clang::QualType();
+  return type->getPointeeType();
+}
+
+/// types of varyings 'V' and of not interpolated data 'F' of shaders (see KernelInfo::gpFlat), null types if there are no such data:
+/// 'VS(..., V* a_out)', 'VS(..., V* a_out, F* a_flat)', 'PS(const V& a_in)', 'PS(const V& a_in, const F& a_flat)'
+static void VaryingsTypes(const kslicer::KernelInfo& a_kernel, clang::QualType& a_varyings, clang::QualType& a_flat)
+{
+  a_varyings = clang::QualType();
+  a_flat     = clang::QualType();
+  const clang::CXXMethodDecl* pFunc = a_kernel.astNode;
+  if(pFunc == nullptr)
+    return;
+  const int numParams = int(pFunc->getNumParams());
+  if(a_kernel.gpStage == kslicer::GP_STAGE::VERTEX)
+  {
+    if(a_kernel.gpFlat)
+    {
+      a_varyings = StructPointee(pFunc, numParams - 2);
+      a_flat     = StructPointee(pFunc, numParams - 1);
+    }
+    else if(numParams >= 2 && pFunc->getParamDecl(unsigned(numParams-1))->getType()->isPointerType())
+      a_varyings = pFunc->getParamDecl(unsigned(numParams-1))->getType()->getPointeeType();
+  }
+  else if(a_kernel.gpStage == kslicer::GP_STAGE::PIXEL && numParams >= 1)
+  {
+    a_varyings = pFunc->getParamDecl(0)->getType().getNonReferenceType();
+    if(numParams == 2)
+      a_flat = pFunc->getParamDecl(1)->getType().getNonReferenceType();
+  }
+}
+
+/// checks types of fields of varyings (only float types) and of not interpolated data (float and integer types)
+static void CheckVaryingFields(clang::QualType a_type, bool a_flat, const kslicer::MainClassInfo& a_codeInfo, const clang::SourceManager& sm)
+{
+  const clang::RecordDecl* pRecord = a_type.isNull() ? nullptr : a_type->getAsRecordDecl();
+  if(pRecord == nullptr)
+    return;
+  for(const clang::FieldDecl* pField : pRecord->fields())
+  {
+    const VARYING_KIND kind = VaryingFieldKind(pField->getType());
+    const std::string  what = "LiteRS: field '" + pField->getNameAsString() + "' of '" + pRecord->getNameAsString() + "' has type '" + pField->getType().getAsString() + "'; ";
+    if(kind == VARYING_KIND::INVALID)
+      kslicer::PrintError(what + (a_flat ? "not interpolated data may have float, float2-4, int, uint, int2-4, uint2-4 fields" :
+                                           "varyings may have float, float2, float3, float4 fields"), pField->getSourceRange(), sm);
+    else if(kind == VARYING_KIND::INTEGER && !a_flat)
+      kslicer::PrintError(what + "integers are not interpolated, put them to the second struct of shaders: "
+                          "'VS(..., V* a_out, F* a_flat)', 'PS(const V& a_in, const F& a_flat)'", pField->getSourceRange(), sm);
+  }
+}
+
 bool kslicer::ProcessGraphicsCommands(MainFuncInfo& a_mainFunc, MainClassInfo& a_codeInfo, const clang::CompilerInstance& a_compiler)
 {
   const clang::FunctionDecl* pDef = nullptr;
@@ -420,6 +504,32 @@ bool kslicer::ProcessGraphicsCommands(MainFuncInfo& a_mainFunc, MainClassInfo& a
       a_mainFunc.UsedKernels.insert(shaderName);
     }
 
+    // not interpolated data: 'VS(..., V* a_out, F* a_flat)' and 'PS(const V& a_in, const F& a_flat)'; fields of varyings
+    //
+    if(cmd.psKernel != "")
+    {
+      auto pVS = a_codeInfo.allKernels.find(cmd.vsKernel);
+      auto pPS = a_codeInfo.allKernels.find(cmd.psKernel);
+      if(pVS != a_codeInfo.allKernels.end() && pPS != a_codeInfo.allKernels.end() && pVS->second.astNode != nullptr && pPS->second.astNode != nullptr)
+      {
+        const int  vsParams = int(pVS->second.astNode->getNumParams());
+        const bool flat     = (pPS->second.astNode->getNumParams() == 2);
+        if(flat && (StructPointee(pVS->second.astNode, vsParams - 1).isNull() || StructPointee(pVS->second.astNode, vsParams - 2).isNull()))
+          kslicer::PrintError("LiteRS: pixel shader '" + cmd.psKernel + "' gets not interpolated data, so vertex shader '" + cmd.vsKernel +
+                              "' must be 'float4 " + cmd.vsKernel + "(..., V* a_out, F* a_flat) const'", call->getSourceRange(), sm);
+        if(pVS->second.gpFlatChecked && pVS->second.gpFlat != flat)
+          kslicer::PrintError("LiteRS: vertex shader '" + cmd.vsKernel + "' is used with pixel shaders with and without not interpolated data, this is not supported", call->getSourceRange(), sm);
+        pVS->second.gpFlat        = flat;
+        pVS->second.gpFlatChecked = true;
+        pPS->second.gpFlat        = flat;
+
+        clang::QualType varType, flatType;
+        VaryingsTypes(pVS->second, varType, flatType);
+        CheckVaryingFields(varType,  false, a_codeInfo, sm);
+        CheckVaryingFields(flatType, true,  a_codeInfo, sm);
+      }
+    }
+
     GPDrawInfo draw;
     draw.pipeline    = cmd.pipeline;
     draw.vsKernel    = cmd.vsKernel;
@@ -488,20 +598,21 @@ bool kslicer::ProcessGraphicsCommands(MainFuncInfo& a_mainFunc, MainClassInfo& a
 
 void kslicer::PrepareGraphicsKernel(KernelInfo& a_kernel)
 {
-  if(a_kernel.gpStage == GP_STAGE::PIXEL) // 'PS(const V& a_in)': input comes from rasterizer
+  if(a_kernel.gpStage == GP_STAGE::PIXEL) // 'PS(const V& a_in[, const F& a_flat])': input comes from rasterizer
   {
     a_kernel.args.clear();
     return;
   }
 
-  // 'VS(uint32_t a_vertexId, [uint32_t a_instanceId,] Args..., V* a_out)': vertex and instance ids come from rasterizer,
+  // 'VS(uint32_t a_vertexId, [uint32_t a_instanceId,] Args..., V* a_out[, F* a_flat])': vertex and instance ids come from rasterizer,
   // varyings go to rasterizer; other args are push constants
   //
   std::vector<KernelInfo::ArgInfo> args;
+  const size_t outputs = a_kernel.gpFlat ? 2 : 1; // 'V* a_out' or 'V* a_out, F* a_flat'
   for(size_t i = a_kernel.gpInstanced ? 2 : 1; i < a_kernel.args.size(); i++)
   {
-    const bool isLast = (i + 1 == a_kernel.args.size());
-    if(isLast && a_kernel.args[i].IsPointer())
+    const bool isOutput = (i + outputs >= a_kernel.args.size());
+    if(isOutput && a_kernel.args[i].IsPointer())
       continue;
     args.push_back(a_kernel.args[i]);
   }
@@ -580,32 +691,49 @@ void kslicer::AddGraphicsToKernelJson(nlohmann::json& a_kernelJson, const Kernel
   a_kernelJson["GPFuncName"]       = a_kernel.name;
   a_kernelJson["GPHasVaryings"]    = false;
   a_kernelJson["GPVaryings"]       = "";
+  a_kernelJson["GPHasFlat"]        = false; // not interpolated data: 'VS(..., V* a_out, F* a_flat)', 'PS(const V& a_in, const F& a_flat)'
+  a_kernelJson["GPFlat"]           = "";
+  a_kernelJson["GPVaryingFields"]  = std::vector<nlohmann::json>(); // GLSL: fields of V and F in one interface block, fields of F are 'flat'
+  a_kernelJson["GPFlatFields"]     = std::vector<nlohmann::json>();
   a_kernelJson["GPOutputIsStruct"] = false;
   a_kernelJson["GPOutputType"]     = "float4";
   a_kernelJson["GPOutputs"]        = std::vector<nlohmann::json>();
   if(a_kernel.gpStage == GP_STAGE::NONE || a_kernel.astNode == nullptr)
     return;
 
-  const clang::CXXMethodDecl* pFunc = a_kernel.astNode;
-  if(a_kernel.gpStage == GP_STAGE::VERTEX)
+  clang::QualType varType, flatType;
+  VaryingsTypes(a_kernel, varType, flatType);
+  auto fieldsJson = [&](clang::QualType a_type, const char* a_key)
   {
-    const unsigned numParams = pFunc->getNumParams();
-    if(numParams >= 2 && pFunc->getParamDecl(numParams-1)->getType()->isPointerType())
+    if(const clang::RecordDecl* pRecord = a_type.isNull() ? nullptr : a_type->getAsRecordDecl())
     {
-      a_kernelJson["GPHasVaryings"] = true;
-      a_kernelJson["GPVaryings"]    = ShaderTypeName(pFunc->getParamDecl(numParams-1)->getType(), a_classInfo);
+      for(const clang::FieldDecl* pField : pRecord->fields())
+      {
+        nlohmann::json fieldJson;
+        fieldJson["Name"] = pField->getNameAsString();
+        fieldJson["Type"] = ShaderTypeName(pField->getType(), a_classInfo);
+        a_kernelJson[a_key].push_back(fieldJson);
+      }
     }
-    return;
+  };
+  if(!varType.isNull())
+  {
+    a_kernelJson["GPHasVaryings"] = true;
+    a_kernelJson["GPVaryings"]    = ShaderTypeName(varType, a_classInfo);
+    fieldsJson(varType, "GPVaryingFields");
   }
+  if(!flatType.isNull())
+  {
+    a_kernelJson["GPHasFlat"] = true;
+    a_kernelJson["GPFlat"]    = ShaderTypeName(flatType, a_classInfo);
+    fieldsJson(flatType, "GPFlatFields");
+  }
+  if(a_kernel.gpStage == GP_STAGE::VERTEX)
+    return;
+  const clang::CXXMethodDecl* pFunc = a_kernel.astNode;
 
   // pixel shader: 'float4 PS(const V& a_in)' writes color target 0, 'Struct PS(const V& a_in)' writes one target for each float4 field
   //
-  if(pFunc->getNumParams() == 1)
-  {
-    a_kernelJson["GPHasVaryings"] = true;
-    a_kernelJson["GPVaryings"]    = ShaderTypeName(pFunc->getParamDecl(0)->getType(), a_classInfo);
-  }
-
   std::vector<std::string> targetFormats; // RGBA8 is packed to R32_UINT; raw uint4 keeps all bits
   for(const auto& draw : a_classInfo.graphics.draws)
   {
@@ -909,16 +1037,25 @@ std::string kslicer::MainFunctionRewriterVulkan::MakeGraphicsCommandCmdString(cl
 ////////////////////////////////////////////// ISPC: draws executed by LiteRS::DrawBackend ///////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-/// number of float components of varyings field type: float, float2, float3, float4
-static int FloatComponents(clang::QualType a_type)
+/// number of components of a field of varyings (float, float2-4, int, uint, int2-4, uint2-4) and their scalar type: "float", "int", "uint"
+static int FieldComponents(clang::QualType a_type, std::string& a_scalar)
 {
   std::string name = a_type.getCanonicalType().getUnqualifiedType().getAsString();
   for(const std::string& prefix : {"struct ", "class ", "LiteMath::"})
     ReplaceFirst(name, prefix, "");
-  if(name == "float")  return 1;
-  if(name == "float2") return 2;
-  if(name == "float3") return 3;
-  if(name == "float4") return 4;
+  if(name == "unsigned int")
+    name = "uint";
+  for(const std::string& scalar : {"float", "uint", "int"})
+  {
+    if(name.find(scalar) != 0)
+      continue;
+    const std::string rest = name.substr(scalar.size());
+    a_scalar = scalar;
+    if(rest == "")  return 1;
+    if(rest == "2") return 2;
+    if(rest == "3") return 3;
+    if(rest == "4") return 4;
+  }
   return 0;
 }
 
@@ -965,7 +1102,7 @@ void kslicer::AddGraphicsToISPCJson(nlohmann::json& a_kernelsJson, const MainCla
     // additional arguments of vertex shader: between vertex id and varyings
     //
     const unsigned numParams = pVSDecl->getNumParams();
-    const unsigned lastArg   = hasPS ? numParams - 1 : numParams;
+    const unsigned lastArg   = hasPS ? numParams - (pVS->second.gpFlat ? 2 : 1) : numParams; // 'V* a_out[, F* a_flat]' are not arguments of draw
     drawJson["UserArgs"] = std::vector<nlohmann::json>();
     for(unsigned i = (draw.instanced ? 2 : 1); i < lastArg; i++)
     {
@@ -977,40 +1114,56 @@ void kslicer::AddGraphicsToISPCJson(nlohmann::json& a_kernelsJson, const MainCla
       drawJson["UserArgs"].push_back(argJson);
     }
 
-    // varyings as an array of floats: every component of every field
+    // varyings as an array of floats: every component of every field of 'V' (interpolated), then of 'F' (not interpolated, see
+    // KernelInfo::gpFlat): the vertex is LiteRS::Vertex<detail::FloatArray<NV>> or LiteRS::Vertex<detail::WithFlat<FloatArray<NV>, FloatArray<NF>>>
     //
-    int numFloats = 0;
-    drawJson["Varyings"]     = "";
+    clang::QualType varType, flatType;
+    VaryingsTypes(pVS->second, varType, flatType);
+    if(!hasPS)
+      varType = flatType = clang::QualType();
+    drawJson["Varyings"]     = varType.isNull()  ? std::string("") : ShaderTypeName(varType,  a_classInfo);
+    drawJson["HasFlat"]      = !flatType.isNull();
+    drawJson["Flat"]         = flatType.isNull() ? std::string("") : ShaderTypeName(flatType, a_classInfo);
     drawJson["VaryingComps"] = std::vector<nlohmann::json>();
-    if(hasPS && numParams >= 2 && pVSDecl->getParamDecl(numParams-1)->getType()->isPointerType())
+    auto addComps = [&](clang::QualType a_type, bool a_flat, int a_first) -> int
     {
-      const clang::QualType varType = pVSDecl->getParamDecl(numParams-1)->getType()->getPointeeType();
-      drawJson["Varyings"] = ShaderTypeName(varType, a_classInfo);
-      if(const clang::RecordDecl* pRecord = varType->getAsRecordDecl())
+      int num = 0;
+      const clang::RecordDecl* pRecord = a_type.isNull() ? nullptr : a_type->getAsRecordDecl();
+      if(pRecord == nullptr)
+        return 0;
+      for(const clang::FieldDecl* pField : pRecord->fields())
       {
-        for(const clang::FieldDecl* pField : pRecord->fields())
+        std::string scalar = "float";
+        const int   comps  = FieldComponents(pField->getType(), scalar);
+        const char* names[4] = {"x", "y", "z", "w"};
+        for(int c = 0; c < comps; c++)
         {
-          const int comps = FloatComponents(pField->getType());
-          const char* names[4] = {"x", "y", "z", "w"};
-          for(int c = 0; c < comps; c++)
-          {
-            nlohmann::json compJson;
-            compJson["Access"] = pField->getNameAsString() + ((comps == 1) ? std::string("") : std::string(".") + names[c]);
-            compJson["Offset"] = numFloats;
-            drawJson["VaryingComps"].push_back(compJson);
-            numFloats++;
-          }
+          nlohmann::json compJson;
+          compJson["Var"]    = a_flat ? "flatData" : "varyings";
+          compJson["Access"] = pField->getNameAsString() + ((comps == 1) ? std::string("") : std::string(".") + names[c]);
+          compJson["Offset"] = a_first + num;
+          compJson["Flat"]   = a_flat;
+          compJson["Scalar"] = scalar; // integers are stored as bits of floats
+          drawJson["VaryingComps"].push_back(compJson);
+          num++;
         }
       }
-    }
-    const int arrayFloats = std::max(numFloats, 1); // detail::FloatArray<N> needs N >= 1
+      return num;
+    };
+    const int varFloats   = std::max(addComps(varType, false, 0), 1);                  // detail::FloatArray<N> needs N >= 1
+    const int flatFloats  = flatType.isNull() ? 0 : std::max(addComps(flatType, true, varFloats), 1);
+    const int arrayFloats = varFloats + flatFloats;
     for(auto& comp : drawJson["VaryingComps"])
     {
       comp["Offset1"] = comp["Offset"].get<int>() + arrayFloats;
       comp["Offset2"] = comp["Offset"].get<int>() + 2*arrayFloats;
     }
-    drawJson["NumFloats"]  = arrayFloats;
-    drawJson["NumFloats3"] = 3*arrayFloats;
+    drawJson["NumFloats"]     = arrayFloats;
+    drawJson["NumFloats3"]    = 3*arrayFloats;
+    drawJson["NumFloatsVar"]  = varFloats;
+    drawJson["NumFloatsFlat"] = flatFloats;
+    drawJson["VertexType"]    = flatType.isNull() ? "LiteRS::detail::FloatArray<" + std::to_string(arrayFloats) + ">" :
+                                "LiteRS::detail::WithFlat<LiteRS::detail::FloatArray<" + std::to_string(varFloats) + ">, LiteRS::detail::FloatArray<" + std::to_string(flatFloats) + "> >";
 
     // pixel shader outputs and color targets
     //

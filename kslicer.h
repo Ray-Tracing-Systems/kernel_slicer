@@ -419,6 +419,8 @@ namespace kslicer
     bool isMega           = false;
     GP_STAGE gpStage      = GP_STAGE::NONE;     ///<! vertex or pixel shader of graphics pipeline (see graphics_pipeline.h)
     bool     gpInstanced  = false;              ///<! vertex shader of instanced draws: the second argument is instance id
+    bool     gpFlatChecked = false;             ///<! gpFlat is set by a draw command
+    bool     gpFlat       = false;              ///<! shaders with not interpolated data: 'VS(..., V* a_out, F* a_flat)', 'PS(const V& a_in, const F& a_flat)'
 
     std::string RetType;                         ///<! kernel return type
     std::string DeclCmd;                         ///<! used during class header to print declaration of current 'XXXCmd' for current 'kernel_XXX'

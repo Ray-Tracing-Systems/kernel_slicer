@@ -25,13 +25,34 @@ layout( push_constant ) uniform kernelArgs
   uint gpDummy;
 } kgenArgs;
 
-{% if Kernel.GPHasVaryings %}
+{% if Kernel.GPHasFlat %}
+layout(location = 0) out GPVaryingsBlock // output of vertex shader and input of pixel shader: '{{Kernel.GPVaryings}}' and not interpolated '{{Kernel.GPFlat}}'
+{
+  {% for Field in Kernel.GPVaryingFields %}
+  {{Field.Type}} v_{{Field.Name}};
+  {% endfor %}
+  {% for Field in Kernel.GPFlatFields %}
+  flat {{Field.Type}} f_{{Field.Name}};
+  {% endfor %}
+} gpVaryingsBlock;
+
+{% else if Kernel.GPHasVaryings %}
 layout(location = 0) out {{Kernel.GPVaryings}} gpVaryings; // output of vertex shader and input of pixel shader, must be the same in both shaders
 
 {% endif %}
 void main()
 {
-  {% if Kernel.GPHasVaryings %}
+  {% if Kernel.GPHasFlat %}
+  {{Kernel.GPVaryings}} varyings;
+  {{Kernel.GPFlat}} flatData;
+  gl_Position = {{Kernel.GPFuncName}}(uint(gl_VertexIndex){% if Kernel.GPInstanced %}, uint(gl_InstanceIndex){% endif %}{% for UserArg in Kernel.UserArgs %}, kgenArgs.{{UserArg.Name}}{% endfor %}, varyings, flatData);
+  {% for Field in Kernel.GPVaryingFields %}
+  gpVaryingsBlock.v_{{Field.Name}} = varyings.{{Field.Name}};
+  {% endfor %}
+  {% for Field in Kernel.GPFlatFields %}
+  gpVaryingsBlock.f_{{Field.Name}} = flatData.{{Field.Name}};
+  {% endfor %}
+  {% else if Kernel.GPHasVaryings %}
   {{Kernel.GPVaryings}} varyings;
   gl_Position = {{Kernel.GPFuncName}}(uint(gl_VertexIndex){% if Kernel.GPInstanced %}, uint(gl_InstanceIndex){% endif %}{% for UserArg in Kernel.UserArgs %}, kgenArgs.{{UserArg.Name}}{% endfor %}, varyings);
   gpVaryings  = varyings;
@@ -40,7 +61,17 @@ void main()
   {% endif %}
 }
 {% else %}
-{% if Kernel.GPHasVaryings %}
+{% if Kernel.GPHasFlat %}
+layout(location = 0) in GPVaryingsBlock // output of vertex shader and input of pixel shader: '{{Kernel.GPVaryings}}' and not interpolated '{{Kernel.GPFlat}}'
+{
+  {% for Field in Kernel.GPVaryingFields %}
+  {{Field.Type}} v_{{Field.Name}};
+  {% endfor %}
+  {% for Field in Kernel.GPFlatFields %}
+  flat {{Field.Type}} f_{{Field.Name}};
+  {% endfor %}
+} gpVaryingsBlock;
+{% else if Kernel.GPHasVaryings %}
 layout(location = 0) in {{Kernel.GPVaryings}} gpVaryings; // output of vertex shader and input of pixel shader, must be the same in both shaders
 {% endif %}
 
@@ -56,13 +87,23 @@ uint GPPackRGBA8(vec4 a_color) // RGBA8 targets (Image2D<uint32_t>) are R32_UINT
 
 void main()
 {
+  {% if Kernel.GPHasFlat %}
+  {{Kernel.GPVaryings}} gpVaryings;
+  {{Kernel.GPFlat}} gpFlat;
+  {% for Field in Kernel.GPVaryingFields %}
+  gpVaryings.{{Field.Name}} = gpVaryingsBlock.v_{{Field.Name}};
+  {% endfor %}
+  {% for Field in Kernel.GPFlatFields %}
+  gpFlat.{{Field.Name}} = gpVaryingsBlock.f_{{Field.Name}};
+  {% endfor %}
+  {% endif %}
   {% if Kernel.GPOutputIsStruct %}
-  const {{Kernel.GPOutputType}} psOut = {{Kernel.GPFuncName}}({% if Kernel.GPHasVaryings %}gpVaryings{% endif %});
+  const {{Kernel.GPOutputType}} psOut = {{Kernel.GPFuncName}}({% if Kernel.GPHasVaryings %}gpVaryings{% endif %}{% if Kernel.GPHasFlat %}, gpFlat{% endif %});
   {% for Out in Kernel.GPOutputs %}
   gpOut_{{Out.Name}} = {% if Out.PackRGBA8 %}GPPackRGBA8(psOut.{{Out.Name}}){% else %}psOut.{{Out.Name}}{% endif %};
   {% endfor %}
   {% else %}
-  gpOut_color0 = {% if Kernel.GPOutputs.0.PackRGBA8 %}GPPackRGBA8({{Kernel.GPFuncName}}({% if Kernel.GPHasVaryings %}gpVaryings{% endif %})){% else %}{{Kernel.GPFuncName}}({% if Kernel.GPHasVaryings %}gpVaryings{% endif %}){% endif %};
+  gpOut_color0 = {% if Kernel.GPOutputs.0.PackRGBA8 %}GPPackRGBA8({{Kernel.GPFuncName}}({% if Kernel.GPHasVaryings %}gpVaryings{% endif %}{% if Kernel.GPHasFlat %}, gpFlat{% endif %})){% else %}{{Kernel.GPFuncName}}({% if Kernel.GPHasVaryings %}gpVaryings{% endif %}{% if Kernel.GPHasFlat %}, gpFlat{% endif %}){% endif %};
   {% endif %}
 }
 {% endif %}

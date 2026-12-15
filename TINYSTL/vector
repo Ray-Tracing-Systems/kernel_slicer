@@ -97,6 +97,7 @@ namespace std {
 		void insert(iterator where);
 		void insert(iterator where, const T& value);
 		void insert(iterator where, const T* first, const T* last);
+		void insert(iterator where, initializer_list<T> l);
 
 		template<typename Param>
 		void emplace(iterator where, const Param& param);
@@ -309,6 +310,11 @@ namespace std {
 	template<typename T, typename Alloc>
 	inline void vector<T, Alloc>::insert(iterator where, const T* first, const T* last) {
 		buffer_insert(&m_buffer, where, first, last);
+	}
+
+	template<typename T, typename Alloc>
+	inline void vector<T, Alloc>::insert(iterator where, initializer_list<T> l) {
+		buffer_insert(&m_buffer, where, l.begin(), l.end());
 	}
 
 	template<typename T, typename Alloc>

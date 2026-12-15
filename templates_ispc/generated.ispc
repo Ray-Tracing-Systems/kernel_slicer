@@ -517,7 +517,7 @@ export void {{Kernel.Name}}_ISPC(
 /////////////////////////////////////////////////////////////////////
 {% for Draw in GPDrawsISPC %}
 
-// '{{Draw.Name}}': triangle after setup, the same layout as LiteRS::detail::Triangle<detail::FloatArray<{{Draw.NumFloats}}>>
+// '{{Draw.Name}}': triangle after setup, the same layout as LiteRS::detail::Triangle<{{Draw.VertexType}}>
 //
 struct {{Draw.Name}}_Tri
 {
@@ -532,7 +532,8 @@ struct {{Draw.Name}}_Tri
   float  attr[{{Draw.NumFloats3}}];
 };
 
-// vertex shader for vertices [a_first, a_first + a_count): writes LiteRS::Vertex<detail::FloatArray<{{Draw.NumFloats}}>> with stride a_stride floats
+// vertex shader for vertices [a_first, a_first + a_count): writes LiteRS::Vertex<{{Draw.VertexType}}> with stride a_stride floats;
+// integers of not interpolated data are stored as bits of floats
 //
 {% if Draw.Instanced %}
 // instanced draw: a_count vertices from a_start of the batch, vertex 'j' of the batch is vertex a_first + j % a_range of instance a_instFirst + j / a_range
@@ -557,7 +558,10 @@ export void {{Draw.Name}}_VS_ISPC(uniform uint32 a_first, uniform uint32 a_count
     {% endif %}
     {% if Draw.HasPS %}
     {{Draw.Varyings}} varyings;
-    const float4 pos = {{Draw.VSOriginal}}(vertId{% if Draw.Instanced %}, instId{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Name}}{% endfor %}, varyings);
+    {% if Draw.HasFlat %}
+    {{Draw.Flat}} flatData;
+    {% endif %}
+    const float4 pos = {{Draw.VSOriginal}}(vertId{% if Draw.Instanced %}, instId{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Name}}{% endfor %}, varyings{% if Draw.HasFlat %}, flatData{% endif %});
     {% else %}
     const float4 pos = {{Draw.VSOriginal}}(vertId{% if Draw.Instanced %}, instId{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Name}}{% endfor %});
     {% endif %}
@@ -567,7 +571,7 @@ export void {{Draw.Name}}_VS_ISPC(uniform uint32 a_first, uniform uint32 a_count
     a_out[base + 2] = pos.z;
     a_out[base + 3] = pos.w;
     {% for Comp in Draw.VaryingComps %}
-    a_out[base + 4 + {{Comp.Offset}}] = varyings.{{Comp.Access}};
+    a_out[base + 4 + {{Comp.Offset}}] = {% if Comp.Scalar == "float" %}{{Comp.Var}}.{{Comp.Access}}{% else %}floatbits((uint32){{Comp.Var}}.{{Comp.Access}}){% endif %};
     {% endfor %}
   }
 }
@@ -600,10 +604,17 @@ static inline void {{Draw.Name}}_Shade(uniform const {{Draw.Name}}_Tri& t, const
   const float s  = 1.0f/(q0 + q1 + q2);
   const float p0 = q0*s, p1 = q1*s, p2 = q2*s;
   {{Draw.Varyings}} varyings;
+  {% if Draw.HasFlat %}
+  {{Draw.Flat}} flatData; // not interpolated: values of the first vertex of the triangle
+  {% endif %}
   {% for Comp in Draw.VaryingComps %}
-  varyings.{{Comp.Access}} = p0*t.attr[{{Comp.Offset}}] + p1*t.attr[{{Comp.Offset1}}] + p2*t.attr[{{Comp.Offset2}}];
+  {% if Comp.Flat %}
+  {{Comp.Var}}.{{Comp.Access}} = {% if Comp.Scalar == "float" %}t.attr[{{Comp.Offset}}]{% else if Comp.Scalar == "int" %}(int32)intbits(t.attr[{{Comp.Offset}}]){% else %}intbits(t.attr[{{Comp.Offset}}]){% endif %};
+  {% else %}
+  {{Comp.Var}}.{{Comp.Access}} = p0*t.attr[{{Comp.Offset}}] + p1*t.attr[{{Comp.Offset1}}] + p2*t.attr[{{Comp.Offset2}}];
+  {% endif %}
   {% endfor %}
-  const {{Draw.OutputType}} psOut = {{Draw.PSOriginal}}(varyings);
+  const {{Draw.OutputType}} psOut = {{Draw.PSOriginal}}(varyings{% if Draw.HasFlat %}, flatData{% endif %});
   {% for Out in Draw.Outputs %}
   {
     const float4 c = psOut{% if Draw.OutputIsStruct %}.{{Out.Field}}{% endif %};
@@ -645,10 +656,17 @@ static inline void {{Draw.Name}}_ShadeLinear(uniform const {{Draw.Name}}_Tri& t,
   const float s  = 1.0f/(q0 + q1 + q2);
   const float p0 = q0*s, p1 = q1*s, p2 = q2*s;
   {{Draw.Varyings}} varyings;
+  {% if Draw.HasFlat %}
+  {{Draw.Flat}} flatData; // not interpolated: values of the first vertex of the triangle
+  {% endif %}
   {% for Comp in Draw.VaryingComps %}
-  varyings.{{Comp.Access}} = p0*t.attr[{{Comp.Offset}}] + p1*t.attr[{{Comp.Offset1}}] + p2*t.attr[{{Comp.Offset2}}];
+  {% if Comp.Flat %}
+  {{Comp.Var}}.{{Comp.Access}} = {% if Comp.Scalar == "float" %}t.attr[{{Comp.Offset}}]{% else if Comp.Scalar == "int" %}(int32)intbits(t.attr[{{Comp.Offset}}]){% else %}intbits(t.attr[{{Comp.Offset}}]){% endif %};
+  {% else %}
+  {{Comp.Var}}.{{Comp.Access}} = p0*t.attr[{{Comp.Offset}}] + p1*t.attr[{{Comp.Offset1}}] + p2*t.attr[{{Comp.Offset2}}];
+  {% endif %}
   {% endfor %}
-  const {{Draw.OutputType}} psOut = {{Draw.PSOriginal}}(varyings);
+  const {{Draw.OutputType}} psOut = {{Draw.PSOriginal}}(varyings{% if Draw.HasFlat %}, flatData{% endif %});
   {% for Out in Draw.Outputs %}
   {
     const float4 c = psOut{% if Draw.OutputIsStruct %}.{{Out.Field}}{% endif %};
@@ -691,10 +709,17 @@ static inline void {{Draw.Name}}_ShadeQueue(uniform const {{Draw.Name}}_Tri a_tr
     const float s     = 1.0f/(q0 + q1 + q2);
     const float p0 = q0*s, p1 = q1*s, p2 = q2*s;
     {{Draw.Varyings}} varyings;
+    {% if Draw.HasFlat %}
+    {{Draw.Flat}} flatData; // not interpolated: values of the first vertex of the triangle
+    {% endif %}
     {% for Comp in Draw.VaryingComps %}
-    varyings.{{Comp.Access}} = p0*a_tris[triId].attr[{{Comp.Offset}}] + p1*a_tris[triId].attr[{{Comp.Offset1}}] + p2*a_tris[triId].attr[{{Comp.Offset2}}];
+    {% if Comp.Flat %}
+    {{Comp.Var}}.{{Comp.Access}} = {% if Comp.Scalar == "float" %}a_tris[triId].attr[{{Comp.Offset}}]{% else if Comp.Scalar == "int" %}(int32)intbits(a_tris[triId].attr[{{Comp.Offset}}]){% else %}intbits(a_tris[triId].attr[{{Comp.Offset}}]){% endif %};
+    {% else %}
+    {{Comp.Var}}.{{Comp.Access}} = p0*a_tris[triId].attr[{{Comp.Offset}}] + p1*a_tris[triId].attr[{{Comp.Offset1}}] + p2*a_tris[triId].attr[{{Comp.Offset2}}];
+    {% endif %}
     {% endfor %}
-    const {{Draw.OutputType}} psOut = {{Draw.PSOriginal}}(varyings);
+    const {{Draw.OutputType}} psOut = {{Draw.PSOriginal}}(varyings{% if Draw.HasFlat %}, flatData{% endif %});
     {% for Out in Draw.Outputs %}
     {
       const float4 c = psOut{% if Draw.OutputIsStruct %}.{{Out.Field}}{% endif %};
