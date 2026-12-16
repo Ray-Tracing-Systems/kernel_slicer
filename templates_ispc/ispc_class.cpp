@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <omp.h>
 
+typedef unsigned uint;
+
 #include "{{MainInclude}}"
 {% for Include in AdditionalIncludes %}
 #include "{{Include}}"
