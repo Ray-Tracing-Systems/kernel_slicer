@@ -8,6 +8,7 @@
 //
 // 'LinearForward(m_weights.data(), m_layers[i], in, inDim, out, outDim)' binds weights vector 'm_weights' to table of layers 'm_layers'.
 // Generated 'CommitDeviceData()' repacks matrices of such weights to 'InferencingOptimal' layout and uploads 'm_layers' with GPU offsets.
+// 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data(), in, out)' binds them in the same way (layers 'm_layers[0..4]').
 // Weights used with explicit offsets 'LinearForward(m_weights.data(), matOffs, biasOffs, ...)' stay row-major on GPU.
 
 namespace

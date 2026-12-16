@@ -618,7 +618,8 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
   }
 
   // LiteNN (apps/LiteMathAux/neural.h): 'LinearForward(w, matOffs, biasOffs, in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, matOffs, biasOffs, in, out)',
-  // 'LinearForward(w, m_layers[i], in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, m_layers[i], in, out)';
+  // 'LinearForward(w, m_layers[i], in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, m_layers[i], in, out)',
+  // 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers.data(), in, out)' ==> 'LiteNN_MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers, in, out)';
   // implementation with cooperative vectors is in 'common_generated_slang.h', sizes of cooperative vectors must be compile time constants
   //
   if(fDecl->getQualifiedNameAsString().rfind("LiteNN::", 0) == 0 && WasNotRewrittenYet(call))
