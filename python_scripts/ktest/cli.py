@@ -292,6 +292,11 @@ def main(argv, root):
     print('status  : [generation|build|comparison with CPU]\n')
     t0 = time.time()
     try:
+        print('Running cmake for tests_common')
+        os.system(f'cmake -S apps/tests/tests_common -B apps/tests/tests_common/build -DCMAKE_BUILD_TYPE={ctx.build_type} -G "{ctx.generator}"')
+        print('Building tests_common')
+        os.system(f'cmake --build apps/tests/tests_common/build --config {ctx.build_type}')
+        
         runner.run_all(runs, ctx, jobs)
     except KeyboardInterrupt:
         runs = [r for r in runs if r.status[0] != runner.NONE or r.messages]  # report only what was executed
