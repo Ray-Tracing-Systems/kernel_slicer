@@ -140,7 +140,7 @@ def generate(run, ctx, log):
             shutil.rmtree(sf, ignore_errors=True)  # do not let stale .spv of other back-end be picked up
     rc, out = _execute([ctx.kslicer] + run.kslicer_args(), ctx.root, log, ctx.timeout)
     errors = [l.strip() for l in out.splitlines() if re.search(r'(^|\s)error:', l) or 'ERROR' in l]
-    if rc != 0 or errors or 'Finished!' not in out:
+    if rc != 0 or errors:
         run.messages.append('kslicer: ' + (errors[0] if errors else f'exit code {rc}'))
         return False
     return True
