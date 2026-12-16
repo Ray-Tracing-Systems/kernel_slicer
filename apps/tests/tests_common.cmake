@@ -223,12 +223,9 @@ function(add_kslicer_test exe_name)
         ${CMAKE_CURRENT_SOURCE_DIR}/../tests_common/build
         ${CMAKE_CURRENT_SOURCE_DIR}/../tests_common/build/RayTracing
         ${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/lib_win64
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/lib
     )
-    target_link_libraries(${exe_name} PRIVATE tests_common CrossRT)
-
-    if(WIN32)
-        target_link_libraries(${exe_name} PRIVATE embree3)
-    endif()
+    target_link_libraries(${exe_name} PRIVATE tests_common CrossRT tests_common embree3)
 
     file(COPY ../../RayTracing/bin_win64/embree3.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
     file(COPY ../../RayTracing/bin_win64/tbb12.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})

@@ -13,7 +13,7 @@ add_compile_definitions(
     USE_VOLK
 )
 # add_compile_options(-Wno-attributes)
-add_compile_options(${OpenMP_CXX_FLAGS} -openmp:llvm)
+add_compile_options(${OpenMP_CXX_FLAGS})
 add_subdirectory(../../volk volk)
 
 include_directories(

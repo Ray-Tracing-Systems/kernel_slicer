@@ -293,8 +293,14 @@ def main(argv, root):
     t0 = time.time()
     try:
         print('Running cmake for tests_common')
-        os.system(f'cmake -S apps/tests/tests_common -B apps/tests/tests_common/build -DCMAKE_BUILD_TYPE={ctx.build_type} -G "{ctx.generator}"')
+        print('cmake -S apps/tests/tests_common -B apps/tests/tests_common/build ' +
+            (f'-DCMAKE_BUILD_TYPE={ctx.build_type} ' if ctx.build_type else '') + 
+            (f'-G "{ctx.generator}" ' if ctx.generator else ''))
+        os.system('cmake -S apps/tests/tests_common -B apps/tests/tests_common/build ' +
+            (f'-DCMAKE_BUILD_TYPE={ctx.build_type} ' if ctx.build_type else '') + 
+            (f'-G "{ctx.generator}" ' if ctx.generator else ''))
         print('Building tests_common')
+        print(f'cmake --build apps/tests/tests_common/build --config {ctx.build_type}')
         os.system(f'cmake --build apps/tests/tests_common/build --config {ctx.build_type}')
         
         runner.run_all(runs, ctx, jobs)
