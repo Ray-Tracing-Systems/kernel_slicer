@@ -45,6 +45,7 @@ class Run:
         self.messages   = []
         self.log_file   = None
         self.seconds    = 0.0
+        self.gen_time   = 0.0  # time when kslicer was started for this run
 
     @property
     def full_name(self):

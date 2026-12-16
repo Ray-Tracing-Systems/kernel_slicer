@@ -94,7 +94,9 @@ For every variant, in the repository root:
 3. `build_slang.sh` / `build.sh` (`.bat` on Windows) is run in the shader folder, `z_build_ispc.sh` for ISPC;
 4. the sample is configured once in `build/ktest_<backend>/` inside its folder and then rebuilt
    incrementally, so repeated runs are fast. Your own `build/` folder of the sample is not touched;
-   `--clean` reconfigures from scratch;
+   `--clean` reconfigures from scratch. The build fails if the executable is older than the host code
+   (`.cpp`, `.h`, `.o`) written into the sample folder by steps 2-3: then `CMakeLists.txt` does not build
+   the generated code and an old executable would be tested;
 5. `testapp --test --gpu_id N` (CPU, once per folder) and `testapp --test --gpu_id N --gpu` (`--ispc`
    for ISPC) are run in the sample folder and outputs are compared.
 

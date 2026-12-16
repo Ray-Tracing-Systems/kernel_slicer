@@ -126,6 +126,21 @@ def _find_exe(build_dir, name):
     return None
 
 
+def _newest_generated(folder, since):
+    """(mtime, name) of the newest host source or object written into 'folder' since time 'since', or None"""
+    newest = None
+    for f in os.listdir(folder):
+        if os.path.splitext(f)[1] not in ('.cpp', '.h', '.o', '.obj'):
+            continue
+        try:
+            m = os.path.getmtime(os.path.join(folder, f))
+        except OSError:
+            continue
+        if m >= since and (newest is None or m > newest[0]):
+            newest = (m, f)
+    return newest
+
+
 def _shader_env(ctx):
     env = dict(os.environ)
     env.setdefault('KSLICER_SHADER_JOBS', str(ctx.build_jobs))  # generated build_slang.sh/build.sh are parallel
@@ -138,7 +153,8 @@ def generate(run, ctx, log):
         sf = run.shader_folder()
         if os.path.isdir(sf):
             shutil.rmtree(sf, ignore_errors=True)  # do not let stale .spv of other back-end be picked up
-    rc, out = _execute([ctx.kslicer]+ ['-selfdir', ctx.root, '-config'] + run.kslicer_args(), ctx.root, log, ctx.timeout)
+    run.gen_time = time.time()  # files written after this moment are output of this variant, see build()
+    rc, out =_execute([ctx.kslicer]+ ['-selfdir', ctx.root, '-config'] + run.kslicer_args(), ctx.root, log, ctx.timeout)
     errors = [l.strip() for l in out.splitlines() if re.search(r'(^|\s)error:', l) or 'ERROR' in l]
     if rc != 0 or errors:
         run.messages.append('kslicer: ' + (errors[0] if errors else f'exit code {rc}'))
@@ -198,6 +214,13 @@ def build(run, ctx, log, state):
     exe = _find_exe(build_dir, test.desc.get('exe', 'testapp'))
     if exe is None:
         run.messages.append(f'executable is not found in {os.path.relpath(build_dir, ctx.root)}')
+        return FAIL
+    # cmake may build nothing (CMakeLists.txt does not create the target from generated sources): then the old
+    # executable would be tested instead of the code just generated
+    newest = _newest_generated(test.folder, run.gen_time)
+    if newest is not None and os.path.getmtime(exe) < newest[0]:
+        run.messages.append(f'{os.path.relpath(exe, ctx.root)} is older than {newest[1]} written by kslicer: '
+                            f'the generated code is not built, check CMakeLists.txt')
         return FAIL
     state['exe'] = exe
     return OK
