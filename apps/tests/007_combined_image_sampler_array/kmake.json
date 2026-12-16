@@ -1,6 +1,8 @@
 {
     "mainClass": "TestCombinedImage",
-    "options": {},
+    "options": {
+        "-new_rawname": "1"
+    },
     "source": [
         "test_class.cpp"
     ],

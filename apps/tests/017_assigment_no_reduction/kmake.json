@@ -1,7 +1,8 @@
 {
     "mainClass": "Numbers",
     "options": {
-        "-expand_macro": 1
+        "-expand_macro": "1",
+        "-new_rawname": "1"
     },
     "source": [
         "test_class.cpp"

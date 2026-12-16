@@ -69,24 +69,109 @@ link_libraries(CrossRT OpenMP::OpenMP_CXX)
 # ../../LiteMath/Image2d.cpp
 # )
 # set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+function(_kslicer_read_config config_path prefix)
+    # ------------------------------- Reading config file ------------------------------- #
+    file(READ ${config_path} config)
+
+    # ------------------------------- Parsing config ------------------------------- #
+    string(JSON class GET ${config} mainClass)
+    string(JSON base_dir GET ${config} baseDirectory)
+    string(JSON source0 GET ${config} source 0)
+    string(JSON shader_compiler GET ${config} options -shaderCC)
+    string(JSON suffix GET ${config} options -suffix)
+
+    if(KSLICER_DEBUG)
+        message(STATUS "config.mainClass == \"${class}\"")
+        message(STATUS "config.baseDirectory == \"${base_dir}\"")
+        message(STATUS "config.source[0] ==  \"${source0}\"")
+        message(STATUS "config.options[\"-shaderCC\"] == \"${shader_compiler}\"")
+        message(STATUS "config.options[\"-suffix\"] == \"${suffix}\"")
+    endif()
+
+    # ----------------------------- Validating suffix ---------------------------- #
+    if(NOT(suffix MATCHES "^_.*$"))
+        message(WARNING "Suffix does not start with `_` at ${config_path} (config.options[\"-suffix\"] == \"${suffix}\").")
+    endif()
+
+    # -------------------------- Calculating paths -------------------------- #
+    get_filename_component(config_dir ${config_path} DIRECTORY)
+    set(base_dir ${config_dir}/${base_dir})
+    get_filename_component(class_dir ${base_dir}/${source0} DIRECTORY)
+    set(rawname ${class_dir}/${class}${suffix})
+    set(shaders_dir ${class_dir}/shaders${suffix})
+
+    if(KSLICER_DEBUG)
+        message(STATUS "Config directory: ${config_dir}")
+        message(STATUS "Base directory: ${base_dir}")
+        message(STATUS "Class directory: ${class_dir}")
+        message(STATUS "Raw name: ${rawname}")
+        message(STATUS "Shaders directory: ${shaders_dir}")
+    endif()
+
+    # ------------------------------- Host sources ------------------------------- #
+    set(host_sources
+        ${rawname}.h
+        ${rawname}.cpp
+        ${rawname}_ds.cpp
+        ${rawname}_init.cpp
+    )
+
+    if(KSLICER_DEBUG)
+        foreach(i IN LISTS host_sources)
+            message(STATUS "Host sources: ${i}")
+        endforeach()
+    endif()
+
+    # ------------------------------- Build script ------------------------------- #
+    if(shader_compiler STREQUAL "glsl")
+        set(script build)
+    elseif(shader_compiler STREQUAL "slang")
+        set(script build_slang)
+    elseIf(shader_compiler STREQUAL "wgpu")
+        set(script build_slang)
+    else()
+        message(FATAL_ERROR "Unexpected value `${shader_compiler}` for config.options[\"-shaderCC\"] at ${config_path}")
+    endif()
+
+    if(WIN32)
+        string(APPEND script .bat)
+    else()
+        string(APPEND script ".sh")
+    endif()
+
+    if(KSLICER_DEBUG)
+        message(STATUS "Build script: ${script}")
+    endif()
+
+    # ----------------------------- Returning values ----------------------------- #
+    set(${prefix}class ${class} PARENT_SCOPE)
+    set(${prefix}suffix ${suffix} PARENT_SCOPE)
+    set(${prefix}host_sources ${host_sources} PARENT_SCOPE)
+    set(${prefix}shaders_dir ${shaders_dir} PARENT_SCOPE)
+    set(${prefix}script ${script} PARENT_SCOPE)
+endfunction()
+
 function(add_kslicer_test exe_name)
-    if(USE_VULKAN)
-        file(GLOB device_sources CONFIGURE_DEPENDS *_generated*.cpp)
-    endif()
+    # string(JSON base_dir GET ${config} baseDirectory)
+    # string(JSON source0 GET ${config} source 0)
+    # string(JSON shader_compiler GET ${config} options -shaderCC)
+    # string(JSON suffix GET ${config} options -suffix)
+    # if(USE_VULKAN)
+    # file(GLOB device_sources CONFIGURE_DEPENDS *_generated*.cpp)
+    # endif()
 
-    if(USE_ISPC)
-        add_compile_definitions(USE_ISPC)
-        include_directories(../../LiteMathAux)
-        file(GLOB device_sources CONFIGURE_DEPENDS *_ispc*.cpp *.o *_generated*.cpp)
-        list(APPEND device_sources ../../LiteMathAux/ispc_tasksys.cpp)
-    endif()
+    # if(USE_ISPC)
+    # add_compile_definitions(USE_ISPC)
+    # include_directories(../../LiteMathAux)
+    # file(GLOB device_sources CONFIGURE_DEPENDS *_ispc*.cpp *.o *_generated*.cpp)
+    # list(APPEND device_sources ../../LiteMathAux/ispc_tasksys.cpp)
+    # endif()
 
-    message(STATUS "device_sources = ${device_sources}")
-
+    # message(STATUS "device_sources = ${device_sources}")
     add_executable(${exe_name}
         ${ARGN}
-        ${device_sources}
 
+        # ${device_sources}
         ../../vkutils/geom/cmesh.cpp
         ../../vkutils/vk_utils.cpp
         ../../vkutils/vk_copy.cpp
@@ -109,6 +194,27 @@ function(add_kslicer_test exe_name)
 
         ../../LiteMath/Image2d.cpp
     )
+
+    file(READ "kmake.json" config)
+
+    string(JSON class GET ${config} mainClass)
+
+    if(USE_ISPC)
+        target_sources(${exe_name} PRIVATE
+            ${class}_ispc.cpp
+            ${class}_kernels.o
+            ../../LiteMathAux/ispc_tasksys.cpp
+            ${class}_generated.cpp
+            ${class}_generated_init.cpp
+            ${class}_generated_ds.cpp
+        )
+    elseif(USE_VULKAN)
+        target_sources(${exe_name} PRIVATE
+            ${class}_generated.cpp
+            ${class}_generated_init.cpp
+            ${class}_generated_ds.cpp
+        )
+    endif()
 
     file(COPY ../../RayTracing/bin_win64/embree3.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
     file(COPY ../../RayTracing/bin_win64/tbb12.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
