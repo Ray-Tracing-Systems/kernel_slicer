@@ -2,7 +2,8 @@
     "mainClass": "TestClass",
     "options": {
         "-composInterface": "IOperation",
-        "-composImplementation": "Operation"
+        "-composImplementation": "Operation",
+        "-new_rawname": "1"
     },
     "source": ["test_class.cpp"],
     "includeIgnore": ["../../LiteMath", "../../LiteMathAux"],

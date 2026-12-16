@@ -2,7 +2,8 @@
     "mainClass": "TestClass",
     "options": {
         "-composInterface": "IRayTraceImpl",
-        "-composImplementation": "DerivedRT"
+        "-composImplementation": "DerivedRT",
+        "-new_rawname": "1"
     },
     "source": [
         "test_class.cpp"
