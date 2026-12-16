@@ -8,7 +8,7 @@
 #include "vk_copy.h"
 #include "vk_buffers.h"
 
-#include "test_class_generated.h"
+#include "ArrayProcess_generated.h"
 
 class ArrayProcess_GPU : public ArrayProcess_Generated
 {

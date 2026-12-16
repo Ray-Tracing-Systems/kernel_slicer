@@ -8,7 +8,7 @@
 #include "vk_copy.h"
 #include "vk_buffers.h"
 
-#include "test_class_generated.h"
+#include "Numbers_generated.h"
 
 class Numbers_GPU : public Numbers_Generated
 {
