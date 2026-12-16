@@ -1,0 +1,370 @@
+{
+  "mainClass": "DefferedShading_V1",
+  "baseClasses": [
+    "Integrator_BPT",
+    "IrradianceMapTexArray",
+    "Integrator"
+  ],
+  "baseDirectory": ".",
+  "composClasses": [
+    {
+      "interface": "ISceneObject",
+      "implementation": "BVH2CommonRT"
+    }
+  ],
+  "options": {
+    "-reorderLoops": "YX",
+    "-auxshadercc": "-O3",
+    "-gp_dynamic_rendering": 0,
+    "-shaderFolderPrefix": "",
+    "-suffix": "_generated_swrt",
+    "-new_rawname": 1,
+    "-shaderCC": "slang",
+    "-megakernel": 0,
+    "-const_ubo": 1,
+    "-sortubo": 1,
+    "-const_shit": 1,
+    "-bothrt": 1,
+    "-vulkan_ver": 11,
+    "-spirv_ver": 13,
+    "-atomicf_emul": 2,
+    "end": ""
+  },
+  "defines": {
+    "HALFFLOAT": "1",
+    "KERNEL_SLICER": "1",
+    "DISABLE_LENS": "1"
+  },
+  "excludedControlFunctions": [
+    "SPPMEval",
+    "EyePath"
+  ],
+  "appendGroups": {
+    "geometry": [
+      "m_vData12f",
+      "m_triIndices",
+      "m_matIdByPrimId",
+      "m_triNormal",
+      "m_matVertOffset"
+    ],
+    "bvh": [
+      "m_pAccelStruct_m_allNodes",
+      "m_pAccelStruct_m_vertPos",
+      "m_pAccelStruct_m_indices",
+      "m_pAccelStruct_m_primIndices",
+      "m_pAccelStruct_m_geomOffsets",
+      "m_pAccelStruct_m_bvhOffsets"
+    ],
+    "gpuState": [
+      "m_randomGens",
+      "m_accumulatedIrradiance",
+      "m_pixelsBuffer",
+      "m_qmcSamples"
+    ],
+    "irrMap": [
+      "m_irrMap",
+      "m_irrTriUV",
+      "m_irrInstOffset"
+    ],
+    "raster": [
+      "m_rasterInstIds",
+      "m_rasterModel",
+      "m_rasterGroups"
+    ]
+  },
+  "appendRewriteGroups": [
+    "otherGroup"
+  ],
+  "source": [
+    "../deffered/deffered.cpp",
+    "../deffered/deffered_raster.cpp",
+    "../photonmap/integrator_bpt.cpp",
+    "../integrator_pt.cpp",
+    "../integrator_pt_apx.cpp",
+    "../integrator_pt_lgt.cpp",
+    "../integrator_pt_lgt_fwd.cpp",
+    "../integrator_pt_mat.cpp",
+    "../integrator_rt.cpp",
+    "../integrator_spectrum.cpp",
+    "../irrmap/integrator_irrmap_render.cpp",
+    "../irrmap/integrator_irrmap_lt.cpp",
+    "../irrmap/integrator_irrmap_filter.cpp",
+    "../../CrossRT/BVH2CommonRT.cpp"
+  ],
+  "includeIgnore": [
+    "../../dependencies/1st-party/LiteMath",
+    "../../LiteScene"
+  ],
+  "includeProcess": [
+    "..",
+    "../deffered",
+    "../../CrossRT",
+    "../cam_plugin",
+    "../photonmap",
+    "../irrmap"
+  ],
+  "end": "",
+  "kernels": {
+    "all": {
+      "nonConstantData": {
+        "out_color": 1,
+        "m_randomGens": 1,
+        "rayFlags": 1,
+        "accumColor": 1,
+        "rayPosAndNear": 1,
+        "rayDirAndFar": 1,
+        "accumThoroughput": 1,
+        "a_gen": 1,
+        "wavelengths": 1,
+        "misPrev": 1,
+        "time": 1,
+        "misData": 1,
+        "gen": 1,
+        "accumuThoroughput": 1,
+        "out_shadeColor": 1,
+        "trgNorm": 1,
+        "out_instId": 1,
+        "out_hit": 1,
+        "out_hit1": 1,
+        "out_hit2": 1,
+        "out_hit3": 1,
+        "out_bars": 1
+      }
+    },
+    "PackXYMega": {
+      "nonConstantData": {
+        "m_packedXY": 1
+      }
+    },
+    "kernel2D_EvalLightingFromFilled_Direct": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromFilled_DirectShadows": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromFilled_DirectStochastic": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromFilled_APT2": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromRT_Direct": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromRT_DirectShadows": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromRT_DirectStochastic": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_EvalLightingFromRT_APT2": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "inout_irradiance": 1,
+        "out": 1,
+        "m_randomGens": 1,
+        "albedos": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_LightPass": {
+      "nonConstantData": {
+        "out_color": 1
+      }
+    },
+    "kernel2D_BlurIrrad2D": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "out": 1,
+        "out_color": 1
+      }
+    },
+    "kernel2D_ComposeLighting": {
+      "nonConstantData": {
+        "out_color": 1,
+        "inout_info": 1
+      }
+    },
+    "kernel2D_EvalAPPROX1": {
+      "nonConstantData": {
+        "out_color": 1,
+        "m_randomGens": 1
+      }
+    },
+    "kernel2D_EvalAPPROX2": {
+      "nonConstantData": {
+        "out_color": 1,
+        "m_randomGens": 1
+      }
+    },
+    "LightPathMega": {
+      "nonConstantData": {
+        "out_color": 1,
+        "m_randomGens": 1
+      }
+    },
+    "IrrMapLightPathMega": {
+      "nonConstantData": {
+        "out_flux": 1,
+        "m_randomGens": 1
+      }
+    },
+    "kernel2D_IrrMapRender": {
+      "nonConstantData": {
+        "out_color": 1
+      }
+    },
+    "kernel2D_RenderIrrMapFromFilled": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "out_color": 1,
+        "out_info": 1
+      }
+    },
+    "kernel2D_RenderIrrMapFromRT": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "out_color": 1,
+        "out_info": 1
+      }
+    },
+    "kernel2D_FillLightBufferFromFilled": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "out_info": 1
+      }
+    },
+    "kernel2D_FillLightBufferFromRT": {
+      "wgSize": [
+        8,
+        8,
+        1
+      ],
+      "nonConstantData": {
+        "out_info": 1
+      }
+    },
+    "kernel2D_ColorToLightBuffer": {
+      "nonConstantData": {
+        "out_info": 1
+      }
+    },
+    "kernel2D_IrrFireflies": {
+      "nonConstantData": {
+        "a_out": 1
+      }
+    },
+    "kernel2D_IrrATrous": {
+      "nonConstantData": {
+        "a_out": 1
+      }
+    },
+    "kernel2D_IrrInitFinal": {
+      "nonConstantData": {
+        "a_out": 1
+      }
+    },
+    "kernel2D_IrrDilate": {
+      "nonConstantData": {
+        "a_out": 1
+      }
+    }
+  }
+}
