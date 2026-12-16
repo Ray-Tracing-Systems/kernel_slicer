@@ -619,7 +619,7 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
 
   // LiteNN (apps/LiteMathAux/neural.h): 'LinearForward(w, matOffs, biasOffs, in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, matOffs, biasOffs, in, out)',
   // 'LinearForward(w, m_layers[i], in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, m_layers[i], in, out)',
-  // 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers.data(), in, out)' ==> 'LiteNN_MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers, in, out)';
+  // 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers.data() + first, in, out)' ==> 'LiteNN_MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers, first, in, out)';
   // implementation with cooperative vectors is in 'common_generated_slang.h', sizes of cooperative vectors must be compile time constants
   //
   if(fDecl->getQualifiedNameAsString().rfind("LiteNN::", 0) == 0 && WasNotRewrittenYet(call))
@@ -657,9 +657,20 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
       m_codeInfo->globalShaderFeatures.useHalfType     = true;
       m_codeInfo->globalShaderFeatures.use16BitStorage = true;
       const auto* sizes = fDecl->getTemplateSpecializationArgs();
+      // 'm_layers.data() + first': index of the first layer of the network in the table, a buffer has no pointer arithmetic
+      const clang::Expr* layers = call->getArg(1);
+      std::string first = "0";
+      if(auto pAdd = clang::dyn_cast<clang::BinaryOperator>(layers->IgnoreParenImpCasts()); pAdd != nullptr && pAdd->getOpcode() == clang::BO_Add &&
+                                                                                       pAdd->getLHS()->getType()->isPointerType())
+      {
+        layers = pAdd->getLHS();
+        first  = RecursiveRewrite(pAdd->getRHS());
+      }
       text = "LiteNN_MLPForward4LeakyReLU<" + std::to_string(sizes->get(0).getAsIntegral().getExtValue()) +
              ", " + std::to_string(sizes->get(1).getAsIntegral().getExtValue()) +
-             ", " + std::to_string(sizes->get(2).getAsIntegral().getExtValue()) + ">(" + CompleteFunctionCallRewrite(call);
+             ", " + std::to_string(sizes->get(2).getAsIntegral().getExtValue()) + ">(" +
+             RecursiveRewrite(call->getArg(0)) + ", " + RecursiveRewrite(layers) + ", " + first + ", " +
+             RecursiveRewrite(call->getArg(2)) + ", " + RecursiveRewrite(call->getArg(3)) + ")";
     }
     else
       text = "LiteNN_" + fname + "(" + CompleteFunctionCallRewrite(call);

@@ -479,18 +479,18 @@ CoopVec<half, N> LiteNN_LeakyReLU<let N : int>(CoopVec<half, N> x)
 
 [ForceInline]
 void LiteNN_MLPForward4LeakyReLU<let IN : int, let HIDDEN : int, let OUT : int, let N0 : int, let N1 : int>(
-    RWStructuredBuffer<half> weights, RWStructuredBuffer<LiteNN_Layer> layers, float input[N0], inout float output[N1])
+    RWStructuredBuffer<half> weights, RWStructuredBuffer<LiteNN_Layer> layers, uint first, float input[N0], inout float output[N1])
 {
   CoopVec<half, IN> x;
   [ForceUnroll]
   for(int i = 0; i < IN; i++)
     x[i] = half(input[i]);
 
-  const CoopVec<half, HIDDEN> a = LiteNN_LeakyReLU(LiteNN_MulCoop<IN, HIDDEN>(weights, layers[0], x));
-  const CoopVec<half, HIDDEN> b = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[1], a));
-  const CoopVec<half, HIDDEN> c = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[2], b));
-  const CoopVec<half, HIDDEN> d = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[3], c));
-  const CoopVec<half, OUT> result = LiteNN_MulCoop<HIDDEN, OUT>(weights, layers[4], d);
+  const CoopVec<half, HIDDEN> a = LiteNN_LeakyReLU(LiteNN_MulCoop<IN, HIDDEN>(weights, layers[first + 0], x));
+  const CoopVec<half, HIDDEN> b = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[first + 1], a));
+  const CoopVec<half, HIDDEN> c = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[first + 2], b));
+  const CoopVec<half, HIDDEN> d = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[first + 3], c));
+  const CoopVec<half, OUT> result = LiteNN_MulCoop<HIDDEN, OUT>(weights, layers[first + 4], d);
   LiteNN_Store<OUT>(result, output);
 }
 

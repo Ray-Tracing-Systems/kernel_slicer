@@ -22,15 +22,17 @@
 //      by such calls; the generated 'CommitDeviceData()' repacks the matrices to the faster 'InferencingOptimal' layout
 //      and uploads 'm_layers' with GPU offsets. So in kernels take offsets only from the table and never compute them;
 //      one weights vector can not be used in both ways.
-//   3. Whole network: 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data(), in, out)' evaluates
-//      5 layers 'm_layers[0..4]' (IN->HIDDEN, 3 x HIDDEN->HIDDEN with LeakyReLU after each of the 4 hidden layers,
-//      HIDDEN->OUT); on GPU hidden activations stay in fp16 cooperative vectors. The table is used as in 2, but
-//      the network always starts at 'm_layers[0]': pass 'm_layers.data()' itself, not 'm_layers.data() + offset'.
+//   3. Whole network: 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data() + first, in, out)'
+//      evaluates 5 layers 'm_layers[first..first+4]' (IN->HIDDEN, 3 x HIDDEN->HIDDEN with LeakyReLU after each of
+//      the 4 hidden layers, HIDDEN->OUT); on GPU hidden activations stay in fp16 cooperative vectors. The table is
+//      used as in 2; '+ first' is optional, so one table may hold several networks (for example, one per object).
+//      Write the offset exactly as 'm_layers.data() + first'. Threads of one subgroup that use different networks
+//      are much slower (2.2x in test 105 on RTX 4090): group the work by network if possible.
 //
 // Rules for kernels:
 //   1. 'a_inDim' and 'a_outDim' must be compile time constants (literal, constexpr, #define).
 //   2. 'a_in' and 'a_out' are different arrays; their sizes are at least 'a_inDim' and 'a_outDim'.
-//   3. weights and table of layers are passed directly as members: 'm_weights.data()', 'm_layers[expr]', 'm_layers.data()'.
+//   3. weights and table of layers are passed directly as members: 'm_weights.data()', 'm_layers[expr]', 'm_layers.data() + expr'.
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include <vector>

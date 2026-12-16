@@ -8,7 +8,8 @@
 //
 // 'LinearForward(m_weights.data(), m_layers[i], in, inDim, out, outDim)' binds weights vector 'm_weights' to table of layers 'm_layers'.
 // Generated 'CommitDeviceData()' repacks matrices of such weights to 'InferencingOptimal' layout and uploads 'm_layers' with GPU offsets.
-// 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data(), in, out)' binds them in the same way (layers 'm_layers[0..4]').
+// 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data() + first, in, out)' binds them in the same way
+// (layers 'm_layers[first..first+4]', '+ first' is optional): several networks may be stored in one table.
 // Weights used with explicit offsets 'LinearForward(m_weights.data(), matOffs, biasOffs, ...)' stay row-major on GPU.
 
 namespace
@@ -29,6 +30,16 @@ namespace
     if(pMember == nullptr || !clang::isa<clang::CXXThisExpr>(pMember->getBase()->IgnoreParenImpCasts()))
       return "";
     return pMember->getMemberDecl()->getNameAsString();
+  }
+
+  // 'm_layers.data() + first' ==> 'm_layers.data()'; other expressions are returned as is
+  //
+  const clang::Expr* LayerTableBase(const clang::Expr* a_expr)
+  {
+    auto pAdd = clang::dyn_cast<clang::BinaryOperator>(a_expr->IgnoreParenImpCasts());
+    if(pAdd != nullptr && pAdd->getOpcode() == clang::BO_Add && pAdd->getLHS()->getType()->isPointerType())
+      return pAdd->getLHS();
+    return a_expr;
   }
 
   class LiteNNCallsVisitor : public clang::RecursiveASTVisitor<LiteNNCallsVisitor>
@@ -67,11 +78,12 @@ namespace
         return true;
       }
 
-      const std::string layers = MemberVectorName(call->getArg(1));
+      const clang::Expr* layersArg = (fname == "MLPForward4LeakyReLU") ? LayerTableBase(call->getArg(1)) : call->getArg(1);
+      const std::string layers = MemberVectorName(layersArg);
       if(layers == "")
       {
         kslicer::PrintError("LiteNN::" + fname +
-                            (fname == "MLPForward4LeakyReLU" ? ": layers must be a member vector, 'm_layers.data()'" :
+                            (fname == "MLPForward4LeakyReLU" ? ": layers must be a member vector, 'm_layers.data()' or 'm_layers.data() + first'" :
                                                              ": layer must be an element of member vector, 'm_layers[i]'"),
                             call->getSourceRange(), m_sm);
         return true;

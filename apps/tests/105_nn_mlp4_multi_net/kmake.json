@@ -1,0 +1,13 @@
+{
+    "mainClass": "MultiMLP4",
+    "options": {},
+    "source": [
+        "test_class.cpp"
+    ],
+    "includeProcess": [],
+    "includeIgnore": [
+        "../../LiteMath",
+        "../../LiteMathAux"
+    ],
+    "end": ""
+}
