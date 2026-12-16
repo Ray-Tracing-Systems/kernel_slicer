@@ -584,7 +584,10 @@ kslicer::umap<std::string, std::string> ReadCommandLineParams(int argc, const ch
             continue;
           fout << line.c_str() << std::endl;
         }
-      
+
+        fin.close();
+        fin2.close();
+        
         std::filesystem::remove(tempFileName1);
         std::filesystem::remove(tempFileName2);
       }
