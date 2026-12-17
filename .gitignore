@@ -173,3 +173,4 @@ apps/**/*_kernels.h
 apps/**/*_kernels.o
 apps/**/z_build_ispc.sh
 apps/**/z_build_ispc.bat
+nn_inline_bench/

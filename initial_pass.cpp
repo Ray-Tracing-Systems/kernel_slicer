@@ -373,6 +373,11 @@ bool kslicer::InitialPassRecursiveASTVisitor::VisitVarDecl(VarDecl* pTargetVar)
   if(varType == "complex" || varType == "LiteMath::complex")
     m_codeInfo.useComplexNumbers = true;
 
+  // LiteNN: table of layers for inlined weights is used only by kslicer, offsets are put to shader as numbers (see RewriteLiteNNLoops)
+  //
+  if(pTargetVar->isConstexpr() && qt->isConstantArrayType() && qt->getAsArrayTypeUnsafe()->getElementType().getAsString().find("LiteNN::Layer") != std::string::npos)
+    return true;
+
   kslicer::DeclInClass decl;
   if(pTargetVar->isConstexpr())
   {

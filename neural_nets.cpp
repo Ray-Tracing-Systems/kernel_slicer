@@ -11,6 +11,32 @@
 // 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data() + first, in, out)' binds them in the same way
 // (layers 'm_layers[first..first+4]', '+ first' is optional): several networks may be stored in one table.
 // Weights used with explicit offsets 'LinearForward(m_weights.data(), matOffs, biasOffs, ...)' stay row-major on GPU.
+//
+// Experimental: layers without cooperative vectors ('LiteNNWithLoops'), the call is replaced by loops in shader.
+// Such weights are never repacked: '-nn_impl loops', 'float' weights in a member vector and inlined weights
+// ('static constexpr float' array, copied to shader as constants; offsets are evaluated by kslicer).
+
+const clang::VarDecl* kslicer::LiteNNInlineWeights(const clang::Expr* a_weights)
+{
+  auto pRef = clang::dyn_cast<clang::DeclRefExpr>(a_weights->IgnoreParenImpCasts());
+  if(pRef == nullptr)
+    return nullptr;
+  auto pVar = clang::dyn_cast<clang::VarDecl>(pRef->getDecl());
+  if(pVar == nullptr || !pVar->isConstexpr() || !pVar->getType()->isConstantArrayType())
+    return nullptr;
+  return pVar;
+}
+
+bool kslicer::LiteNNWithLoops(const clang::CallExpr* a_call, const MainClassInfo& a_codeInfo)
+{
+  if(a_call->getNumArgs() == 0)
+    return false;
+  const clang::Expr* weights = a_call->getArg(0);
+  if(LiteNNInlineWeights(weights) != nullptr || a_codeInfo.nnLoops)
+    return true;
+  const clang::QualType elemType = weights->IgnoreParenImpCasts()->getType()->getPointeeType();
+  return !elemType.isNull() && elemType->isSpecificBuiltinType(clang::BuiltinType::Float);
+}
 
 namespace
 {
@@ -45,7 +71,7 @@ namespace
   class LiteNNCallsVisitor : public clang::RecursiveASTVisitor<LiteNNCallsVisitor>
   {
   public:
-    LiteNNCallsVisitor(const clang::SourceManager& a_sm) : m_sm(a_sm) {}
+    LiteNNCallsVisitor(const clang::SourceManager& a_sm, const kslicer::MainClassInfo& a_codeInfo) : m_sm(a_sm), m_codeInfo(a_codeInfo) {}
 
     bool TraverseNamespaceDecl(clang::NamespaceDecl* a_decl) // implementation of LiteNN itself calls its functions with pointer arguments
     {
@@ -61,6 +87,8 @@ namespace
         return true;
       const std::string fname = fDecl->getNameAsString();
       if(fname != "LinearForward" && fname != "LinearForward_ReLU" && fname != "MLPForward4LeakyReLU")
+        return true;
+      if(kslicer::LiteNNWithLoops(call, m_codeInfo)) // row-major weights or constants in shader, nothing to repack
         return true;
 
       const std::string weights = MemberVectorName(call->getArg(0));
@@ -111,12 +139,13 @@ namespace
 
   private:
     const clang::SourceManager& m_sm;
+    const kslicer::MainClassInfo& m_codeInfo;
   };
 };
 
 void kslicer::MainClassInfo::ProcessNeuralNetworks(clang::ASTContext& a_astContext)
 {
-  LiteNNCallsVisitor visitor(a_astContext.getSourceManager());
+  LiteNNCallsVisitor visitor(a_astContext.getSourceManager(), *this);
   visitor.TraverseDecl(a_astContext.getTranslationUnitDecl());
 
   // only members which are used on GPU: calls in code of CPU only should not cause repacking on host

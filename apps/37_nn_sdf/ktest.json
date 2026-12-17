@@ -1,0 +1,7 @@
+{
+    "variants": [
+        {"name": "slang",       "backend": "slang", "kmake": "kmake.json"},
+        {"name": "slang_loops", "backend": "slang", "kmake": "kmake.json", "options": {"-nn_impl": "loops"}},
+        {"name": "glsl",        "backend": "glsl",  "kmake": "kmake.json", "skip": "LiteNN is supported only by Slang back end"}
+    ]
+}

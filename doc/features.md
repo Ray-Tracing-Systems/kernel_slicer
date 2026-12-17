@@ -94,6 +94,7 @@ Headers of `include/` written in C++ need `-ispc_process_include 1`.
 | `atomics_float_emul` | Float atomics emulated with CAS (`-atomicf_emul 1`) | ✅ | ✅ | ❔ | ❔ | 042, 054, 056 |
 | `hash_map` | `std::unordered_map` members; `clear()` in control functions (zero fill on GPU) | ✅ | ❌ | ❔ | ❔ | 055, 056 |
 | `nn_coop_vec` | Small neural networks with cooperative vectors (`LiteNN`): single layers `LinearForward`, `LinearForward_ReLU`; the whole MLP `MLPForward4LeakyReLU` (4 hidden layers, activations stay in fp16 cooperative vectors), several networks in one table (`m_layers.data() + first`) | 🧪¹ | ❌ | ❌ | ❌ | 071, 072, 073, 104, 105 |
+| `nn_loops_inline` | Experimental, not maintained: `LiteNN` layers `LinearForward[_ReLU]` without cooperative vectors, the call becomes loops in the shader. Weights in a member vector with `-nn_impl loops` (or `float` weights); inlined weights: `static constexpr float` array and `static constexpr LiteNN::Layer` table (`python_scripts/litenn_inline_weights.py`), constants in the shader, unrolled loops. Benchmark: `python_scripts/nn_inline_bench.py` | 🧪 | ❌ | ❌ | ❌ | 106, app 37, app 38 |
 | `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`), without it an ordinary loop | 🧪 | ❌ | ❔ | 🧪 | 095 |
 
 ¹ Needs `VK_NV_cooperative_vector` (NVIDIA). Not available on the GPU of the last full check; 071, 072, 073, 104, 105 were checked

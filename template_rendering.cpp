@@ -1752,6 +1752,11 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
     useCoopVec = useCoopVec || k.second.shaderFeatures.useCoopVec;
   data["UseCoopVec"] = useCoopVec;
 
+  bool useNNLoops = a_classInfo.globalShaderFeatures.useNNLoops;
+  for(const auto& k : a_classInfo.kernels)
+    useNNLoops = useNNLoops || k.second.shaderFeatures.useNNLoops;
+  data["UseNNLoops"] = useNNLoops;
+
   return data;
 }
 

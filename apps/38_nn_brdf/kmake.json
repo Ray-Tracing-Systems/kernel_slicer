@@ -1,0 +1,15 @@
+{
+    "mainClass": "NeuralBRDF",
+    "options": {
+        "-timestamps": "1"
+    },
+    "source": [
+        "nn_brdf.cpp"
+    ],
+    "includeProcess": [],
+    "includeIgnore": [
+        "../LiteMath",
+        "../LiteMathAux"
+    ],
+    "end": ""
+}

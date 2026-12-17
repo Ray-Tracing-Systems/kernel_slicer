@@ -1,0 +1,15 @@
+{
+    "mainClass": "NeuralSDF",
+    "options": {
+        "-timestamps": "1"
+    },
+    "source": [
+        "nn_sdf.cpp"
+    ],
+    "includeProcess": [],
+    "includeIgnore": [
+        "../LiteMath",
+        "../LiteMathAux"
+    ],
+    "end": ""
+}

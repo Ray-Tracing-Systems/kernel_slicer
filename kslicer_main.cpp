@@ -572,6 +572,16 @@ int main(int argc, const char **argv)
   inputCodeInfo.megakernelRTV        = useMegakernel;
   if(params.find("-coop_matrix") != params.end())
     inputCodeInfo.coopMatrix         = (atoi(params["-coop_matrix"].c_str()) != 0);
+  if(params.find("-nn_impl") != params.end())
+  {
+    const std::string nnImpl = params["-nn_impl"];
+    if(nnImpl != "loops" && nnImpl != "coopvec")
+    {
+      std::cout << "[kslicer]: error, unknown '-nn_impl " << nnImpl << "', use 'coopvec' (default) or 'loops'" << std::endl;
+      return 1;
+    }
+    inputCodeInfo.nnLoops            = (nnImpl == "loops");
+  }
   inputCodeInfo.persistentRTV        = usePersistentThreads;
   if(usePersistentThreads && inputCodeInfo.pShaderCC->IsISPC())
   {

@@ -387,6 +387,15 @@ void InterlockedAdd3f(RWStructuredBuffer<float> pMem, int offset, float3 data)
   InterlockedAdd(pMem[offset+2], data.z);
 }
 {% endif %}
+{% if UseCoopVec or UseNNLoops %}
+struct LiteNN_Layer // LiteNN::Layer (apps/LiteMathAux/neural.h)
+{
+  uint matOffs;
+  uint biasOffs;
+  uint inDim;
+  uint outDim;
+};
+{% endif %}
 {% if UseCoopVec %}
 // LiteNN (apps/LiteMathAux/neural.h): one fully connected layer 'a_out = W*a_in + b' with cooperative vectors (VK_NV_cooperative_vector).
 // Weights are fp16; offsets 'matOffs' and 'biasOffs' are in elements of half. Input and output are converted to fp16:
@@ -394,13 +403,6 @@ void InterlockedAdd3f(RWStructuredBuffer<float> pMem, int offset, float3 data)
 // Layers given by offsets are row-major, rows padded to 8 elements. Layers given by table 'LiteNN_Layer' are in 'InferencingOptimal'
 // layout: the generated host code repacks them in 'CommitDeviceData()' and uploads the table with GPU offsets.
 //
-struct LiteNN_Layer
-{
-  uint matOffs;
-  uint biasOffs;
-  uint inDim;
-  uint outDim;
-};
 
 [ForceInline]
 CoopVec<half, OUT> LiteNN_MatMulAddCoop<let IN : int, let OUT : int>(

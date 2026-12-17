@@ -554,6 +554,107 @@ bool kslicer::SlangRewriter::VisitCXXConstructExpr_Impl(clang::CXXConstructExpr*
   return true; 
 } 
 
+// LiteNN without cooperative vectors (experimental, see neural_nets.cpp): 'LinearForward[_ReLU](w, ..., in, IN, out, OUT)' ==> loops in place of the call,
+// accumulation in fp32 in the same order as on CPU; for inlined weights offsets are numbers and loops are unrolled,
+// so the shader compiler sees every weight as a constant
+//
+std::string kslicer::SlangRewriter::RewriteLiteNNLoops(const clang::CallExpr* call, const std::string& fname)
+{
+  const clang::SourceManager& sm = m_compiler.getSourceManager();
+  const unsigned numArgs = call->getNumArgs();
+  const unsigned inArg   = numArgs - 4; // (..., in, inDim, out, outDim)
+  const bool     inlined = (kslicer::LiteNNInlineWeights(call->getArg(0)) != nullptr);
+  const bool     relu    = (fname == "LinearForward_ReLU");
+  const std::string error = "/* LiteNN::" + fname + ": error */";
+
+  // compile time constant or error
+  //
+  auto Constant = [&](const clang::Expr* a_expr, const std::string& a_what, uint32_t* a_res)
+  {
+    auto value = a_expr->getIntegerConstantExpr(m_compiler.getASTContext());
+    if(value)
+      *a_res = uint32_t(value->getExtValue());
+    else
+      kslicer::PrintError("LiteNN::" + fname + ": " + a_what + " '" + GetRangeSourceCode(a_expr->getSourceRange(), m_compiler) + "' must be a compile time constant", a_expr->getSourceRange(), sm);
+    return bool(value);
+  };
+
+  uint32_t inDim = 0, outDim = 0;
+  if(!Constant(call->getArg(inArg + 1), "layer size", &inDim) || !Constant(call->getArg(inArg + 3), "layer size", &outDim))
+    return error;
+
+  std::string matOffs, biasOffs, layer;
+  if(inlined)
+  {
+    uint32_t offs[2] = {0, 0};
+    if(numArgs == 7)
+    {
+      if(!Constant(call->getArg(1), "offset of inlined weights", &offs[0]) || !Constant(call->getArg(2), "offset of inlined weights", &offs[1]))
+        return error;
+    }
+    else // 'm_layersTable[i]', element of 'static constexpr LiteNN::Layer' array with constant index
+    {
+      clang::Expr::EvalResult res;
+      if(!call->getArg(1)->EvaluateAsRValue(res, m_compiler.getASTContext()) || !res.Val.isStruct() || res.Val.getStructNumFields() < 2)
+      {
+        kslicer::PrintError("LiteNN::" + fname + ": layer of inlined weights must be a compile time constant, element of 'static constexpr LiteNN::Layer' array with constant index",
+                            call->getArg(1)->getSourceRange(), sm);
+        return error;
+      }
+      offs[0] = uint32_t(res.Val.getStructField(0).getInt().getZExtValue());
+      offs[1] = uint32_t(res.Val.getStructField(1).getInt().getZExtValue());
+    }
+    matOffs  = std::to_string(offs[0]);
+    biasOffs = std::to_string(offs[1]);
+  }
+  else if(numArgs == 7)
+  {
+    matOffs  = "(" + RecursiveRewrite(call->getArg(1)) + ")";
+    biasOffs = "(" + RecursiveRewrite(call->getArg(2)) + ")";
+  }
+  else
+  {
+    layer    = RecursiveRewrite(call->getArg(1));
+    matOffs  = "kgen_layer.matOffs";
+    biasOffs = "kgen_layer.biasOffs";
+  }
+
+  const clang::QualType elemType = call->getArg(0)->IgnoreParenImpCasts()->getType()->getPointeeType();
+  const bool halfWeights = !inlined && !elemType.isNull() && !elemType->isSpecificBuiltinType(clang::BuiltinType::Float);
+  m_codeInfo->globalShaderFeatures.useNNLoops = true; // 'LiteNN_Layer' in common header
+  if(halfWeights)
+  {
+    m_codeInfo->globalShaderFeatures.useHalfType     = true;
+    m_codeInfo->globalShaderFeatures.use16BitStorage = true;
+  }
+
+  const std::string weights = RecursiveRewrite(call->getArg(0));
+  const std::string in      = RecursiveRewrite(call->getArg(inArg));
+  const std::string out     = RecursiveRewrite(call->getArg(inArg + 2));
+  const std::string indent(sm.getSpellingColumnNumber(call->getBeginLoc()) - 1, ' ');
+  const std::string stride  = std::to_string((inDim + 7)/8*8); // LiteNN::RowStride
+  auto W      = [&](const std::string& a_index) { return halfWeights ? "float(" + weights + "[" + a_index + "])" : weights + "[" + a_index + "]"; };
+  auto Unroll = [&](const std::string& a_indent) { return inlined ? "[ForceUnroll]\n" + a_indent : std::string(""); };
+
+  std::stringstream res;
+  res << "{ // LiteNN::" << fname << ": " << out << " = " << (relu ? "max(" : "") << "W*" << in << " + b" << (relu ? ", 0)" : "")
+      << (inlined ? ", inlined weights '" : ", weights in buffer '") << weights << "'\n";
+  if(layer != "")
+    res << indent << "  const LiteNN_Layer kgen_layer = " << layer << ";\n";
+  res << indent << "  " << Unroll(indent + "  ") << "for(uint kgen_j = 0; kgen_j < " << outDim << "; kgen_j++)\n";
+  res << indent << "  {\n";
+  res << indent << "    float kgen_acc = 0.0f;\n";
+  res << indent << "    " << Unroll(indent + "    ") << "for(uint kgen_p = 0; kgen_p < " << inDim << "; kgen_p++)\n";
+  res << indent << "      kgen_acc += " << W(matOffs + " + kgen_j*" + stride + " + kgen_p") << "*" << in << "[kgen_p];\n";
+  if(relu)
+    res << indent << "    " << out << "[kgen_j] = max(kgen_acc + " << W(biasOffs + " + kgen_j") << ", 0.0f);\n";
+  else
+    res << indent << "    " << out << "[kgen_j] = kgen_acc + " << W(biasOffs + " + kgen_j") << ";\n";
+  res << indent << "  }\n";
+  res << indent << "}";
+  return res.str();
+}
+
 bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)                    
 { 
   clang::FunctionDecl* fDecl = call->getDirectCallee();
@@ -626,7 +727,16 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
   {
     std::string text;
     const unsigned numArgs = call->getNumArgs();
-    if((fname == "LinearForward" || fname == "LinearForward_ReLU") && (numArgs == 7 || numArgs == 6))
+    const bool     loops   = kslicer::LiteNNWithLoops(call, *m_codeInfo);
+    if((fname == "LinearForward" || fname == "LinearForward_ReLU") && (numArgs == 7 || numArgs == 6) && loops)
+      text = RewriteLiteNNLoops(call, fname);
+    else if(fname == "MLPForward4LeakyReLU" && loops)
+    {
+      kslicer::PrintError("LiteNN::MLPForward4LeakyReLU is implemented only with cooperative vectors: 'half' weights in a member vector, without '-nn_impl loops'",
+                          call->getSourceRange(), m_compiler.getSourceManager());
+      text = "/* LiteNN::MLPForward4LeakyReLU: error */";
+    }
+    else if((fname == "LinearForward" || fname == "LinearForward_ReLU") && (numArgs == 7 || numArgs == 6))
     {
       m_codeInfo->globalShaderFeatures.useCoopVec      = true; // may be called from non-member function which is not processed by KernelInfoVisitor
       m_codeInfo->globalShaderFeatures.useHalfType     = true;

@@ -112,6 +112,51 @@ namespace LiteNN
     LinearForward_ReLU(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, a_inDim, a_out, a_outDim);
   }
 
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  ///////////////////////////// experimental: layers without cooperative vectors /////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  //
+  // The same 'LinearForward' calls are evaluated on GPU by ordinary loops (no cooperative vectors) when
+  //   1. kernel_slicer is run with '-nn_impl loops': weights in a member vector ('half' or 'float') stay row-major in a buffer;
+  //   2. weights are a 'float' member vector: there are no cooperative vectors for them, loops are always used;
+  //   3. weights are a 'static constexpr float' array (inlined weights): it is copied to the shader as 'static const',
+  //      offsets must be compile time constants: numbers or an element of a 'static constexpr LiteNN::Layer' table
+  //      with a constant index; loops are unrolled, so the shader compiler sees every weight as a constant.
+  // Layout is the same as for 'half' (see 'AppendLayer'). Functions below compute in fp32 without rounding to fp16.
+
+  static inline void LinearForward(const float* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
+                                   const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  {
+    const uint32_t stride = RowStride(a_inDim);
+    for(uint32_t j = 0; j < a_outDim; j++)
+    {
+      const float* row = a_weights + a_matOffs + j*stride;
+      float acc = 0.0f;
+      for(uint32_t p = 0; p < a_inDim; p++)
+        acc += row[p]*a_in[p];
+      a_out[j] = acc + a_weights[a_biasOffs + j];
+    }
+  }
+
+  static inline void LinearForward_ReLU(const float* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
+                                        const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  {
+    LinearForward(a_weights, a_matOffs, a_biasOffs, a_in, a_inDim, a_out, a_outDim);
+    ReLU(a_out, a_outDim);
+  }
+
+  static inline void LinearForward(const float* a_weights, const Layer& a_layer, const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  {
+    assert(a_layer.inDim == a_inDim && a_layer.outDim == a_outDim);
+    LinearForward(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, a_inDim, a_out, a_outDim);
+  }
+
+  static inline void LinearForward_ReLU(const float* a_weights, const Layer& a_layer, const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  {
+    assert(a_layer.inDim == a_inDim && a_layer.outDim == a_outDim);
+    LinearForward_ReLU(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, a_inDim, a_out, a_outDim);
+  }
+
   // Four equal-width hidden layers with a 0.01 LeakyReLU, followed by a linear layer.
   // The Slang implementation keeps the hidden activations in FP16 cooperative vectors.
   template<uint32_t InDim, uint32_t HiddenDim, uint32_t OutDim>
@@ -183,9 +228,11 @@ namespace LiteNN
   \brief append one layer to a_weights with GPU alignment
   \param a_matrix -- row-major float matrix a_outDim x a_inDim
   \param a_bias   -- a_outDim floats
+  \param T        -- half or float (float weights are experimental, see above)
   */
-  static inline Layer AppendLayer(std::vector<half>& a_weights, const float* a_matrix, const float* a_bias,
-                                         uint32_t a_inDim, uint32_t a_outDim)
+  template<typename T>
+  static inline Layer AppendLayer(std::vector<T>& a_weights, const float* a_matrix, const float* a_bias,
+                                  uint32_t a_inDim, uint32_t a_outDim)
   {
     const uint32_t stride = RowStride(a_inDim);
     Layer res;
@@ -193,12 +240,12 @@ namespace LiteNN
     res.outDim   = a_outDim;
     res.matOffs  = uint32_t(a_weights.size() + MATRIX_ALIGN - 1) / MATRIX_ALIGN * MATRIX_ALIGN;
     res.biasOffs = (res.matOffs + a_outDim*stride + BIAS_ALIGN - 1) / BIAS_ALIGN * BIAS_ALIGN;
-    a_weights.resize(res.biasOffs + a_outDim, half(0.0f));
+    a_weights.resize(res.biasOffs + a_outDim, T(0.0f));
     for(uint32_t j = 0; j < a_outDim; j++)
     {
       for(uint32_t p = 0; p < a_inDim; p++)
-        a_weights[res.matOffs + j*stride + p] = half(a_matrix[j*a_inDim + p]);
-      a_weights[res.biasOffs + j] = half(a_bias[j]);
+        a_weights[res.matOffs + j*stride + p] = T(a_matrix[j*a_inDim + p]);
+      a_weights[res.biasOffs + j] = T(a_bias[j]);
     }
     return res;
   }

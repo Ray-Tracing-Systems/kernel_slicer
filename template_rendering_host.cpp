@@ -1013,7 +1013,7 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
       for(const auto& nn : a_classInfo.nnLayersOfWeights)
         if(nn.second == v.name)
           local["IsNNLayers"] = true;
-      if(local["IsNNLayers"].get<bool>())
+      if(local["IsNNLayers"].get<bool>() || v.containerDataType.find("LiteNN::Layer") != std::string::npos) // also a table for layers without cooperative vectors
         local["TypeOfData"] = "LiteNN::Layer";
 
       local["AppendId"]      = -1;

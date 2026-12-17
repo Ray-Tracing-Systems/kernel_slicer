@@ -177,6 +177,7 @@ namespace kslicer
       useDoubleAtomicAdd = useDoubleAtomicAdd || rhs.useDoubleAtomicAdd;
       useInterlockedAdd3f = useInterlockedAdd3f || rhs.useInterlockedAdd3f;
       useCoopVec          = useCoopVec          || rhs.useCoopVec;
+      useNNLoops          = useNNLoops          || rhs.useNNLoops;
       useCoopMat          = useCoopMat          || rhs.useCoopMat;
       use8BitStorage     = use8BitStorage     || rhs.use8BitStorage;
       use16BitStorage    = use16BitStorage    || rhs.use16BitStorage;
@@ -194,6 +195,7 @@ namespace kslicer
     bool useDoubleAtomicAdd = false;
     bool useInterlockedAdd3f = false; ///<! LiteMath::InterlockedAdd3f is called, so its implementation is put to common shader header
     bool useCoopVec          = false; ///<! LiteNN::LinearForward is called: cooperative vectors (VK_NV_cooperative_vector)
+    bool useNNLoops          = false; ///<! LiteNN::LinearForward is evaluated by loops (experimental): only 'LiteNN_Layer' is needed in common header
     bool useCoopMat          = false; ///<! LiteNN::*Block is called in block expansion kernel: cooperative matrices (VK_KHR_cooperative_matrix)
     bool use8BitStorage     = false;
     bool use16BitStorage    = false;
@@ -1111,6 +1113,8 @@ namespace kslicer
     bool RewriteHashMapIteratorAccess(clang::MemberExpr* expr);       ///<! 'it->second', 'it->first'          ==> 'm_items[it].val', 'm_items[it].key'
     bool RewriteHashMapAtomicAdd(const clang::Expr* a_wholeExpr, const clang::Expr* a_lhs, const std::string& a_value);
     bool IsHashMapExprValueUsed(const clang::Expr* a_expr); ///<! 'm_hist[key]++;' -- false, 'uint n = m_hist[key]++;' -- true ///<! 'm_hist[key] += 1' ==> 'InterlockedAdd(m_hist[...].val, uint(1))'
+
+    std::string RewriteLiteNNLoops(const clang::CallExpr* call, const std::string& fname); ///<! LiteNN layer without cooperative vectors (experimental) ==> loops
   };
 
   class CudaRewriter : public FunctionRewriter2 ///!< BASE CLASS FOR ALL NEW BACKENDS
@@ -1968,6 +1972,7 @@ namespace kslicer
     bool halfFloatTextures  = false;
     bool megakernelRTV      = false;
     bool coopMatrix         = false; ///<! '-coop_matrix 1': LiteNN block functions with cooperative matrices (VK_KHR_cooperative_matrix)
+    bool nnLoops            = false; ///<! '-nn_impl loops' (experimental): LiteNN layers with weights in buffers are ordinary loops, not cooperative vectors
     bool persistentRTV      = false; // current implementation for persistent threads on done only for megakernels in RTV
     bool useComplexNumbers  = false;
     bool genGPUAPI          = false;
@@ -2181,6 +2186,9 @@ namespace kslicer
     uint32_t stride = 0;                     ///<! row stride of the matrix of weights, 'LiteNN::RowStride(inDim)'
   };
   bool ParseLinearForwardBlock(const clang::CallExpr* a_call, std::shared_ptr<KernelRewriter> pRewriter, const KernelInfo& a_kernel, BELinearForwardArgs* a_args);
+
+  const clang::VarDecl* LiteNNInlineWeights(const clang::Expr* a_weights);                 ///<! LiteNN: weights are 'static constexpr' array (inlined weights) ==> its declaration, else nullptr
+  bool LiteNNWithLoops(const clang::CallExpr* a_call, const MainClassInfo& a_codeInfo);    ///<! LiteNN layer is evaluated by loops, not by cooperative vectors (experimental), see neural_nets.cpp
 
   bool RewriteRTVCallsISPC(MainFuncInfo& a_mainFunc, MainClassInfo& a_codeInfo, clang::Rewriter& a_rewriter, const clang::CompilerInstance& a_compiler); ///<! ISPC: RTV control function for wavefront, see tr_host_ispc.cpp
   bool RewriteBlockExpansionCallsISPC(const clang::CXXMethodDecl* a_controlFunc, kslicer::umap<std::string, KernelInfo>& a_kernels, clang::Rewriter& a_rewriter, const clang::CompilerInstance& a_compiler);
