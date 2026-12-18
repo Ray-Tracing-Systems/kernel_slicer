@@ -7,9 +7,11 @@
 #include "test_class.h"
 #include "ArgParser.h"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<TestCombinedImage> CreateTestCombinedImage_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures TestCombinedImage_Generated_ListRequiredDeviceFeatures();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<TestCombinedImage> CreateTestCombinedImage_ISPC();
 #endif
@@ -31,6 +33,7 @@ int main(int argc, const char** argv)
   bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<TestCombinedImage> pImpl = nullptr;
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0); //..
@@ -38,8 +41,9 @@ int main(int argc, const char** argv)
     auto ctx            = vk_utils::globalContextInit(deviceFeatures, enableValidationLayers, a_preferredDeviceId);
     pImpl = CreateTestCombinedImage_Generated(ctx, width*height);
   }
+  #endif
   #ifdef USE_ISPC
-  else if(onISPC)
+  if(onISPC)
     pImpl = CreateTestCombinedImage_ISPC();
   #endif
   else
@@ -57,7 +61,8 @@ int main(int argc, const char** argv)
     LiteImage::SaveBMP("zout_cpu.bmp", color.data(), width, height);  
   
   pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();  
-
+  #endif
   return 0;
 }
