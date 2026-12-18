@@ -107,7 +107,7 @@ jobs:
       - name: Tests
         if: runner.os != 'Windows'
         run: |
-          python3 ktest.py -b glsl -s tests --only 1-20 -j 4 --stage run
+          python3 ktest.py -b glsl,slang -s tests --only 1-20 -j 4 --stage run
       - name: Tests
         if: runner.os == 'Windows'
         run: |
