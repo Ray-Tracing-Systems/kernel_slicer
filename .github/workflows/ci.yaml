@@ -34,8 +34,16 @@ jobs:
           install_lavapipe: true
       
       - name: Check Vulkan
+        if: runner.os != 'Windows'
         run: |
           vulkaninfo --summary
+          glslangValidator --version
+          slangc -version
+
+      - name: Check Vulkan
+        if: runner.os == 'Windows'
+        run: |
+          vulkaninfoSDK --summary
           glslangValidator --version
           slangc -version
 
