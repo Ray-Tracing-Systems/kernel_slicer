@@ -55,4 +55,9 @@ jobs:
         run: |
           sudo apt install mesa-vulkan-drivers vulkan-tools
           vulkaninfo --summary
+      - name: Build stuff
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S apps/tests/tests_common -B apps/tests/tests_common/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build appss/tests/tests_common/build
 
