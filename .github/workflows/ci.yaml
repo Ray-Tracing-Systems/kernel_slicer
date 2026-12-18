@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Install Vulkan
         uses: jakoch/install-vulkan-sdk-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           # You can set the Vulkan SDK version to download.
           # Defaults to latest version, if version not set.
