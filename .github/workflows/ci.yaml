@@ -23,7 +23,7 @@ jobs:
           version: 1.31.0
 
       - name: Install CUDA
-        run: sudo apt install libxml2
+        run: sudo apt install libxml2-16
 
       - name: Install CUDA
         uses: Jimver/cuda-toolkit@v0.2.36
