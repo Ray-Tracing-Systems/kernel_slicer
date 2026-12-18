@@ -1,7 +1,7 @@
 
 include_guard(GLOBAL)
 
-option(USE_VULKAN "Enable Vulkan implementation" ON)
+option(USE_VULKAN "Enable Vulkan implementation" OFF)
 option(USE_ISPC "Enable ISPC implementation" OFF)
 
 # add_subdirectory(../tests_common tests_common EXCLUDE_FROM_ALL)
@@ -12,7 +12,7 @@ find_package(OpenMP REQUIRED)
 add_compile_definitions(
     _CRT_SECURE_NO_WARNINGS
     USE_STB_IMAGE
-    USE_VULKAN
+    # USE_VULKAN
     USE_VOLK
 )
 add_compile_options(-Wno-attributes)
@@ -200,15 +200,17 @@ function(add_kslicer_test exe_name)
     string(JSON class GET ${config} mainClass)
 
     if(USE_ISPC)
+        target_compile_definitions(${exe_name} PRIVATE USE_ISPC=1)
         target_sources(${exe_name} PRIVATE
             ${class}_ispc.cpp
             ${class}_kernels.o
             ../../LiteMathAux/ispc_tasksys.cpp
-            ${class}_generated.cpp
-            ${class}_generated_init.cpp
-            ${class}_generated_ds.cpp
+            # ${class}_generated.cpp
+            # ${class}_generated_init.cpp
+            # ${class}_generated_ds.cpp
         )
     elseif(USE_VULKAN)
+        target_compile_definitions(${exe_name} PRIVATE USE_VULKAN=1)
         target_sources(${exe_name} PRIVATE
             ${class}_generated.cpp
             ${class}_generated_init.cpp
