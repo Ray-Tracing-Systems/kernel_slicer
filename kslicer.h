@@ -2065,6 +2065,8 @@ namespace kslicer
 
   std::string GetRangeSourceCode(const clang::SourceRange a_range, const clang::CompilerInstance& compiler);
   std::string GetRangeSourceCode(const clang::SourceRange a_range, const clang::SourceManager& sm);
+  clang::SourceLocation RemapLocation(clang::SourceLocation a_loc, const clang::SourceManager& a_from, const clang::SourceManager& a_to); ///<! location of ClangTool AST ==> location of main compiler AST (and back)
+  clang::SourceRange    RemapRange(clang::SourceRange a_range, const clang::SourceManager& a_from, const clang::SourceManager& a_to);
   std::string GetRewrittenText(const clang::Rewriter& a_rewriter, const clang::SourceRange a_range); ///<! safe version of Rewriter::getRewrittenText, does not cut last token if it was rewritten
   bool        ReplaceTextSafe(clang::Rewriter& a_rewriter, const clang::SourceRange a_range, const std::string& a_text); ///<! safe version of Rewriter::ReplaceText, replaces whole current text of the range even if the last token was already rewritten
   std::string CutOffFileExt(const std::string& a_filePath);

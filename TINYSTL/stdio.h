@@ -12,6 +12,14 @@ extern FILE *stderr;		/* Standard error output stream.  */
 #define stdout stdout
 #define stderr stderr
 
+/* Formatted output (host code only: such calls are not allowed in kernels). */
+extern int printf  (const char* __format, ...);
+extern int fprintf (FILE* __stream, const char* __format, ...);
+extern int sprintf (char* __s, const char* __format, ...);
+extern int snprintf(char* __s, unsigned long __maxlen, const char* __format, ...);
+extern int puts    (const char* __s);
+extern int fflush  (FILE* __stream);
+
 /* Remove file FILENAME.  */
 extern int remove (const char *__filename);
 /* Rename file OLD to NEW.  */

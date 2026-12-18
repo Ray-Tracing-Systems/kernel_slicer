@@ -83,7 +83,7 @@ Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `reduction` | Reduction to a class member (`+=`, `min`, `max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | ✅ | ✅ | 003, 101, 102, app 04 |
+| `reduction` | Reduction to a class member (`+=`, `min`, `max`, `LiteMath::min/max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | ✅ | ✅ | 003, 101, 102, 109, app 04 |
 | `reduce_add` | `LiteMath::ReduceAdd` into a buffer | ✅ | ❌ | ✅ | ❔ | 045 |
 | `scan` | `std::exclusive_scan`, `std::inclusive_scan` | ✅ | ✅ | ❌ | ✅ | 023, 024 |
 | `sort` | `std::sort` with a lambda comparator | ✅ | ✅ | ❌ | 🟡¹² | 025, 026 |
@@ -166,7 +166,8 @@ rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS:
 ## 2. C++ language features
 
 These rules apply to kernels and to the functions they call. On the host side (control functions
-and other code) any C++ is allowed.
+and other code) any C++ is allowed, as far as `TINYSTL/` declares it (`printf` and the `<cstdio>` family are declared,
+test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
@@ -174,14 +175,18 @@ and other code) any C++ is allowed.
 | `free_func` | Free `static`/`inline` functions, forward declarations | ✅ | ✅ | ❔ | ❔ | 058 |
 | `struct_pod` | Structs of POD fields, aggregate initialization | ✅ | ✅ | ❔ | ❔ | 020 |
 | `struct_member_func` | Member functions of user structs (`const`, modifying, `static`), free functions called from them; methods not called from kernels (host-only code) are not copied to shaders | ✅ | ❌ | ❔ | ❔ | 061, 107, 108 |
-| `constructors` | Constructors of user structs, initializer lists | ✅ | ❌ | ❔ | ❔ | 040 |
+| `constructors` | Constructors of user structs, initializer lists, direct initialization `Ray ray(a, b, c);` | ✅ | ❌ | ❔ | ❔ | 040, 110 |
+| `class_access` | User types declared with `class` and access specifiers (`public:`, `private:`) | ✅ | ❔ | ❔ | ❔ | 110 |
+| `const_ref_locals` | Local constant references `const T& x = expr;` (a copy in Slang) | ✅ | ❔ | ❔ | ❔ | 110 |
 | `default_member_init` | Default member initializers of structs | ✅ | ✅ | ❔ | ❔ | 075 |
 | `inheritance` | The main class derived from base classes (`baseClasses`) | ✅ | ✅ | ❔ | ✅ | 034, 052 |
+| `kernels_in_headers` | Kernels and control functions defined in headers (inline in the class, also of base classes) | ✅ | ❔ | ❔ | ❔ | 109 |
+| `config_defines` | `defines` of the config are also defined in shaders: `#ifndef KERNEL_SLICER` blocks inside kernels (`assert`, debug code) are host-only | ✅ | ❔ | ❔ | ✅ | 109 |
 | `bool_members` | `bool` members of the class and implicit conversions to `bool` | ✅ | ✅ | ❔ | ❔ | 079 |
 | `cpp_constants` | `constexpr`, `static constexpr` locals, `INFINITY`, `std::nextafter`, C-style casts in constants | ✅ | ✅ | ❔ | ❔ | 079 |
 | `default_args` | Default arguments of functions | ✅ | ✅ | ❔ | ❔ | 079 |
 | `optional_out_ptr` | Optional output pointer parameters of functions: null arguments (`f(x, NULL)`, `float* oPdf = NULL`) and null checks in the body (`if(oPdf)`, `p != NULL`, `!p`) | ✅ | ❌ | ❔ | ❔ | 106 |
-| `enum` | `enum` constants | ✅ | ✅ | ❔ | ❔ | 018, 019 |
+| `enum` | `enum` constants, also nested in structs and used with qualified names (`Shape::kBoth`) | ✅ | ✅ | ❔ | ❔ | 018, 019, 110 |
 | `switch` | `switch` statements | ✅ | ✅ | ❔ | ❔ | 046, 050 |
 | `implicit_casts` | Implicit conversions between scalar types | ✅ | ✅ | ❔ | ❔ | 032 |
 | `litemath` | LiteMath vectors and matrices (`float4`, `float4x4`, `dot`, ...) | ✅ | ✅ | ✅ | ✅ | 031, 043, 050 |

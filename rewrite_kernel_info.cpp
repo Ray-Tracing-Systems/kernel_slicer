@@ -442,6 +442,8 @@ void kslicer::KernelInfoVisitor::DetectFuncReductionAccess(const clang::Expr* lh
 
   std::string callExpr = kslicer::GetRangeSourceCode(call->getSourceRange(), m_compiler);
   std::string fname    = callExpr.substr(0, callExpr.find_first_of('('));
+  if(fname.find("LiteMath::") == 0)  // 'LiteMath::min(a,b)' is the same as 'min(a,b)' in shaders
+    fname = fname.substr(std::string("LiteMath::").size());
   
   kslicer::KernelInfo::ReductionAccess access;
  

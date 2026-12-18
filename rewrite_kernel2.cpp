@@ -952,6 +952,8 @@ void kslicer::FunctionRewriter2::DARExpr_ReductionFunc(const clang::Expr* lhs, c
 
   std::string callExpr = GetRangeSourceCode(call->getSourceRange(), m_compiler);
   std::string fname    = callExpr.substr(0, callExpr.find_first_of('('));
+  if(fname.find("LiteMath::") == 0)  // 'LiteMath::min(a,b)' is the same as 'min(a,b)' in shaders
+    fname = fname.substr(std::string("LiteMath::").size());
   
   KernelInfo::ReductionAccess access;
  

@@ -1909,6 +1909,9 @@ int main(int argc, const char **argv)
   ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
   auto json = kslicer::PrepareJsonForKernels(inputCodeInfo, usedFunctions, generalDecls, compiler, threadsOrder, jsonUBO, kernelsOptionsAll, usedDefines, textGenSettings);
+  json["ConfigDefines"] = std::vector<std::string>(); // 'defines' of config: code of functions is copied to shaders with its '#if' blocks, so shaders need them too
+  for(const auto& def : defines)
+    json["ConfigDefines"].push_back("#define " + def.first + " " + def.second);
   
   //std::ofstream file(inputCodeInfo.mainClassFileName.parent_path() / "z_debug_kernels.json");
   //file << std::setw(2) << json; //

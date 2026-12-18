@@ -108,6 +108,10 @@ public:
 
     //clang::SourceManager& srcMgr(const_cast<clang::SourceManager &>(result.Context->getSourceManager()));
 
+    const clang::SourceManager& toolSM = *result.SourceManager;           // ranges of this AST are converted to the main compiler AST
+    const clang::SourceManager& mainSM = m_compiler.getSourceManager();
+    auto ToMain = [&](clang::SourceRange a_range) { return kslicer::RemapRange(a_range, toolSM, mainSM); };
+
     if(forLoop && func_decl)
     {
       const clang::VarDecl* initVar = result.Nodes.getNodeAs<clang::VarDecl>("initVar");
@@ -124,7 +128,8 @@ public:
       //std::string debugForExp  = kslicer::GetRangeSourceCode(forLoop->getSourceRange(), m_compiler);
 
       const bool partOfKernel = (currKernel->partsNum > 1);  // kernel with several loops: take only loops of this part
-      const bool inThisPart   = !partOfKernel || (currKernel->partLoopRange.getBegin() <= forLoop->getBeginLoc() && forLoop->getEndLoc() <= currKernel->partLoopRange.getEnd());
+      const clang::SourceRange forRange = ToMain(forLoop->getSourceRange());
+      const bool inThisPart   = !partOfKernel || (currKernel->partLoopRange.getBegin() <= forRange.getBegin() && forRange.getEnd() <= currKernel->partLoopRange.getEnd());
 
       if(sameInitAndCond && sameInitAndInc && loopSZ && inThisPart)
       {
@@ -146,11 +151,11 @@ public:
           tidArg.name        = initVar->getNameAsString();
           tidArg.type        = qt.getAsString();
           
-          tidArg.sizeText    = kslicer::GetRangeSourceCode(loopSZ->getSourceRange(), m_compiler);
-          tidArg.startText   = kslicer::GetRangeSourceCode(initVar->getAnyInitializer()->getSourceRange(), m_compiler); 
+          tidArg.sizeText    = kslicer::GetRangeSourceCode(ToMain(loopSZ->getSourceRange()), m_compiler);
+          tidArg.startText   = kslicer::GetRangeSourceCode(ToMain(initVar->getAnyInitializer()->getSourceRange()), m_compiler); 
           tidArg.strideText  = GetStrideText(forLoop->getInc()); //kslicer::GetRangeSourceCode(forLoop->getInc()->getSourceRange(), m_compiler);
-          tidArg.condTextOriginal = kslicer::GetRangeSourceCode(forLoop->getCond()->getSourceRange(), m_compiler);
-          tidArg.iterTextOriginal = kslicer::GetRangeSourceCode(forLoop->getInc()->getSourceRange(), m_compiler);
+          tidArg.condTextOriginal = kslicer::GetRangeSourceCode(ToMain(forLoop->getCond()->getSourceRange()), m_compiler);
+          tidArg.iterTextOriginal = kslicer::GetRangeSourceCode(ToMain(forLoop->getInc()->getSourceRange()), m_compiler);
           //tidArg.startRange  = initVar->getAnyInitializer()->getSourceRange(); // seems does not works
           //tidArg.sizeRange   = loopSZ->getSourceRange();                       // seems does not works
           //tidArg.strideRange = forLoop->getInc()->getSourceRange();            // seems does not works
@@ -161,7 +166,7 @@ public:
           tidArg.loopNesting = uint32_t(currKernel->loopIters.size());
           currKernel->loopIters.push_back(tidArg);
 
-          currKernel->loopInsides = forLoop->getBody()->getSourceRange();
+          currKernel->loopInsides = ToMain(forLoop->getBody()->getSourceRange());
           currKernel->loopInsidesOrder = classOrder;
         }
       }
@@ -181,10 +186,10 @@ public:
       
       if(fromThisClass)
       {
-        currKernel->loopOutsidesInit      = loopOutsidesInit->getSourceRange();
+        currKernel->loopOutsidesInit      = ToMain(loopOutsidesInit->getSourceRange());
         currKernel->loopOutsidesInitOrder = classOrder;
 
-        auto debugText = kslicer::GetRangeSourceCode(loopOutsidesInit->getSourceRange(), m_compiler);
+        auto debugText = kslicer::GetRangeSourceCode(currKernel->loopOutsidesInit, m_compiler);
         //std::cout << "debugText = " << debugText.c_str() << std::endl;
         clang::SourceLocation endOfInit = currKernel->loopOutsidesInit.getEnd();
         currKernel->localVarsInUBO.clear();
@@ -195,7 +200,7 @@ public:
           const Stmt* expr = *p; 
           if(isa<ForStmt>(expr))                       // TODO: CHECK THIS IS EXACTLY THE 'for' WE NEED! HOW?
             break;                                     // TODO: REMEMBER 'for' LOCATION IN SOME VARIABLE AND IGNORE OTHER 'fors' INSIDE 'if(forLoop && func_decl)'        
-          endOfInit = expr->getSourceRange().getEnd(); // TODO: WHICH ARE NOT INSIDE THIS FOR AND NOT THIS FOR ITSELF.
+          endOfInit = ToMain(expr->getSourceRange()).getEnd(); // TODO: WHICH ARE NOT INSIDE THIS FOR AND NOT THIS FOR ITSELF.
           
           if(auto pDeclStmt = dyn_cast<DeclStmt>(expr)) // variables declared before the loop are shared by all threads, so we put them to UBO
           {
@@ -207,7 +212,7 @@ public:
               kslicer::KernelInfo::LocalVarInUBO var;
               var.name        = pVar->getNameAsString();
               var.uboName     = kernelShortName + "_" + var.name;
-              var.declLoc     = pVar->getLocation();
+              var.declLoc     = kslicer::RemapLocation(pVar->getLocation(), toolSM, mainSM);
               const clang::QualType qt = pVar->getType().getUnqualifiedType();
               const auto kind = kslicer::GetKindOfType(qt);
               var.typeName    = qt.getAsString();
@@ -225,12 +230,12 @@ public:
         if(p != loopOutsidesInit->body_end())
         {
           const Stmt* beginOfEnd = *p;
-          const auto range = beginOfEnd->getSourceRange();
+          const auto range = ToMain(beginOfEnd->getSourceRange());
           const auto begin = range.getBegin();
           currKernel->loopOutsidesFinish.setBegin(begin);
           p = loopOutsidesInit->body_end(); --p;
           const Stmt* endOfFinish = *p;
-          currKernel->loopOutsidesFinish.setEnd(endOfFinish->getSourceRange().getEnd());
+          currKernel->loopOutsidesFinish.setEnd(ToMain(endOfFinish->getSourceRange()).getEnd());
           currKernel->hasFinishPassSelf = (currKernel->loopOutsidesFinish.getBegin() != currKernel->loopOutsidesFinish.getEnd());
           //auto debugMeTail = kslicer::GetRangeSourceCode(currKernel->loopOutsidesFinish, m_compiler);
           //std::cout << "debugMeTail = " << debugMeTail.c_str() << std::endl;
@@ -257,7 +262,7 @@ public:
       kslicer::KernelInfo::LocalVarInUBO var;
       var.name        = pVar->getNameAsString();
       var.uboName     = kernelShortName + "_" + var.name;
-      var.declLoc     = pVar->getLocation();
+      var.declLoc     = kslicer::RemapLocation(pVar->getLocation(), a_ctx.getSourceManager(), m_compiler.getSourceManager());
       const clang::QualType qt = pVar->getType().getUnqualifiedType();
       const auto kind = kslicer::GetKindOfType(qt);
       var.typeName    = qt.getAsString();
@@ -297,14 +302,14 @@ public:
     {
       currKernel->hasInitPass = true;
       const SourceLocation begin = (currKernel->partIndex == 0) ? a_body->getLBracLoc() : statements[initBeg]->getBeginLoc(); // 'init' code of part #0 begins with '{' as for usual kernels
-      currKernel->loopOutsidesInit = SourceRange(begin, statements[loopId-1]->getEndLoc());
+      currKernel->loopOutsidesInit = kslicer::RemapRange(SourceRange(begin, statements[loopId-1]->getEndLoc()), a_ctx.getSourceManager(), m_compiler.getSourceManager());
     }
 
     const bool isLastPart = (currKernel->partIndex + 1 == loopIds.size());
     if(isLastPart && loopId + 1 < statements.size())
     {
       currKernel->hasFinishPassSelf  = true;
-      currKernel->loopOutsidesFinish = SourceRange(statements[loopId+1]->getBeginLoc(), statements.back()->getEndLoc());
+      currKernel->loopOutsidesFinish = kslicer::RemapRange(SourceRange(statements[loopId+1]->getBeginLoc(), statements.back()->getEndLoc()), a_ctx.getSourceManager(), m_compiler.getSourceManager());
     }
   }
 };

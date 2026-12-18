@@ -544,6 +544,25 @@ bool kslicer::SlangRewriter::VisitCXXConstructExpr_Impl(clang::CXXConstructExpr*
   {
     std::string varName, typeName;
     ExtractTypeAndVarNameFromConstructor(call, &m_compiler.getASTContext(), varName, typeName);
+    if(varName == "" && !clang::isa<clang::CXXTemporaryObjectExpr>(call)) // parents are not found if the node belongs to other AST: direct initialization 'Ray ray(a,b,c)' has the range 'ray(a,b,c)'
+    {
+      size_t identEnd = 0;
+      while(identEnd < originalText.size() && (std::isalnum((unsigned char)originalText[identEnd]) || originalText[identEnd] == '_'))
+        identEnd++;
+      size_t next = identEnd;
+      while(next < originalText.size() && std::isspace((unsigned char)originalText[next]))
+        next++;
+      const std::string ident = originalText.substr(0, identEnd);
+      auto namesType = [&](const std::string& a_name) { // 'Vec3f(x)' where 'Vec3f' is typedef of 'float3'
+        auto& astCtx = m_compiler.getASTContext();
+        for(const clang::NamedDecl* pDecl : astCtx.getTranslationUnitDecl()->lookup(clang::DeclarationName(&astCtx.Idents.get(a_name))))
+          if(clang::isa<clang::TypeDecl>(pDecl))
+            return true;
+        return false;
+      };
+      if(ident != "" && !std::isdigit((unsigned char)ident[0]) && ident != typeName && next < originalText.size() && (originalText[next] == '(' || originalText[next] == '{') && !namesType(ident))
+        varName = ident;
+    }
     const bool hasVarName = (varName != "") && (originalText.find(varName) == 0); // found in the start of the string
 
     std::string textRes = RewriteConstructCall(call);
@@ -1100,6 +1119,19 @@ bool kslicer::SlangRewriter::VisitVarDecl_Impl(clang::VarDecl* decl)
     // ...
   }
 
+  // Slang does not have local references; constant reference can not be used for writing, so we can make a copy: 
+  // 'const Material& mat = m_materials[id];' ==> 'const Material mat = m_materials[id];'
+  //
+  if(decl->isLocalVarDecl() && qt->isLValueReferenceType() && qt.getNonReferenceType().isConstQualified() && pValue != nullptr && WasNotRewrittenYet(pValue))
+  {
+    const clang::QualType valueType = qt.getNonReferenceType().getUnqualifiedType();
+    std::string       varName  = decl->getNameAsString();
+    const std::string typeName = (valueType->getTypeClass() == clang::Type::Auto) ? std::string("var") : "const " + RewriteStdVectorTypeStr(valueType.getAsString(), varName);
+    ReplaceText(decl->getSourceRange(), typeName + " " + varName + " = " + RecursiveRewrite(pValue));
+    MarkRewritten(pValue);
+    return true;
+  }
+
   const clang::Type::TypeClass typeClass = qt->getTypeClass();
   const bool isAuto       = (typeClass == clang::Type::Auto);
   const bool isMapIterator = kslicer::IsHashMapIteratorType(qt); // std::unordered_map<...>::iterator ==> uint (slot index)
@@ -1371,6 +1403,15 @@ bool  kslicer::SlangRewriter::VisitDeclRefExpr_Impl(clang::DeclRefExpr* expr)
       ReplaceText(expr->getSourceRange(), rewrittenText);
       MarkRewritten(expr);
     }
+  }
+
+  // enumerators are declared in shaders as global constants with their own names (see initial_pass.cpp), 
+  // so qualified names of them, like 'BSDF::kSpecular' or 'Events::kSpecular', lose their qualifier
+  //
+  if(clang::isa<clang::EnumConstantDecl>(expr->getDecl()) && expr->hasQualifier() && WasNotRewrittenYet(expr))
+  {
+    ReplaceText(expr->getSourceRange(), expr->getDecl()->getNameAsString());
+    MarkRewritten(expr);
   }
 
   return true;
@@ -1953,7 +1994,8 @@ std::string kslicer::SlangRewriter::RewriteStructWithMethods(const clang::CXXRec
   // (1) 'const' after parameter list is removed (Slang methods are immutable by default),
   // (2) non-const methods are marked with '[mutating]',
   // (3) constructors are converted to '__init(...)' with member initializers moved to the body,
-  // (4) bodies are processed with the same rewriter as for ordinary functions.
+  // (4) bodies are processed with the same rewriter as for ordinary functions,
+  // (5) see below.
   //
   clang::Rewriter rewrite2;
   rewrite2.setSourceMgr(m_compiler.getSourceManager(), m_compiler.getLangOpts());
@@ -2029,7 +2071,24 @@ std::string kslicer::SlangRewriter::RewriteStructWithMethods(const clang::CXXRec
     kslicer::ReplaceTextSafe(rewrite2, declRange, result);
   }
 
+  // (5) 'class' becomes 'struct' (classes of Slang are reference types), access specifiers ('public:') are removed
+  for(const clang::Decl* pDecl : pRecord->decls())
+  {
+    if(auto pAccess = llvm::dyn_cast<clang::AccessSpecDecl>(pDecl))
+      kslicer::ReplaceTextSafe(rewrite2, clang::SourceRange(pAccess->getAccessSpecifierLoc(), pAccess->getColonLoc()), "");
+  }
+  if(pRecord->isClass())
+    kslicer::ReplaceTextSafe(rewrite2, clang::SourceRange(pRecord->getBeginLoc(), pRecord->getBeginLoc()), "struct");
+
   return kslicer::GetRewrittenText(rewrite2, pRecord->getSourceRange());
+}
+
+static bool HasAccessSpecifiers(const clang::CXXRecordDecl* pRecord)
+{
+  for(const clang::Decl* pDecl : pRecord->decls())
+    if(llvm::isa<clang::AccessSpecDecl>(pDecl))
+      return true;
+  return false;
 }
 
 std::string kslicer::SlangCompiler::PrintHeaderDecl(const DeclInClass& a_decl, const clang::CompilerInstance& a_compiler, std::shared_ptr<kslicer::FunctionRewriter> a_pRewriter)
@@ -2047,7 +2106,7 @@ std::string kslicer::SlangCompiler::PrintHeaderDecl(const DeclInClass& a_decl, c
     {
       const clang::CXXRecordDecl* pRecord = (a_decl.astNode != nullptr) ? llvm::dyn_cast<clang::CXXRecordDecl>(a_decl.astNode) : nullptr;
       auto pSlangRewriter = std::dynamic_pointer_cast<kslicer::SlangRewriter>(a_pRewriter);
-      if(pRecord != nullptr && pSlangRewriter != nullptr && kslicer::HasUserMethods(pRecord))
+      if(pRecord != nullptr && pSlangRewriter != nullptr && (kslicer::HasUserMethods(pRecord) || pRecord->isClass() || HasAccessSpecifiers(pRecord)))
         result = pSlangRewriter->RewriteStructWithMethods(pRecord) + ";";
       else
         result = originalText + ";";
