@@ -17,6 +17,53 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
+      - name: Install Vulkan
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          # You can set the Vulkan SDK version to download.
+          # Defaults to latest version, if version not set.
+          vulkan_version: 1.4.304.1
+          optional_components: com.lunarg.vulkan.vma
+          install_runtime: true
+          cache: true
+          stripdown: true
+
+          # You can install a software rasterizer.
+          # install_runtime: true
+          install_swiftshader: true
+          install_lavapipe: true
+      
+      - name: Check Vulkan
+        if: runner.os != 'Windows'
+        run: |
+          vulkaninfo --summary
+          glslangValidator --version
+          slangc -version
+
+      - name: Check Vulkan
+        if: runner.os == 'Windows'
+        run: |
+          vulkaninfoSDK --summary
+          glslangValidator --version
+          slangc -version
+
+      # - name: Install Vulkan SDK
+      #   uses: humbletim/setup-vulkan-sdk@v1.2.1
+      #   with:
+      #     vulkan-query-version: 1.4.304.1
+      #     vulkan-components: Vulkan-Headers, Vulkan-Loader
+      #     vulkan-use-cache: true
+
+      # - name: Check Vulkan SDK
+      #   run: |
+      #     glslangValidator --version
+      #     slangc --version
+
+      # - name: Install Vulkan Runtime
+      #   if: runner.os == 'Linux'
+      #   run: |
+      #     sudo apt install mesa-vulkan-drivers vulkan-tools
+      #     vulkaninfo --summary
 
       - name: Get source code
         uses: actions/checkout@v7
@@ -44,22 +91,26 @@ jobs:
       - name: Build
         run: cmake --build build --config Release -j 1 --parallel -j 4
 
-      - name: Install Vulkan SDK
-        if: runner.os == 'Linux'
-        uses: humbletim/setup-vulkan-sdk@v1.2.1
-        with:
-          vulkan-query-version: 1.4.304.1
-          vulkan-components: Vulkan-Headers, Vulkan-Loader
-          vulkan-use-cache: true
+      # - name: Install Vulkan SDK
+      #   if: runner.os == 'Linux'
+      #   uses: humbletim/setup-vulkan-sdk@v1.2.1
+      #   with:
+      #     vulkan-query-version: 1.4.304.1
+      #     vulkan-components: Vulkan-Headers, Vulkan-Loader, Glslang
+      #     vulkan-use-cache: true
 
-      - name: Install Vulkan Runtime
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt install mesa-vulkan-drivers vulkan-tools
-          vulkaninfo --summary
+      # - name: Install Vulkan Runtime
+      #   if: runner.os == 'Linux'
+      #   run: |
+      #     sudo apt install mesa-vulkan-drivers vulkan-tools
+      #     vulkaninfo --summary
       - name: Tests
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           python3 ktest.py -b glsl -s tests --only 1-20 -j 4 --stage run
+      - name: Tests
+        if: runner.os == 'Windows'
+        run: |
+          python ktest.py -b glsl -s tests --only 1-20 -j 4 --stage run
 
 
