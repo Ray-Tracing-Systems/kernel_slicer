@@ -29,7 +29,7 @@ jobs:
           stripdown: true
 
           # You can install a software rasterizer.
-          install_runtime: true
+          # install_runtime: true
           install_swiftshader: true
           install_lavapipe: true
       
