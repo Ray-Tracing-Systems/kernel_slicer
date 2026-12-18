@@ -20,6 +20,8 @@ jobs:
 
       - name: Get source code
         uses: actions/checkout@v7
+        with:
+          submodules: true
 
       # - name: Install llvm
       #   if: runner.os == 'Windows'
