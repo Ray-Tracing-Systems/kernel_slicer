@@ -539,6 +539,8 @@ namespace kslicer
     size_t      containerDataSize  = 0;                ///<! sizeof('X') for std::unordered_map<Key,X>
     size_t      containerDataAlign = 0;                ///<! aligment of 'X' in std430 layout for std::unordered_map<Key,X>
     bool        containerScalarLayout = false;         ///<! std430 layout of 'T' differs from C++ but scalar layout is the same: buffer is declared with scalar layout
+    bool        scalarLayout          = false;         ///<! POD member (in UBO): std430 layout of its type differs from C++ but scalar layout is the same
+    size_t      alignInBytes          = 4;             ///<! alignment of the type in C++
     std::string intersectionClassName;                 ///<! used in the case of user intersection
 
     clang::TypeDecl* pTypeDeclIfRecord = nullptr;
@@ -1845,6 +1847,7 @@ namespace kslicer
     const clang::CXXRecordDecl* mainClassASTNode = nullptr;
     std::vector<const clang::CXXConstructorDecl* > ctors;
     std::string shaderFolderPrefix = "";
+    bool        uboScalarLayout    = false; ///<! UBO is declared with scalar layout in shaders (see PrepareUBOJson)
     ShaderFeatures          globalShaderFeatures;
     OptionalDeviceFeatures  globalDeviceFeatures;
     kslicer::umap<std::string, std::string> nullPtrDummies; ///<! name ==> type of variables passed instead of null pointers to helper functions (see IsNullCheckedParam)

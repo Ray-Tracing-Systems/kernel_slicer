@@ -106,7 +106,7 @@ ISPC (see ¹⁰).
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `ubo_layout` | POD members of any types and order in the UBO (padding) | ✅ | ✅ | ❔ | 🟡¹⁴ | 009–015, 021 |
+| `ubo_layout` | POD members of any types and order in the UBO (padding); members of user struct types with `float3`/`float2` fields (`Camera m_cam;`): in Slang the UBO gets scalar layout | ✅ | ✅ | ❔ | 🟡¹⁴ | 009–015, 021, 111 |
 | `fp64` | `double` | ✅ | ✅ | ❔ | ✅ | 016, 017 |
 | `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ❔ | ❔ | 022, 053, 070 |
 | `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ❔ | 🟡¹⁴ | 060, 053 |
@@ -179,6 +179,7 @@ test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 | `class_access` | User types declared with `class` and access specifiers (`public:`, `private:`) | ✅ | ❔ | ❔ | ❔ | 110 |
 | `const_ref_locals` | Local constant references `const T& x = expr;` (a copy in Slang) | ✅ | ❔ | ❔ | ❔ | 110 |
 | `default_member_init` | Default member initializers of structs | ✅ | ✅ | ❔ | ❔ | 075 |
+| `ctor_params` | Constructor parameters of the main class of nested types (`Class::Mode`) passed to `Create..._Generated` | ✅ | ❔ | ❔ | ❔ | 111 |
 | `inheritance` | The main class derived from base classes (`baseClasses`) | ✅ | ✅ | ❔ | ✅ | 034, 052 |
 | `kernels_in_headers` | Kernels and control functions defined in headers (inline in the class, also of base classes) | ✅ | ❔ | ❔ | ❔ | 109 |
 | `config_defines` | `defines` of the config are also defined in shaders: `#ifndef KERNEL_SLICER` blocks inside kernels (`assert`, debug code) are host-only | ✅ | ❔ | ❔ | ✅ | 109 |

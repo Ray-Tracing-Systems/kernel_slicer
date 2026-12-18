@@ -658,7 +658,11 @@ kslicer::DataMemberInfo kslicer::ExtractMemberInfo(const std::string& a_name, co
   {
     auto typeInfo      = astContext.getTypeInfo(qt);
     member.sizeInBytes = typeInfo.Width / 8;
+    if(qt->isRecordType()) // struct members of the class in UBO, like 'Camera m_cam;' with 'float3' fields
+      member.scalarLayout = kslicer::NeedScalarLayout(qt, astContext);
   }
+  if(!qt->isIncompleteType() && !qt->isDependentType())
+    member.alignInBytes = astContext.getTypeAlignInChars(qt).getQuantity();
 
   if(member.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED ||
      member.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED_ARRAY ||

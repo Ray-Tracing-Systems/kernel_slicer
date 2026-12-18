@@ -26,7 +26,7 @@ layout (constant_id = {{KSpec.Id}}) const int {{KSpec.Name}} = {{KSpec.Id}}; //
 {% endif %} {# /* Arg.IsImage */ #}
 {% endif %} {# /* not Arg.IsUBO */ #}
 {% endfor %}
-{% if Kernel.UseCombinedImageSampler or Kernel.IsGraphics %}[[vk::binding({{length(Kernel.Args)}}, {{Kernel.DSetId}})]] {% endif %}{%if not Kernel.ContantUBO and not Kernel.IsGraphics%}RW{% endif %}StructuredBuffer<{{MainClassName}}{{MainClassSuffix}}_UBO_Data> ubo; // read only in graphics shaders: writes need vertexPipelineStoresAndAtomics
+{% if Kernel.UseCombinedImageSampler or Kernel.IsGraphics %}[[vk::binding({{length(Kernel.Args)}}, {{Kernel.DSetId}})]] {% endif %}{%if not Kernel.ContantUBO and not Kernel.IsGraphics%}RW{% endif %}StructuredBuffer<{{MainClassName}}{{MainClassSuffix}}_UBO_Data{% if UBO.UBOScalarLayout %}, ScalarDataLayout{% endif %}> ubo; // read only in graphics shaders: writes need vertexPipelineStoresAndAtomics
 {% for Map in Kernel.HashMaps %}
 
 // std::unordered_map '{{Map.Name}}': returns slot index of 'a_key' or capacity (index of the last, garbage slot) if 'a_key' is absent

@@ -1,3 +1,4 @@
+#include "clang/AST/QualTypeNames.h"
 #include "template_rendering.h"
 #include "class_gen.h"
 
@@ -769,7 +770,9 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
       auto pParam = ctor->getParamDecl(i);
       auto qt     = pParam->getType();
 
-      std::string paramType = qt.getAsString();
+      clang::PrintingPolicy policy(ctor->getASTContext().getLangOpts());
+      policy.Bool = 1;
+      std::string paramType = clang::TypeName::getFullyQualifiedName(qt, ctor->getASTContext(), policy); // types nested in the class are used outside of it in 'Create...()'
       if(paramType == "_Bool")
         paramType = "bool";
       fNameGented += paramType + " " + pParam->getNameAsString();
@@ -1519,7 +1522,7 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
         useScalarLayout = true;
     }
   }
-  data["GlobalUseScalarLayout"] = useScalarLayout;
+  data["GlobalUseScalarLayout"] = useScalarLayout || a_classInfo.uboScalarLayout;
 
   data["HasRTXAccelStruct"] = otherFeatures.useRTX;
   data["HasVarPointers"]    = (std::dynamic_pointer_cast<ClspvCompiler>(a_classInfo.pShaderCC) != nullptr) || otherFeatures.useVarPtr;
@@ -2082,7 +2085,21 @@ nlohmann::json kslicer::PrepareUBOJson(MainClassInfo& a_classInfo,
   data["UseRayGen"]       = a_settings.enableRayGen;
   data["UseMotionBlur"]   = a_settings.enableMotionBlur;
  
-  if(a_settings.sortUBOMode != 0) 
+  // UBO with struct members which have the same layout in C++ and in scalar layout (but not in std430), like 'Camera m_cam;' with 'float3' fields:
+  // UBO is declared with scalar layout in Slang shaders; members are ordered by their C++ alignment, so C++ struct does not have padding
+  // between them (size of a type is a multiple of its alignment) and offsets of both layouts are the same
+  //
+  const bool slangCompute = (a_classInfo.pShaderCC->Name() == "Slang") && !a_classInfo.pShaderCC->IsWGPU();
+  bool uboScalarLayout = false;
+  for(const auto& member : podMembers)
+    uboScalarLayout = uboScalarLayout || (member.scalarLayout && !member.isHostOnly);
+  uboScalarLayout = uboScalarLayout && slangCompute;
+  data["UBOScalarLayout"] = uboScalarLayout;
+  a_classInfo.uboScalarLayout = uboScalarLayout;
+  if(uboScalarLayout)
+    std::stable_sort(podMembers.begin(), podMembers.end(), [](const auto& a, const auto& b) { return a.alignInBytes > b.alignInBytes; });
+
+  if(a_settings.sortUBOMode != 0 && !uboScalarLayout) 
   {
     std::stable_sort(podMembers.begin(), podMembers.end(), [](const auto& a, const auto & b) { 
       if(a.sizeInBytes == b.sizeInBytes)
@@ -2107,6 +2124,11 @@ nlohmann::json kslicer::PrepareUBOJson(MainClassInfo& a_classInfo,
     const bool slangShaders = (a_classInfo.pShaderCC->Name() == "Slang") && !a_classInfo.pShaderCC->IsWGPU();
     const bool isVec3Member = (((typeStr == "vec3")   || (typeStr == "ivec3") || (typeStr == "uvec3")) && a_classInfo.pShaderCC->IsGLSL()) ||
                               (((typeStr == "float3") || (typeStr == "int3")  || (typeStr == "uint3")) && slangShaders);
+
+    // scalar layout UBO: members are sorted by C++ alignment, so C++ and scalar offsets are the same without padding;
+    // only 3-component vectors keep their 4-byte pad, which shaders also declare ('IsVec3')
+    if(uboScalarLayout && !isVec3Member)
+      sizeA = sizeO;
 
     json uboField;
     uboField["Type"]      = kslicer::CleanTypeName(typeStr);

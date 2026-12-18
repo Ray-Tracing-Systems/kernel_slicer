@@ -12,7 +12,7 @@ RWStructuredBuffer<{{Arg.Type}}> {{Arg.Name}}; //
 {% endif %} {# /* Arg.IsImage */ #}
 {% endif %} {# /* not Arg.IsUBO */ #}
 {% endfor %}
-RWStructuredBuffer<{{MainClassName}}{{MainClassSuffix}}_UBO_Data> ubo;
+RWStructuredBuffer<{{MainClassName}}{{MainClassSuffix}}_UBO_Data{% if UBO.UBOScalarLayout %}, ScalarDataLayout{% endif %}> ubo;
 
 {% for Array in Kernel.ThreadLocalArrays %}
 {{Array.Type}} {{Array.Name}}[{{Array.Size}}];

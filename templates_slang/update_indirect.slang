@@ -1,6 +1,6 @@
 #include "common{{MainClassSuffixLowerCase}}_slang.h"
 
-RWStructuredBuffer<{{MainClassName}}{{MainClassSuffix}}_UBO_Data> ubo;
+RWStructuredBuffer<{{MainClassName}}{{MainClassSuffix}}_UBO_Data{% if UBO.UBOScalarLayout %}, ScalarDataLayout{% endif %}> ubo;
 RWStructuredBuffer<uint4> indirectBuffer;
 
 [shader("compute")]
