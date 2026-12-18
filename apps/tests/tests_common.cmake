@@ -15,7 +15,10 @@ add_compile_definitions(
     # USE_VULKAN
     USE_VOLK
 )
-add_compile_options(-Wno-attributes)
+
+if(NOT MSVC)
+    add_compile_options(-Wno-attributes)
+endif()
 
 add_subdirectory(../../volk volk)
 
@@ -23,8 +26,9 @@ include_directories(
     .
     ../..
     ../../utils
-    ../../LiteMath
-    ../../LiteMath/external
+
+    # ../../LiteMath
+    # ../../LiteMath/external
     ../../vkutils
     ../../RayTracing
 )
@@ -216,6 +220,12 @@ function(add_kslicer_test exe_name)
             ${class}_generated_init.cpp
             ${class}_generated_ds.cpp
         )
+    endif()
+
+    target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external)
+
+    if(MSVC)
+        target_compile_options(${exe_name} PRIVATE -openmp:llvm)
     endif()
 
     # target_include_directories(${exe_name} PRIVATE $<TARGET_PROPERTY:tests_common,INCLUDE_DIRECTORIES>)
