@@ -1178,6 +1178,7 @@ bool kslicer::KernelRewriter2::VisitCXXConstructExpr_Impl(clang::CXXConstructExp
 bool kslicer::KernelRewriter2::VisitCallExpr_Impl(clang::CallExpr* call)
 {
   const bool res = m_pFunRW2->VisitCallExpr_Impl(call);
+  m_pFunRW2->RewriteNullablePointerArgs(call);
   m_pFunRW2->AppendDefaultArgs(call); // 'VisitCallExpr' of FunctionRewriter is not called for kernels and member functions
   return res;
 }

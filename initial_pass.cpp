@@ -11,6 +11,12 @@ clang::TypeDecl* kslicer::SplitContainerTypes(const clang::ClassTemplateSpeciali
 
   clang::TypeDecl* result = nullptr;
   const unsigned dataArgId = (kslicer::IsHashMapContainer(a_containerType) && templateArgs.size() > 1) ? 1 : 0; // std::unordered_map<Key,X> ==> 'X'
+  if(templateArgs.size() > dataArgId && templateArgs[dataArgId].getKind() != clang::TemplateArgument::Type) // 'Foo<true>', 'Foo<4>': user class template, not a container
+  {
+    a_containerDataType = "unknown";
+    return nullptr;
+  }
+
   if(templateArgs.size() > 0)
   {
     clang::QualType qt  = templateArgs[dataArgId].getAsType();

@@ -123,6 +123,12 @@ complex operator/(float a, complex b)
 {{Decl.Text}}
 {% endif %}
 ## endfor
+{% if length(NullPtrDummies) > 0 %}
+// passed instead of null pointers to optional output parameters of functions
+{% endif %}
+## for Dummy in NullPtrDummies
+static {{Dummy.Type}} {{Dummy.Name}};
+## endfor
 {% if length(HashMaps) > 0 %}
 
 // std::unordered_map<Key,X> ==> buffer of slots {X val; Key key;}, open addressing with linear probing, capacity is power of 2

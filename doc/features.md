@@ -173,13 +173,14 @@ and other code) any C++ is allowed.
 | `member_func` | Calling non-kernel member functions of the main class | ✅ | ✅ | ✅ | ✅ | 044, app 18 |
 | `free_func` | Free `static`/`inline` functions, forward declarations | ✅ | ✅ | ❔ | ❔ | 058 |
 | `struct_pod` | Structs of POD fields, aggregate initialization | ✅ | ✅ | ❔ | ❔ | 020 |
-| `struct_member_func` | Member functions of user structs (`const`, modifying, `static`) | ✅ | ❌ | ❔ | ❔ | 061 |
+| `struct_member_func` | Member functions of user structs (`const`, modifying, `static`), free functions called from them; methods not called from kernels (host-only code) are not copied to shaders | ✅ | ❌ | ❔ | ❔ | 061, 107, 108 |
 | `constructors` | Constructors of user structs, initializer lists | ✅ | ❌ | ❔ | ❔ | 040 |
 | `default_member_init` | Default member initializers of structs | ✅ | ✅ | ❔ | ❔ | 075 |
 | `inheritance` | The main class derived from base classes (`baseClasses`) | ✅ | ✅ | ❔ | ✅ | 034, 052 |
 | `bool_members` | `bool` members of the class and implicit conversions to `bool` | ✅ | ✅ | ❔ | ❔ | 079 |
 | `cpp_constants` | `constexpr`, `static constexpr` locals, `INFINITY`, `std::nextafter`, C-style casts in constants | ✅ | ✅ | ❔ | ❔ | 079 |
 | `default_args` | Default arguments of functions | ✅ | ✅ | ❔ | ❔ | 079 |
+| `optional_out_ptr` | Optional output pointer parameters of functions: null arguments (`f(x, NULL)`, `float* oPdf = NULL`) and null checks in the body (`if(oPdf)`, `p != NULL`, `!p`) | ✅ | ❌ | ❔ | ❔ | 106 |
 | `enum` | `enum` constants | ✅ | ✅ | ❔ | ❔ | 018, 019 |
 | `switch` | `switch` statements | ✅ | ✅ | ❔ | ❔ | 046, 050 |
 | `implicit_casts` | Implicit conversions between scalar types | ✅ | ✅ | ❔ | ❔ | 032 |

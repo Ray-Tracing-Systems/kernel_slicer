@@ -224,6 +224,8 @@ std::string kslicer::SlangRewriter::RewriteFuncDecl(clang::FunctionDecl* fDecl)
         }
         else
           result += std::string("inout ") + RewriteStdVectorTypeStr(typeStr) + " " + pParam->getNameAsString();
+        if(kslicer::IsNullCheckedParam(fDecl, i)) // optional output pointer: 'if(p)' ==> 'if(p_isValid)', see RewriteNullPointerCheck
+          result += std::string(", bool ") + pParam->getNameAsString() + "_isValid";
       }
     }
     else if(typeOfParam->isReferenceType())
@@ -1144,6 +1146,9 @@ bool kslicer::SlangRewriter::VisitCStyleCastExpr_Impl(clang::CStyleCastExpr* cas
 
 bool kslicer::SlangRewriter::VisitImplicitCastExpr_Impl(clang::ImplicitCastExpr* cast) 
 { 
+  if(RewriteNullPointerCheck(cast)) // 'if(oPdf)' ==> 'if(oPdf_isValid)' for optional output pointer
+    return true;
+
   if(m_kernelMode)
   {
     // ...
@@ -1340,6 +1345,9 @@ bool kslicer::SlangRewriter::VisitCompoundAssignOperator_Impl(clang::CompoundAss
 
 bool kslicer::SlangRewriter::VisitBinaryOperator_Impl(clang::BinaryOperator* expr)
 {
+  if(RewriteNullPointerCheck(expr)) // 'oPdf != NULL' ==> 'oPdf_isValid' for optional output pointer
+    return true;
+
   if(m_kernelMode)
   {
     return FunctionRewriter2::VisitBinaryOperator_Impl(expr);
@@ -1666,6 +1674,15 @@ void kslicer::SlangCompiler::GenerateShaders(nlohmann::json& a_kernelsJson, cons
 
   // generate header for all used functions in GLSL code
   //
+  a_kernelsJson["NullPtrDummies"] = std::vector<nlohmann::json>(); // passed instead of null pointers to optional output parameters, see IsNullCheckedParam
+  for(const auto& dummy : a_codeInfo->nullPtrDummies)
+  {
+    nlohmann::json local;
+    local["Name"] = dummy.first;
+    local["Type"] = dummy.second;
+    a_kernelsJson["NullPtrDummies"].push_back(local);
+  }
+
   std::string headerCommon = "common" + ToLowerCase(m_suffix) + "_slang.h";
   std::filesystem::path templatesFolder("templates_slang");
   kslicer::ApplyJsonToTemplate(templatesFolder / "common_generated_slang.h", shaderPath / headerCommon, a_kernelsJson);
@@ -1954,6 +1971,14 @@ std::string kslicer::SlangRewriter::RewriteStructWithMethods(const clang::CXXRec
       declRange = ExtendRangeToSemicolon(declRange, m_compiler); // in-class declaration is replaced with full definition
 
     if(llvm::isa<clang::CXXDestructorDecl>(method) || !hasBody)  // no destructors in Slang; declarations without definition are useless
+    {
+      kslicer::ReplaceTextSafe(rewrite2, declRange, "");
+      continue;
+    }
+
+    // methods which are not called from shader code are not copied: they are often host-only ('reinterpret_cast', I/O, setup)
+    if(!method->isVirtual() && !method->isOverloadedOperator() && !llvm::isa<clang::CXXConversionDecl>(method) &&
+       m_codeInfo->usedStructMethods.find(method->getCanonicalDecl()) == m_codeInfo->usedStructMethods.end())
     {
       kslicer::ReplaceTextSafe(rewrite2, declRange, "");
       continue;

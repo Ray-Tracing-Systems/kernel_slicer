@@ -10,6 +10,7 @@
 #include <sstream>
 #include <filesystem>
 #include <optional>
+#include <unordered_set>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsuggest-override"
@@ -772,7 +773,7 @@ namespace kslicer
 
     virtual ~FunctionRewriter(){}
 
-    bool VisitCallExpr(clang::CallExpr* f)                    { const bool res = VisitCallExpr_Impl(f); AppendDefaultArgs(f); return res; }
+    bool VisitCallExpr(clang::CallExpr* f)                    { const bool res = VisitCallExpr_Impl(f); RewriteNullablePointerArgs(f); AppendDefaultArgs(f); return res; }
     bool VisitCXXConstructExpr(clang::CXXConstructExpr* call) { return VisitCXXConstructExpr_Impl(call); }
 
     bool VisitFunctionDecl(clang::FunctionDecl* fDecl)       { return VisitFunctionDecl_Impl(fDecl); }
@@ -806,6 +807,12 @@ namespace kslicer
 
     virtual std::string RecursiveRewrite(const clang::Stmt* expr);
     void AppendDefaultArgs(clang::CallExpr* call); ///<! 'f(a)' ==> 'f(a, 1)' for 'void f(int a, int b = 1)': shader languages get functions without default arguments
+
+    /// optional output pointers of helper functions ('float* oPdf = NULL', 'if(oPdf) *oPdf = ...'), see IsNullCheckedParam
+    virtual bool NullablePointersSupported() const { return false; }
+    void        RewriteNullablePointerArgs(clang::CallExpr* call);       ///<! 'f(&x, NULL)' ==> 'f(x, true, kgen_nullptr_float, false)'
+    bool        RewriteNullPointerCheck(const clang::Expr* a_expr);       ///<! 'if(p)', 'p != NULL', 'p == nullptr' ==> 'p_isValid', '(!p_isValid)' for null checked parameters
+    std::string NullPointerArgText(const clang::FunctionDecl* a_callee, unsigned a_paramId, const clang::Expr* a_arg, bool& a_isNull); ///<! text appended to (or replacing) argument
     virtual std::string RewriteFuncDecl(clang::FunctionDecl* fDecl);
 
     virtual kslicer::RewrittenFunction RewriteFunction(clang::FunctionDecl* fDecl);
@@ -1058,6 +1065,7 @@ namespace kslicer
     ~SlangRewriter(){ }
 
     std::string ShitPointerBuffer(const kslicer::ArgMatch& a_pointer) override { return a_pointer.formal; } // buffer is passed to function copy as argument
+    bool NullablePointersSupported() const override { return true; }
 
     bool VisitFunctionDecl_Impl(clang::FunctionDecl* fDecl)   override;
     bool VisitCXXMethodDecl_Impl(clang::CXXMethodDecl* fDecl) override;
@@ -1782,6 +1790,10 @@ namespace kslicer
   /**
   \brief collector of all information about input main class
   */
+  /// pointer parameter 'a_paramId' of 'a_func' is checked against null in its body ('if(p)', 'p != NULL', '!p', ...):
+  /// in shaders such parameter gets an additional 'bool <name>_isValid' parameter (optional output pointers)
+  bool IsNullCheckedParam(const clang::FunctionDecl* a_func, unsigned a_paramId);
+
   struct MainClassInfo
   {
     kslicer::umap<std::string, const clang::CXXRecordDecl*> allASTNodes; ///<! AST nodes for all considered classes in program
@@ -1835,6 +1847,8 @@ namespace kslicer
     std::string shaderFolderPrefix = "";
     ShaderFeatures          globalShaderFeatures;
     OptionalDeviceFeatures  globalDeviceFeatures;
+    kslicer::umap<std::string, std::string> nullPtrDummies; ///<! name ==> type of variables passed instead of null pointers to helper functions (see IsNullCheckedParam)
+    std::unordered_set<const clang::FunctionDecl*> usedStructMethods; ///<! canonical declarations of methods (and constructors) of user structures called from shader code; only lookups
     
 
     std::vector<std::filesystem::path> ignoreFolders;  ///<! in these folders files are ignored
