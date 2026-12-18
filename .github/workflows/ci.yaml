@@ -17,6 +17,16 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
+      - name: Install ISPC
+        uses: ispc/install-ispc-action@main
+        with:
+          version: 1.31.0
+
+      - name: Install CUDA
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: '13.2.0'
+
       - name: Install Vulkan
         uses: jakoch/install-vulkan-sdk-action@v1
         env:
@@ -35,19 +45,24 @@ jobs:
           install_swiftshader: true
           install_lavapipe: true
       
-      - name: Check Vulkan
+      - name: Check Vulkan Device
+        if: runner.os == 'Windows'
+        run: vulkaninfoSDK --summary
+      - name: Check Vulkan Device
         if: runner.os != 'Windows'
-        run: |
-          vulkaninfo --summary
-          glslangValidator --version
-          slangc -version
+        run: vulkaninfo --summary
 
       - name: Check Vulkan
-        if: runner.os == 'Windows'
         run: |
-          vulkaninfoSDK --summary
           glslangValidator --version
-          slangc -version
+          slangc --version
+
+      - name: Check ISPC
+        run: ispc --version
+
+      - name: Check CUDA
+        run: nvcc --version
+
 
       # - name: Install Vulkan SDK
       #   uses: humbletim/setup-vulkan-sdk@v1.2.1
@@ -109,10 +124,10 @@ jobs:
       - name: Tests
         if: runner.os != 'Windows'
         run: |
-          python3 ktest.py -b glsl,slang -s tests --only 1-20 -j 4 --stage run
+          python3 ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
       - name: Tests
         if: runner.os == 'Windows'
         run: |
-          python ktest.py -b glsl -s tests --only 1-20 -j 4 --stage run
+          python ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
 
 
