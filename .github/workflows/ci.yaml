@@ -22,13 +22,14 @@ jobs:
         with:
           version: 1.31.0
 
-      - name: Install CUDA
-        run: sudo apt install libxml2-16
+      # - name: Install CUDA
+      #   if: runner.os != 'Windows'
+      #   run: sudo apt install libxml2-16
 
       - name: Install CUDA
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '12.6.3'
+          cuda: '13.5.0'
 
       - name: Install Vulkan
         uses: jakoch/install-vulkan-sdk-action@v1
@@ -58,7 +59,7 @@ jobs:
       - name: Check Vulkan
         run: |
           glslangValidator --version
-          slangc --version
+          slangc -version
 
       - name: Check ISPC
         run: ispc --version
