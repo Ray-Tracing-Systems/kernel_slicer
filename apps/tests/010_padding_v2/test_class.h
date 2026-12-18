@@ -20,7 +20,7 @@ class Padding
 public:
   Padding(){}
 
-  virtual void Test(float* a_data __attribute__((size("a_size"))), unsigned int a_size);
+  virtual void Test(float* a_data [[size("a_size")]], unsigned int a_size);
   void kernel1D_Test(float* a_data, unsigned int a_size);
   
   float4x4 m_testMat; // identity

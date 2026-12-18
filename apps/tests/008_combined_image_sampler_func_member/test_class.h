@@ -18,7 +18,7 @@ public:
 
   TestCombinedImage();  
 
-  virtual void Run(const int a_width, const int a_height, unsigned int* outData1ui __attribute__((size("a_width", "a_height"))) );
+  virtual void Run(const int a_width, const int a_height, unsigned int* outData1ui [[size("a_width*a_height")]] );
 
   virtual void CommitDeviceData() {}                                       // will be overriden in generated class
   virtual void GetExecutionTime(const char* a_funcName, float a_out[4]) {} // will be overriden in generated class    

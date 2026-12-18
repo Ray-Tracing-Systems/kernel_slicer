@@ -20,7 +20,7 @@ public:
 
   virtual void InitScene();
 
-  virtual void BFRT_ReadAndCompute(uint tidX, uint tidY, uint* out_color __attribute__((size("tidX", "tidY"))));
+  virtual void BFRT_ReadAndCompute(uint tidX, uint tidY, uint* out_color [[size("tidX*tidY")]]);
   virtual void BFRT_ReadAndComputeBlock(uint tidX, uint tidY, uint* out_color, uint32_t a_numPasses = 1);
 
   virtual void CommitDeviceData() {}                                     // will be overriden in generated class

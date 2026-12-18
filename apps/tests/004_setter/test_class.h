@@ -18,8 +18,8 @@ public:
   
   [[kslicer::setter]] void SetOutput(MyInOut a_out);
 
-  virtual void ProcessArrays(const int* a_data1 __attribute__((size("a_dataSize"))), 
-                             const int* a_data2 __attribute__((size("a_dataSize"))), unsigned a_dataSize);
+  virtual void ProcessArrays(const int* a_data1 [[size("a_dataSize")]], 
+                             const int* a_data2 [[size("a_dataSize")]], unsigned a_dataSize);
 
   virtual void CommitDeviceData() {}                                       // will be overriden in generated class
   virtual void GetExecutionTime(const char* a_funcName, float a_out[4]) {} // will be overriden in generated class

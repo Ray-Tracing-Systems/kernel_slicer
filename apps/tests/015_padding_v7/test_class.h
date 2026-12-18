@@ -28,7 +28,7 @@ public:
     m_data3 = { {{0.0f,0.0f},0.0f}, {{10.0f,11.0f},12.0f}, {{13.0f,14.0f},15.0f}, {{16.0f,17.0f},18.0f} };
   }
 
-  virtual void Test(float* a_data __attribute__((size("a_size"))), unsigned int a_size);
+  virtual void Test(float* a_data [[size("a_size")]], unsigned int a_size);
   void kernel1D_Test(float* a_data, unsigned int a_size);
 
   std::vector<float3>   m_data1;

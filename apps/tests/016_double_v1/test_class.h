@@ -8,7 +8,7 @@ class Numbers
 public:
   Numbers(){}
 
-  virtual void CalcArraySumm(const double* a_data __attribute__((size("a_dataSize"))), unsigned int a_dataSize);
+  virtual void CalcArraySumm(const double* a_data [[size("a_dataSize")]], unsigned int a_dataSize);
   void kernel1D_ArraySumm(const double* a_data, size_t a_dataSize);
   double m_summ;
 
