@@ -96,8 +96,12 @@ jobs:
       #     sudo apt install mesa-vulkan-drivers vulkan-tools
       #     vulkaninfo --summary
       - name: Tests
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           python3 ktest.py -b glsl -s tests --only 1-20 -j 4 --stage run
+      - name: Tests
+        if: runner.os == 'Windows'
+        run: |
+          python ktest.py -b glsl -s tests --only 1-20 -j 4 --stage run
 
 
