@@ -18,8 +18,8 @@ jobs:
 
     steps:
 
-      # - name: Get source code
-      #   uses: actions/checkout@v7
+      - name: Get source code
+        uses: actions/checkout@v7
 
       # - name: Install llvm
       #   if: runner.os == 'Windows'
