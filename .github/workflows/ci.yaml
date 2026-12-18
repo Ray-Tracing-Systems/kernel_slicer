@@ -54,5 +54,5 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt install mesa-vulkan-drivers vulkan-tools
-          vulkan info --summary
+          vulkaninfo --summary
 
