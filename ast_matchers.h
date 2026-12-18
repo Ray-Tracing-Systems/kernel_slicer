@@ -77,6 +77,12 @@ namespace kslicer
 
     MainFuncInfo& CurrMainFunc() { return m_mainFuncRef; }
 
+    // ranges are used (and hashed) with the main compiler AST; locations in headers differ in the AST of this matcher
+    clang::SourceRange ToMainAST(clang::SourceRange a_range, clang::ast_matchers::MatchFinder::MatchResult const & result) const 
+    { 
+      return kslicer::RemapRange(a_range, *result.SourceManager, m_astContext.getSourceManager()); 
+    }
+
     void run(clang::ast_matchers::MatchFinder::MatchResult const & result) override
     {
       using namespace clang;
@@ -231,13 +237,15 @@ namespace kslicer
         if(pKernel != m_allInfo.allKernels.end() && (brkExp || extExp)) 
         {
           pKernel->second.usedInExitExpr = true; // mark this kernel is used in exit expression
-          const uint64_t hashValue1 = kslicer::GetHashOfSourceRange(ifCond->getSourceRange());
-          const uint64_t hashValue2 = kslicer::GetHashOfSourceRange(kern_call->getSourceRange());
+          const clang::SourceRange ifRange   = ToMainAST(ifCond->getSourceRange(), result);
+          const clang::SourceRange callRange = ToMainAST(kern_call->getSourceRange(), result);
+          const uint64_t hashValue1 = kslicer::GetHashOfSourceRange(ifRange);
+          const uint64_t hashValue2 = kslicer::GetHashOfSourceRange(callRange);
 
           kslicer::KernelStatementInfo info;
           info.kernelName      = kernDecl->getNameAsString();
-          info.kernelCallRange = kern_call->getSourceRange();
-          info.ifExprRange     = ifCond->getSourceRange();
+          info.kernelCallRange = callRange;
+          info.ifExprRange     = ifRange;
           if(brkExp)
             info.exprKind = kslicer::KernelStmtKind::EXIT_TYPE_LOOP_BREAK;
           else
@@ -252,14 +260,15 @@ namespace kslicer
       else if(func_decl && kern_call && forLoop) // same as previous , but without ifCond: just a kernell call inside for loop
       {
         auto kernDecl = kern_call->getMethodDecl();
-        const uint64_t hashValue2 = kslicer::GetHashOfSourceRange(kern_call->getSourceRange());
+        const clang::SourceRange callRange = ToMainAST(kern_call->getSourceRange(), result);
+        const uint64_t hashValue2 = kslicer::GetHashOfSourceRange(callRange);
        
         if(CurrMainFunc().CallsInsideFor.find(hashValue2) == CurrMainFunc().CallsInsideFor.end()) // see previous branch, if(forLoop) ...  at the end of branch
         {
           kslicer::KernelStatementInfo info;
           info.exprKind        = kslicer::KernelStmtKind::CALL_TYPE_SIMPLE;
           info.kernelName      = kernDecl->getNameAsString();
-          info.kernelCallRange = kern_call->getSourceRange();
+          info.kernelCallRange = callRange;
           CurrMainFunc().CallsInsideFor[hashValue2] = info; // CallsInsideFor[kern_call] = kern_call;
         }
       }

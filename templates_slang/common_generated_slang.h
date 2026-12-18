@@ -2,6 +2,9 @@
 /////////////  Required  Shader Features ////////////////////////////
 /////////////////////////////////////////////////////////////////////
 
+## for Def in ConfigDefines
+{{Def}}
+## endfor
 /////////////////////////////////////////////////////////////////////
 /////////////////// include files ///////////////////////////////////
 /////////////////////////////////////////////////////////////////////
@@ -122,6 +125,12 @@ complex operator/(float a, complex b)
 {% if not Decl.IsTdef %}
 {{Decl.Text}}
 {% endif %}
+## endfor
+{% if length(NullPtrDummies) > 0 %}
+// passed instead of null pointers to optional output parameters of functions
+{% endif %}
+## for Dummy in NullPtrDummies
+static {{Dummy.Type}} {{Dummy.Name}};
 ## endfor
 {% if length(HashMaps) > 0 %}
 

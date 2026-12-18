@@ -1,3 +1,4 @@
+#include <unordered_set>
 #include "extractor.h"
 #include "ast_matchers.h"
 
@@ -164,6 +165,12 @@ public:
 
     const auto* memberCall = clang::dyn_cast<clang::CXXMemberCallExpr>(call);
     auto* recordDecl = memberCall != nullptr ? memberCall->getRecordDecl() : nullptr;
+    if(memberCall == nullptr && clang::isa<clang::CXXMethodDecl>(f))                             // 'Mat4f::Identity()': static method of a user structure
+    {
+      const auto* pParent = clang::dyn_cast<clang::CXXMethodDecl>(f)->getParent();
+      if(pParent != nullptr && m_patternImpl.mainClassNames.find(pParent->getNameAsString()) == m_patternImpl.mainClassNames.end() && pParent->getNameAsString() != m_patternImpl.mainClassName)
+        ProcessStructMethod(f);
+    }
     std::string typeName;
     if(recordDecl != nullptr)
     {
@@ -274,7 +281,10 @@ public:
           p->second.virtualFunctions[func.name] = func;
       }
       else if(m_patternImpl.mainClassNames.find(typeName) == m_patternImpl.mainClassNames.end()) // condition for exclude function
+      {
+        ProcessStructMethod(f); // translated together with the structure
         return true;
+      }
     }
 
     usedFunctions[func.srcHash] = func;
@@ -282,9 +292,33 @@ public:
     return true;
   }
 
+  bool VisitCXXConstructExpr(clang::CXXConstructExpr* a_construct) // constructors of user structures, explicit or implicit ('Frame frame;')
+  {
+    const clang::CXXConstructorDecl* pCtor = a_construct->getConstructor();
+    if(pCtor == nullptr)
+      return true;
+    const std::string fileName = std::string(m_sm.getFilename(pCtor->getSourceRange().getBegin()));
+    if(!m_patternImpl.IsInExcludedFolder(fileName))
+      ProcessStructMethod(pCtor);
+    return true;
+  }
+
   kslicer::umap<uint64_t, kslicer::FuncData> usedFunctions;
 
 private:
+
+  /// A method of a user structure is translated as a part of the structure declaration (Slang): remember that it is used
+  /// (unused methods are not copied to shaders, see 'MainClassInfo::usedStructMethods') and extract functions which it calls
+  /// ('struct Bsdf { float3 Sample(...) { ... SampleCosHemisphere(...) ... } }')
+  void ProcessStructMethod(const clang::FunctionDecl* a_method)
+  {
+    m_patternImpl.usedStructMethods.insert(a_method->getCanonicalDecl());
+    const clang::FunctionDecl* pDef = a_method->getDefinition();
+    if(pDef != nullptr && pDef->hasBody() && m_visitedStructMethods.insert(pDef).second)
+      TraverseDecl(const_cast<clang::FunctionDecl*>(pDef));
+  }
+
+  std::unordered_set<const clang::FunctionDecl*> m_visitedStructMethods; ///<! methods of user structures which bodies were traversed (only lookups)
   const clang::CompilerInstance& m_compiler;
   const clang::SourceManager&    m_sm;
   kslicer::MainClassInfo&        m_patternImpl;

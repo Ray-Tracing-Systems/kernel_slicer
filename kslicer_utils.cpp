@@ -25,6 +25,34 @@ std::string kslicer::GetRangeSourceCode(const clang::SourceRange a_range, const 
     return std::string(sm.getCharacterData(b), sm.getCharacterData(e));
 }
 
+// AST of ClangTool runs (matchers) and AST of the main compiler instance are different, and source locations of headers
+// differ as well (FileID offsets depend on all previously loaded buffers). Converts a location of one AST to the other one
+// through file name and offset; locations of the main file are equal in both.
+clang::SourceLocation kslicer::RemapLocation(clang::SourceLocation a_loc, const clang::SourceManager& a_from, const clang::SourceManager& a_to)
+{
+  if(a_loc.isInvalid() || &a_from == &a_to)
+    return a_loc;
+  a_loc = a_from.getFileLoc(a_loc);
+  const clang::FileID fromId = a_from.getFileID(a_loc);
+  if(fromId == a_from.getMainFileID())
+    return a_to.getComposedLoc(a_to.getMainFileID(), a_from.getFileOffset(a_loc));
+  auto fromEntry = a_from.getFileEntryRefForID(fromId);
+  if(!fromEntry)
+    return a_loc;
+  auto toEntry = const_cast<clang::SourceManager&>(a_to).getFileManager().getOptionalFileRef(fromEntry->getName());
+  if(!toEntry)
+    return a_loc;
+  const clang::FileID toId = a_to.translateFile(*toEntry);
+  if(toId.isInvalid())
+    return a_loc;
+  return a_to.getComposedLoc(toId, a_from.getFileOffset(a_loc));
+}
+
+clang::SourceRange kslicer::RemapRange(clang::SourceRange a_range, const clang::SourceManager& a_from, const clang::SourceManager& a_to)
+{
+  return clang::SourceRange(RemapLocation(a_range.getBegin(), a_from, a_to), RemapLocation(a_range.getEnd(), a_from, a_to));
+}
+
 std::string kslicer::GetRangeSourceCode(const clang::SourceRange a_range, const clang::SourceManager& sm)
 {
   clang::LangOptions lopt;

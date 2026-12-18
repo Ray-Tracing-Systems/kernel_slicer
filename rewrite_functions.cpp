@@ -4,6 +4,8 @@
 #include "ast_matchers.h"
 
 #include <sstream>
+#include <unordered_map>
+#include <cctype>
 #include <algorithm>
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -190,6 +192,200 @@ bool kslicer::FunctionRewriter::VisitCXXOperatorCallExpr_Impl(clang::CXXOperator
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Optional output pointers of helper functions:
+//
+//   Vec3f Evaluate(..., float* oPdfW = NULL) { ...; if(oPdfW) *oPdfW = pdf; ... }
+//
+// Pointer parameters become 'inout' parameters in shaders, so a null pointer can not be passed and 'if(oPdfW)' would test
+// the value. For a parameter that is checked against null in the function body we add 'bool oPdfW_isValid' parameter,
+// rewrite the checks to it, pass 'true' for usual arguments and a dummy variable with 'false' instead of null pointers:
+//
+//   float3 Evaluate(..., inout float oPdfW, bool oPdfW_isValid) { ...; if(oPdfW_isValid) oPdfW = pdf; ... }
+//   Evaluate(..., kgen_nullptr_float, false);
+//
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static const clang::ParmVarDecl* RefersToParam(const clang::Expr* a_expr)
+{
+  if(a_expr == nullptr)
+    return nullptr;
+  auto pRef = clang::dyn_cast<clang::DeclRefExpr>(a_expr->IgnoreParenImpCasts());
+  if(pRef == nullptr)
+    return nullptr;
+  return clang::dyn_cast<clang::ParmVarDecl>(pRef->getDecl());
+}
+
+static bool IsNullPtrConstant(const clang::Expr* a_expr, clang::ASTContext& a_ctx)
+{
+  if(a_expr == nullptr)
+    return false;
+  if(auto pDefault = clang::dyn_cast<clang::CXXDefaultArgExpr>(a_expr))
+    a_expr = pDefault->getExpr();
+  const clang::Expr* expr = a_expr->IgnoreParenImpCasts();
+  if(!a_expr->getType()->isPointerType() && !a_expr->getType()->isNullPtrType())
+    return false;
+  return expr->isNullPointerConstant(a_ctx, clang::Expr::NPC_ValueDependentIsNotNull) != clang::Expr::NPCK_NotNull;
+}
+
+/// if 'a_expr' is a null check of a parameter ('p', 'p == NULL', 'p != nullptr'), returns the parameter and the sense of the check
+static const clang::ParmVarDecl* NullCheckOfParam(const clang::Expr* a_expr, clang::ASTContext& a_ctx, bool& a_notNull)
+{
+  if(auto pCast = clang::dyn_cast<clang::ImplicitCastExpr>(a_expr))
+  {
+    a_notNull = true;
+    return (pCast->getCastKind() == clang::CK_PointerToBoolean) ? RefersToParam(pCast->getSubExpr()) : nullptr;
+  }
+  auto pBin = clang::dyn_cast<clang::BinaryOperator>(a_expr);
+  if(pBin == nullptr || !pBin->isEqualityOp())
+    return nullptr;
+  a_notNull = (pBin->getOpcode() == clang::BO_NE);
+  const clang::ParmVarDecl* pLeft  = RefersToParam(pBin->getLHS());
+  const clang::ParmVarDecl* pRight = RefersToParam(pBin->getRHS());
+  if(pLeft != nullptr && pLeft->getType()->isPointerType() && IsNullPtrConstant(pBin->getRHS(), a_ctx))
+    return pLeft;
+  if(pRight != nullptr && pRight->getType()->isPointerType() && IsNullPtrConstant(pBin->getLHS(), a_ctx))
+    return pRight;
+  return nullptr;
+}
+
+namespace
+{
+  struct NullCheckFinder : public clang::RecursiveASTVisitor<NullCheckFinder>
+  {
+    NullCheckFinder(const clang::ParmVarDecl* a_param, clang::ASTContext& a_ctx) : param(a_param), ctx(a_ctx) {}
+    bool Check(const clang::Expr* a_expr)
+    {
+      bool notNull = true;
+      if(NullCheckOfParam(a_expr, ctx, notNull) == param)
+        found = true;
+      return !found;
+    }
+    bool VisitImplicitCastExpr(clang::ImplicitCastExpr* a_cast) { return Check(a_cast); }
+    bool VisitBinaryOperator(clang::BinaryOperator* a_op)       { return Check(a_op);   }
+    bool VisitCallExpr(clang::CallExpr* a_call) // 'g(oPdf)' where 'g' checks its parameter: 'oPdf' is checked as well (it gets a validity flag to forward)
+    {
+      const clang::FunctionDecl* pCallee = a_call->getDirectCallee();
+      if(pCallee == nullptr || clang::isa<clang::CXXOperatorCallExpr>(a_call))
+        return true;
+      for(unsigned i=0; i<a_call->getNumArgs() && i<pCallee->getNumParams(); i++)
+      {
+        if(RefersToParam(a_call->getArg(i)) == param && kslicer::IsNullCheckedParam(pCallee, i))
+        {
+          found = true;
+          break;
+        }
+      }
+      return !found;
+    }
+
+    const clang::ParmVarDecl* param;
+    clang::ASTContext&        ctx;
+    bool                      found = false;
+  };
+}
+
+bool kslicer::IsNullCheckedParam(const clang::FunctionDecl* a_func, unsigned a_paramId)
+{
+  if(a_func == nullptr)
+    return false;
+  const clang::FunctionDecl* pDef = a_func->getDefinition(); // the callee of a call may be a declaration with other ParmVarDecl nodes
+  if(pDef == nullptr || pDef->getBody() == nullptr || a_paramId >= pDef->getNumParams())
+    return false;
+  const clang::ParmVarDecl* pParam = pDef->getParamDecl(a_paramId);
+  if(!pParam->getType()->isPointerType())
+    return false;
+
+  static std::unordered_map<const clang::ParmVarDecl*, bool> cache; // only lookups, the order of elements is not used
+  auto p = cache.find(pParam);
+  if(p != cache.end())
+    return p->second;
+
+  cache[pParam] = false;                                         // recursive calls do not check the parameter by themselves
+  NullCheckFinder finder(pParam, pDef->getASTContext());
+  finder.TraverseStmt(pDef->getBody());
+  cache[pParam] = finder.found;
+  return finder.found;
+}
+
+static bool IsNullCheckedParamDecl(const clang::ParmVarDecl* a_param)
+{
+  auto pFunc = (a_param == nullptr) ? nullptr : clang::dyn_cast<clang::FunctionDecl>(a_param->getDeclContext());
+  return pFunc != nullptr && kslicer::IsNullCheckedParam(pFunc, a_param->getFunctionScopeIndex());
+}
+
+std::string kslicer::FunctionRewriter::NullPointerArgText(const clang::FunctionDecl* a_callee, unsigned a_paramId, const clang::Expr* a_arg, bool& a_isNull)
+{
+  a_isNull = false;
+  if(a_paramId >= a_callee->getNumParams() || !a_callee->getParamDecl(a_paramId)->getType()->isPointerType())
+    return "";
+  const std::string fileName = std::string(m_compiler.getSourceManager().getFilename(a_callee->getSourceRange().getBegin()));
+  if(m_codeInfo == nullptr || m_codeInfo->IsInExcludedFolder(fileName)) // functions from ignored folders (LiteMath) are not translated
+    return "";
+  const bool nullChecked = kslicer::IsNullCheckedParam(a_callee, a_paramId);
+  a_isNull = IsNullPtrConstant(a_arg, m_compiler.getASTContext());
+  if(a_isNull)
+  {
+    clang::QualType pointee = a_callee->getParamDecl(a_paramId)->getType()->getPointeeType().getUnqualifiedType();
+    const std::string typeName = RewriteStdVectorTypeStr(pointee.getAsString());
+    std::string dummyName = "kgen_nullptr_";
+    for(char c : typeName)
+      dummyName += std::isalnum((unsigned char)c) ? c : '_';
+    m_codeInfo->nullPtrDummies[dummyName] = typeName;
+    return nullChecked ? dummyName + ", false" : dummyName;
+  }
+  if(!nullChecked)
+    return "";
+  const clang::ParmVarDecl* pForwarded = RefersToParam(a_arg);           // 'g(oPdf)' inside 'f(float* oPdf)': forward validity of the caller's parameter
+  if(pForwarded != nullptr && pForwarded->getType()->isPointerType() && IsNullCheckedParamDecl(pForwarded))
+    return pForwarded->getNameAsString() + "_isValid";
+  return "true";
+}
+
+void kslicer::FunctionRewriter::RewriteNullablePointerArgs(clang::CallExpr* call)
+{
+  if(!NullablePointersSupported() || call == nullptr || clang::isa<clang::CXXOperatorCallExpr>(call) || call->getRParenLoc().isInvalid())
+    return;
+  const clang::FunctionDecl* pCallee = call->getDirectCallee();
+  if(pCallee == nullptr)
+    return;
+  for(unsigned i=0; i<call->getNumArgs() && i<pCallee->getNumParams(); i++)
+  {
+    const clang::Expr* pArg = call->getArg(i);
+    if(clang::isa<clang::CXXDefaultArgExpr>(pArg)) // processed in AppendDefaultArgs
+      break;
+    bool isNull = false;
+    const std::string text = NullPointerArgText(pCallee, i, pArg, isNull);
+    if(text == "")
+      continue;
+    const uint64_t key = kslicer::GetHashOfSourceRange(pArg->getSourceRange()) ^ uint64_t(0x51ED27A3C4B1F00Dull);
+    if(m_pRewrittenNodes->find(key) != m_pRewrittenNodes->end())
+      continue;
+    m_pRewrittenNodes->insert(key);
+    if(isNull)
+    {
+      ReplaceText(pArg->getSourceRange(), text);
+      MarkRewritten(pArg);
+    }
+    else
+      m_rewriter.InsertTextAfterToken(pArg->getEndLoc(), ", " + text);
+  }
+}
+
+bool kslicer::FunctionRewriter::RewriteNullPointerCheck(const clang::Expr* a_expr)
+{
+  if(!NullablePointersSupported() || a_expr == nullptr || !WasNotRewrittenYet(a_expr))
+    return false;
+  bool notNull = true;
+  const clang::ParmVarDecl* pParam = NullCheckOfParam(a_expr, m_compiler.getASTContext(), notNull);
+  if(pParam == nullptr || !IsNullCheckedParamDecl(pParam))
+    return false;
+  const std::string flag = pParam->getNameAsString() + "_isValid";
+  ReplaceText(a_expr->getSourceRange(), notNull ? flag : "(!" + flag + ")");
+  MarkRewritten(a_expr);
+  return true;
+}
+
 void kslicer::FunctionRewriter::AppendDefaultArgs(clang::CallExpr* call)
 {
   if(call == nullptr || clang::isa<clang::CXXOperatorCallExpr>(call) || !WasNotRewrittenYet(call) || call->getRParenLoc().isInvalid())
@@ -212,14 +408,25 @@ void kslicer::FunctionRewriter::AppendDefaultArgs(clang::CallExpr* call)
     return;
   m_pRewrittenNodes->insert(key);
 
+  const clang::FunctionDecl* pCallee = call->getDirectCallee();
   std::string text;
   for(unsigned i=firstDefault; i<call->getNumArgs(); i++)
   {
     if(i != 0)
       text += ", ";
-    text += RecursiveRewrite(call->getArg(i));
+    bool isNull = false;
+    const std::string nullText = (NullablePointersSupported() && pCallee != nullptr) ? NullPointerArgText(pCallee, i, call->getArg(i), isNull) : std::string("");
+    if(isNull)
+      text += nullText;
+    else if(nullText != "")
+      text += RecursiveRewrite(call->getArg(i)) + ", " + nullText;
+    else
+      text += RecursiveRewrite(call->getArg(i));
   }
-  m_rewriter.InsertTextBefore(call->getRParenLoc(), text);
+  if(NullablePointersSupported()) // after ', true' which may be inserted for the last explicit argument at the same location (RewriteNullablePointerArgs)
+    m_rewriter.InsertTextAfter(call->getRParenLoc(), text);
+  else
+    m_rewriter.InsertTextBefore(call->getRParenLoc(), text);
 }
 
 std::string kslicer::FunctionRewriter::RecursiveRewrite(const clang::Stmt* expr)

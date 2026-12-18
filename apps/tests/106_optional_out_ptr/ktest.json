@@ -1,0 +1,6 @@
+{
+    "variants": [
+        {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
+        {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json", "skip": "optional output pointers (null pointer arguments and null checks of pointer parameters) are supported only in Slang"}
+    ]
+}
