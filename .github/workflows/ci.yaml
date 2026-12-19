@@ -62,6 +62,11 @@ jobs:
         #   cuda: '13.3.0'
         #   sub-packages: '["nvcc", "visual_studio_integration"]'
         #   method: 'network'
+      
+      - name: Check CL
+        shell: vsdevenv x64 bash {0}
+        run: where cl
+      
       - name: Install CUDA
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
