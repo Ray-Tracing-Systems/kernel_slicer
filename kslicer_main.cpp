@@ -134,7 +134,7 @@ int main(int argc, const char **argv)
   
   kslicer::umap<std::string, std::string> defines;
   #if defined(_WIN32) && defined(KSLICER_USE_LLVM22)
-  defines["_WIN32"] = 1;
+  defines["_WIN32"] = "1";
   #endif
 
   kslicer::uset<std::string>              excludedCFSet;
