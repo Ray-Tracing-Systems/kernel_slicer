@@ -55,7 +55,7 @@ jobs:
         with:
           version: 1.31.0
 
-      - name: Install CUDA
+      # - name: Install CUDA
         # if: runner.os == 'Windows'
         # uses: Jimver/cuda-toolkit@v0.2.36
         # with:
