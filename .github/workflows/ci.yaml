@@ -22,6 +22,9 @@ jobs:
         with:
           version: 1.31.0
 
+      - name: Check ISPC
+        run: which ispc
+
       # - name: Install CUDA
       #   if: runner.os != 'Windows'
       #   run: sudo apt install libxml2-16
