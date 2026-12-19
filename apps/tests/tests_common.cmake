@@ -8,6 +8,18 @@ option(USE_CUDA   "Enable CUDA implementation" OFF)
 # add_subdirectory(../tests_common tests_common EXCLUDE_FROM_ALL)
 set(CMAKE_CXX_STANDARD 17)
 
+set(CMAKE_CUDA_STANDARD 17)
+set(CMAKE_CUDA_ARCHITECTURES all)
+
+# set(CMAKE_CUDA_FLAGS "-O")
+# if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+# set(CMAKE_CUDA_ARCHITECTURES 86)
+# endif()
+if(USE_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+endif()
+
 find_package(OpenMP REQUIRED)
 
 add_compile_definitions(
@@ -222,12 +234,30 @@ function(add_kslicer_test exe_name)
             ${class}_generated_ds.cpp
         )
     elseif(USE_CUDA)
-        set(CMAKE_CUDA_STANDARD 17)
-        enable_language(CUDA)
-        find_package(CUDAToolkit REQUIRED)
-        target_compile_features(${exe_name} PRIVATE CUDA_MATH USE_CUDA)
-        target_sources(${exe_name} PRIVATE ${class}_generated.cu)
-        target_link_libraries(${exe_name} PRIVATE CUDA::cudart)
+        # set(CMAKE_CUDA_STANDARD 17)
+        # # set(CMAKE_CUDA_FLAGS "-O")
+
+        # if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+        # set(CMAKE_CUDA_ARCHITECTURES 86)
+        # endif()
+
+        # enable_language(CUDA)
+        # find_package(CUDAToolkit REQUIRED)
+        add_library(${exe_name}_cuda STATIC)
+        target_compile_definitions(${exe_name}_cuda PUBLIC CUDA_MATH USE_CUDA CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
+        target_sources(${exe_name}_cuda PRIVATE ${class}_generated.cu)
+        target_link_libraries(${exe_name}_cuda PUBLIC CUDA::cudart)
+        target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
+
+        if(MSVC)
+            target_compile_options(${exe_name}_cuda PRIVATE -Xcompiler="/Zc:preprocessor")
+        endif()
+
+        # set_target_properties(${exe_name}_cuda PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+        target_link_libraries(${exe_name} PRIVATE ${exe_name}_cuda)
+
+        # get_target_property(x CUDA::cudart MSVC_RUNTIME_LIBRARY)
+        # message(STATUS "x = ${x}")
     endif()
 
     target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external)
