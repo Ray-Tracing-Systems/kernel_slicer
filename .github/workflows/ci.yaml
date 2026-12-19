@@ -49,15 +49,14 @@ jobs:
         with:
           version: 1.31.0
 
+      # - name: Install CUDA
+      #   if: runner.os == 'Windows'
+      #   uses: Jimver/cuda-toolkit@v0.2.36
+      #   with:
+      #     cuda: '13.3.0'
+      #     sub-packages: '["nvcc", "visual_studio_integration"]'
+      #     method: 'network'
       - name: Install CUDA
-        if: runner.os == 'Windows'
-        uses: Jimver/cuda-toolkit@v0.2.36
-        with:
-          cuda: '13.3.0'
-          sub-packages: '["nvcc", "visual_studio_integration"]'
-          method: 'network'
-      - name: Install CUDA
-        if: runner.os != 'Windows'
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: '13.3.0'
