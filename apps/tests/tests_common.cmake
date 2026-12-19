@@ -3,6 +3,7 @@ include_guard(GLOBAL)
 
 option(USE_VULKAN "Enable Vulkan implementation" OFF)
 option(USE_ISPC "Enable ISPC implementation" OFF)
+option(USE_CUDA   "Enable CUDA implementation" OFF)
 
 # add_subdirectory(../tests_common tests_common EXCLUDE_FROM_ALL)
 set(CMAKE_CXX_STANDARD 17)
@@ -220,6 +221,13 @@ function(add_kslicer_test exe_name)
             ${class}_generated_init.cpp
             ${class}_generated_ds.cpp
         )
+    elseif(USE_CUDA)
+        set(CMAKE_CUDA_STANDARD 17)
+        enable_language(CUDA)
+        find_package(CUDAToolkit REQUIRED)
+        target_compile_features(${exe_name} PRIVATE CUDA_MATH USE_CUDA)
+        target_sources(${exe_name} PRIVATE ${class}_generated.cu)
+        target_link_libraries(${exe_name} PRIVATE CUDA::cudart)
     endif()
 
     target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external)

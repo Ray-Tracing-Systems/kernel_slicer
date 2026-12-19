@@ -53,6 +53,8 @@ jobs:
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: '13.3.0'
+          sub-packages: '["nvcc", "visual_studio_integration"]'
+          method: 'network'
 
       - name: Install Vulkan
         uses: jakoch/install-vulkan-sdk-action@v1
@@ -94,9 +96,11 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           python3 ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
+          python3 ktest.py -b cuda -s tests --only 44 -j 4 --stage build
       - name: Tests
         if: runner.os == 'Windows'
         run: |
           python ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
+          python ktest.py -b cuda -s tests --only 44 -j 4 --stage build
 
 
