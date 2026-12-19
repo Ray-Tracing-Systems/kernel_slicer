@@ -70,6 +70,7 @@ jobs:
       - name: Check CUDA build
         shell: vsdevenv x64 bash {0}
         run: |
+          nvcc ci/cuda_test/kernel.cu
           cmake -S ci/cuda_test -B ci/cuda_test/build -DCMAKE_BUILD_TYPE=Release
           cmake --build ci/cuda_test/build --config Release
 
