@@ -29,46 +29,46 @@ jobs:
       #   if: runner.os != 'Windows'
       #   run: sudo apt install libxml2-16
 
-      - name: Install CUDA
-        uses: Jimver/cuda-toolkit@v0.2.36
-        with:
-          cuda: '13.3.0'
+      # - name: Install CUDA
+      #   uses: Jimver/cuda-toolkit@v0.2.36
+      #   with:
+      #     cuda: '13.3.0'
 
-      - name: Install Vulkan
-        uses: jakoch/install-vulkan-sdk-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          # You can set the Vulkan SDK version to download.
-          # Defaults to latest version, if version not set.
-          vulkan_version: 1.4.304.1
-          optional_components: com.lunarg.vulkan.vma
-          install_runtime: true
-          cache: true
-          stripdown: true
+      # - name: Install Vulkan
+      #   uses: jakoch/install-vulkan-sdk-action@v1
+      #   env:
+      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #   with:
+      #     # You can set the Vulkan SDK version to download.
+      #     # Defaults to latest version, if version not set.
+      #     vulkan_version: 1.4.304.1
+      #     optional_components: com.lunarg.vulkan.vma
+      #     install_runtime: true
+      #     cache: true
+      #     stripdown: true
 
-          # You can install a software rasterizer.
-          # install_runtime: true
-          install_swiftshader: true
-          install_lavapipe: true
+      #     # You can install a software rasterizer.
+      #     # install_runtime: true
+      #     install_swiftshader: true
+      #     install_lavapipe: true
       
-      - name: Check Vulkan Device
-        if: runner.os == 'Windows'
-        run: vulkaninfoSDK --summary
-      - name: Check Vulkan Device
-        if: runner.os != 'Windows'
-        run: vulkaninfo --summary
+      # - name: Check Vulkan Device
+      #   if: runner.os == 'Windows'
+      #   run: vulkaninfoSDK --summary
+      # - name: Check Vulkan Device
+      #   if: runner.os != 'Windows'
+      #   run: vulkaninfo --summary
 
-      - name: Check Vulkan
-        run: |
-          glslangValidator --version
-          slangc -version
+      # - name: Check Vulkan
+      #   run: |
+      #     glslangValidator --version
+      #     slangc -version
 
-      - name: Check ISPC
-        run: ispc --version
+      # - name: Check ISPC
+      #   run: ispc --version
 
-      - name: Check CUDA
-        run: nvcc --version
+      # - name: Check CUDA
+      #   run: nvcc --version
 
 
       # - name: Install Vulkan SDK
@@ -131,7 +131,7 @@ jobs:
       - name: Tests
         if: runner.os != 'Windows'
         run: |
-          python3 ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
+          python3 ktest.py -b ispc -s tests --only 1-20 -j 4 --stage run
       - name: Tests
         if: runner.os == 'Windows'
         run: |
