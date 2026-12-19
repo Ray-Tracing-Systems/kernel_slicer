@@ -17,6 +17,12 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
+
+      - name: Get source code
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
       - name: Install ISPC
         uses: ispc/install-ispc-action@main
         with:
@@ -89,10 +95,10 @@ jobs:
       #     sudo apt install mesa-vulkan-drivers vulkan-tools
       #     vulkaninfo --summary
 
-      - name: Get source code
-        uses: actions/checkout@v7
-        with:
-          submodules: true
+      # - name: Get source code
+      #   uses: actions/checkout@v7
+      #   with:
+      #     submodules: true
 
       - name: WTF
         run: |
