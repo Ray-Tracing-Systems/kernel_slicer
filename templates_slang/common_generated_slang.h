@@ -397,11 +397,15 @@ void InterlockedAdd3f(RWStructuredBuffer<float> pMem, int offset, float3 data)
 }
 {% endif %}
 {% if UseCoopVec %}
-// LiteNN (apps/LiteMathAux/neural.h): one fully connected layer 'a_out = W*a_in + b' with cooperative vectors (VK_NV_cooperative_vector).
+// LiteNN (apps/LiteMathAux/neural.h): fully connected layers 'a_out = W*a_in + b' with cooperative vectors (VK_NV_cooperative_vector).
 // Weights are fp16; offsets 'matOffs' and 'biasOffs' are in elements of half. Input and output are converted to fp16:
 // the only floating point combination supported by hardware.
 // Layers given by offsets are row-major, rows padded to 8 elements. Layers given by table 'LiteNN_Layer' are in 'InferencingOptimal'
 // layout: the generated host code repacks them in 'CommitDeviceData()' and uploads the table with GPU offsets.
+//
+// kernel_slicer rewrites 'LinearForward(w, layer, in, IN, out, OUT)' to 'LiteNN_Store<OUT>(LiteNN_MatMulAddLayer<IN, OUT>(w, layer, LiteNN_Load<IN>(in)), out)'.
+// A local array of the kernel which is used only by LiteNN functions is declared as 'CoopVec<half, N>' (option '-litenn_coopvec', on by default):
+// its values are always representable in fp16. Then overloads for 'CoopVec' are chosen and activations stay in registers between layers.
 //
 struct LiteNN_Layer
 {
@@ -424,83 +428,47 @@ CoopVec<half, OUT> LiteNN_MatMulAddCoop<let IN : int, let OUT : int>(
 }
 
 [ForceInline]
-CoopVec<half, OUT> LiteNN_MatMulAdd<let IN : int, let OUT : int, let N0 : int>(RWStructuredBuffer<half> a_weights, uint a_matOffs, uint a_biasOffs, float a_in[N0],
-                                                                                constexpr CoopVecMatrixLayout a_layout)
+CoopVec<half, OUT> LiteNN_MatMulAddLayer<let IN : int, let OUT : int>(RWStructuredBuffer<half> a_weights, LiteNN_Layer a_layer, CoopVec<half, IN> x)
 {
-  CoopVec<half, IN> x;
+  return LiteNN_MatMulAddCoop<IN, OUT>(a_weights, a_layer.matOffs, a_layer.biasOffs, x, CoopVecMatrixLayout::InferencingOptimal);
+}
+
+// input of a layer: an array or a cooperative vector
+[ForceInline]
+CoopVec<half, N> LiteNN_Load<let N : int, let N0 : int>(float a_in[N0])
+{
+  CoopVec<half, N> x;
   [ForceUnroll]
-  for(int i = 0; i < IN; i++)
+  for(int i = 0; i < N; i++)
     x[i] = half(a_in[i]);
-  return LiteNN_MatMulAddCoop<IN, OUT>(a_weights, a_matOffs, a_biasOffs, x, a_layout);
+  return x;
 }
 
 [ForceInline]
-void LiteNN_Store<let OUT : int, let N1 : int>(CoopVec<half, OUT> a_y, inout float a_out[N1])
+CoopVec<half, N> LiteNN_Load<let N : int>(CoopVec<half, N> a_in) { return a_in; }
+
+// output of a layer: an array or a cooperative vector
+[ForceInline]
+void LiteNN_Store<let N : int, let N1 : int>(CoopVec<half, N> a_y, inout float a_out[N1])
 {
   [ForceUnroll]
-  for(int i = 0; i < OUT; i++)
+  for(int i = 0; i < N; i++)
     a_out[i] = float(a_y[i]);
 }
 
 [ForceInline]
-void LiteNN_LinearForward<let IN : int, let OUT : int, let N0 : int, let N1 : int>(RWStructuredBuffer<half> a_weights, uint a_matOffs, uint a_biasOffs,
-                                                                                   float a_in[N0], inout float a_out[N1])
+void LiteNN_Store<let N : int>(CoopVec<half, N> a_y, out CoopVec<half, N> a_out) { a_out = a_y; }
+
+[ForceInline]
+CoopVec<half, N> LiteNN_ReLUCoop<let N : int>(CoopVec<half, N> x)
 {
-  LiteNN_Store<OUT>(LiteNN_MatMulAdd<IN, OUT>(a_weights, a_matOffs, a_biasOffs, a_in, CoopVecMatrixLayout::RowMajor), a_out);
+  return max(x, CoopVec<half, N>(half(0.0f)));
 }
 
 [ForceInline]
-void LiteNN_LinearForward_ReLU<let IN : int, let OUT : int, let N0 : int, let N1 : int>(RWStructuredBuffer<half> a_weights, uint a_matOffs, uint a_biasOffs,
-                                                                                        float a_in[N0], inout float a_out[N1])
+CoopVec<half, N> LiteNN_LeakyReLUCoop<let N : int>(CoopVec<half, N> x, float a_slope)
 {
-  const CoopVec<half, OUT> y = LiteNN_MatMulAdd<IN, OUT>(a_weights, a_matOffs, a_biasOffs, a_in, CoopVecMatrixLayout::RowMajor);
-  LiteNN_Store<OUT>(max(y, CoopVec<half, OUT>(half(0.0f))), a_out);
-}
-
-[ForceInline]
-void LiteNN_LinearForward<let IN : int, let OUT : int, let N0 : int, let N1 : int>(RWStructuredBuffer<half> a_weights, LiteNN_Layer a_layer,
-                                                                                   float a_in[N0], inout float a_out[N1])
-{
-  LiteNN_Store<OUT>(LiteNN_MatMulAdd<IN, OUT>(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, CoopVecMatrixLayout::InferencingOptimal), a_out);
-}
-
-[ForceInline]
-void LiteNN_LinearForward_ReLU<let IN : int, let OUT : int, let N0 : int, let N1 : int>(RWStructuredBuffer<half> a_weights, LiteNN_Layer a_layer,
-                                                                                        float a_in[N0], inout float a_out[N1])
-{
-  const CoopVec<half, OUT> y = LiteNN_MatMulAdd<IN, OUT>(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, CoopVecMatrixLayout::InferencingOptimal);
-  LiteNN_Store<OUT>(max(y, CoopVec<half, OUT>(half(0.0f))), a_out);
-}
-
-[ForceInline]
-CoopVec<half, OUT> LiteNN_MulCoop<let IN : int, let OUT : int>(RWStructuredBuffer<half> weights,
-                                                            LiteNN_Layer layer, CoopVec<half, IN> x)
-{
-  return LiteNN_MatMulAddCoop<IN, OUT>(weights, layer.matOffs, layer.biasOffs, x,
-                                     CoopVecMatrixLayout::InferencingOptimal);
-}
-
-[ForceInline]
-CoopVec<half, N> LiteNN_LeakyReLU<let N : int>(CoopVec<half, N> x)
-{
-  return max(x, x * CoopVec<half, N>(half(0.01f)));
-}
-
-[ForceInline]
-void LiteNN_MLPForward4LeakyReLU<let IN : int, let HIDDEN : int, let OUT : int, let N0 : int, let N1 : int>(
-    RWStructuredBuffer<half> weights, RWStructuredBuffer<LiteNN_Layer> layers, uint first, float input[N0], inout float output[N1])
-{
-  CoopVec<half, IN> x;
-  [ForceUnroll]
-  for(int i = 0; i < IN; i++)
-    x[i] = half(input[i]);
-
-  const CoopVec<half, HIDDEN> a = LiteNN_LeakyReLU(LiteNN_MulCoop<IN, HIDDEN>(weights, layers[first + 0], x));
-  const CoopVec<half, HIDDEN> b = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[first + 1], a));
-  const CoopVec<half, HIDDEN> c = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[first + 2], b));
-  const CoopVec<half, HIDDEN> d = LiteNN_LeakyReLU(LiteNN_MulCoop<HIDDEN, HIDDEN>(weights, layers[first + 3], c));
-  const CoopVec<half, OUT> result = LiteNN_MulCoop<HIDDEN, OUT>(weights, layers[first + 4], d);
-  LiteNN_Store<OUT>(result, output);
+  return max(x, x * CoopVec<half, N>(half(a_slope)));
 }
 
 [ForceInline]
@@ -508,6 +476,33 @@ void LiteNN_ReLU<let N : int>(inout float a_data[N], uint a_size)
 {
   for(uint i = 0; i < a_size; i++)
     a_data[i] = max(a_data[i], 0.0f);
+}
+
+[ForceInline]
+void LiteNN_ReLU<let N : int>(inout CoopVec<half, N> a_data, uint a_size) { a_data = LiteNN_ReLUCoop(a_data); }
+
+// the same as on CPU: the slope and the result are rounded to fp16
+[ForceInline]
+void LiteNN_LeakyReLU<let N : int>(inout float a_data[N], uint a_size, float a_slope)
+{
+  const float slope = float(half(a_slope));
+  for(uint i = 0; i < a_size; i++)
+    a_data[i] = float(half((a_data[i] > 0.0f) ? a_data[i] : a_data[i]*slope));
+}
+
+[ForceInline]
+void LiteNN_LeakyReLU<let N : int>(inout CoopVec<half, N> a_data, uint a_size, float a_slope) { a_data = LiteNN_LeakyReLUCoop(a_data, a_slope); }
+
+[ForceInline]
+void LiteNN_MLPForward4LeakyReLU<let IN : int, let HIDDEN : int, let OUT : int, let N0 : int, let N1 : int>(
+    RWStructuredBuffer<half> weights, RWStructuredBuffer<LiteNN_Layer> layers, uint first, float input[N0], inout float output[N1])
+{
+  const CoopVec<half, IN>     x = LiteNN_Load<IN>(input);
+  const CoopVec<half, HIDDEN> a = LiteNN_LeakyReLUCoop(LiteNN_MatMulAddLayer<IN, HIDDEN>(weights, layers[first + 0], x), 0.01f);
+  const CoopVec<half, HIDDEN> b = LiteNN_LeakyReLUCoop(LiteNN_MatMulAddLayer<HIDDEN, HIDDEN>(weights, layers[first + 1], a), 0.01f);
+  const CoopVec<half, HIDDEN> c = LiteNN_LeakyReLUCoop(LiteNN_MatMulAddLayer<HIDDEN, HIDDEN>(weights, layers[first + 2], b), 0.01f);
+  const CoopVec<half, HIDDEN> d = LiteNN_LeakyReLUCoop(LiteNN_MatMulAddLayer<HIDDEN, HIDDEN>(weights, layers[first + 3], c), 0.01f);
+  LiteNN_Store<OUT>(LiteNN_MatMulAddLayer<HIDDEN, OUT>(weights, layers[first + 4], d), output);
 }
 {% endif %}
 

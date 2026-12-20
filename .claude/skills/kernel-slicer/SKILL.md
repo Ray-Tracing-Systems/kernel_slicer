@@ -231,16 +231,20 @@ then fails with a clear error instead of producing broken shaders on a back end 
   float atomics there (`shaderBufferFloat32AtomicAdd` is then requested). Configs:
   `apps/tests/042_atomic_add_float/kmake_{hw,emul,emul2}.json`.
 - Small neural networks per thread (Slang only, NVIDIA GPUs with `VK_NV_cooperative_vector`):
-  `LiteNN::LinearForward`, `LinearForward_ReLU`, `ReLU` from `apps/LiteMathAux/neural.h` (add
-  `../../LiteMathAux` to `includeIgnore`). Weights of all layers are one `std::vector<half>` member
+  `LiteNN::LinearForward`, `LinearForward_ReLU`, `ReLU`, `LeakyReLU` from `apps/LiteMathAux/neural.h`
+  (add `../../LiteMathAux` to `includeIgnore`). Weights of all layers are one `std::vector<half>` member
   packed on the host with `LiteNN::AppendLayer`, activations are local `float` arrays, layer sizes
-  must be compile-time constants. A layer is given either by offsets (`LinearForward(m_weights.data(),
+  must be compile-time constants. For speed, touch hidden activation arrays only with these
+  functions (activation via `LiteNN::LeakyReLU`/`ReLU`, not a hand-written loop; one array per layer
+  size, not reused for layers of other sizes): then on GPU they become fp16 cooperative vectors and a
+  chain of layers runs as fast as `MLPForward4LeakyReLU` (2.2x faster than with arrays, test 112).
+  The kslicer log lists such arrays (`[LiteNN]: 'a' ... is a cooperative vector`) and why others are not. A layer is given either by offsets (`LinearForward(m_weights.data(),
   matOffs, biasOffs, in, inDim, out, outDim)`, row-major on GPU) or, preferably, by a table
   `std::vector<LiteNN::Layer> m_layers` (`LinearForward(m_weights.data(), m_layers[i], in, inDim, out,
   outDim)`): the generated `CommitDeviceData()` then repacks matrices to the `InferencingOptimal`
   layout and uploads the table with GPU offsets, so kernels must take offsets only from the table.
   GPU computes in fp16 and the CPU version reproduces the rounding, results differ by about 1 ulp of
-  half. Examples: `apps/tests/071_nn_mlp`, `072_nn_multi_net`, `073_nn_layer_table`.
+  half. Examples: `apps/tests/071_nn_mlp`, `072_nn_multi_net`, `073_nn_layer_table`, `112_nn_layer_chain`.
 
 **Forbidden inside kernels and helpers**
 - Calling another kernel; recursion; virtual calls (except the special advanced samples).

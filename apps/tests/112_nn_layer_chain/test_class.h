@@ -8,9 +8,13 @@ using LiteMath::half;
 using LiteMath::float4;
 using LiteMath::uint4;
 
-// The same network (as in test 104) evaluated in two ways:
-//   'RunMLP4'       -- 'LiteNN::MLPForward4LeakyReLU', on GPU hidden activations stay in fp16 cooperative vectors;
-//   'RunChainFloat' -- a chain of 5 'LiteNN::LinearForward' calls with float arrays between layers and LeakyReLU written by hand.
+// The same network (as in test 104) evaluated in several ways:
+//   'RunMLP4'          -- 'LiteNN::MLPForward4LeakyReLU', on GPU hidden activations stay in fp16 cooperative vectors;
+//   'RunChainFloat'    -- a chain of 5 'LiteNN::LinearForward' calls, LeakyReLU written by hand: hidden arrays stay arrays;
+//   'RunChainLib'      -- the same chain with 'LiteNN::LeakyReLU': on GPU hidden arrays become cooperative vectors, the result is bitwise equal to MLP4;
+//   'RunChainOffs'     -- 'RunChainLib' with layers given by offsets (row-major weights 'm_weightsRM');
+//   'RunChainFallback' -- 'RunChainLib' where one hidden array is also read by elements: it stays an array, the others become cooperative vectors.
+//   'RunChainReLU'     -- 'LiteNN::LinearForward_ReLU' and 'LiteNN::ReLU' (another activation, so another result).
 static constexpr uint32_t NN_INPUT_DIM  = 6;
 static constexpr uint32_t NN_HIDDEN_DIM = 64;
 static constexpr uint32_t NN_OUTPUT_DIM = 16;
@@ -26,21 +30,43 @@ public:
     const uint32_t dims[NN_LAYERS+1] = {NN_INPUT_DIM, NN_HIDDEN_DIM, NN_HIDDEN_DIM, NN_HIDDEN_DIM, NN_HIDDEN_DIM, NN_OUTPUT_DIM};
     m_weights.clear();
     m_layers.clear();
+    m_weightsRM.clear();
     for(uint32_t layer = 0; layer < NN_LAYERS; layer++)
+    {
       m_layers.push_back(LiteNN::AppendLayer(m_weights, a_matrices[layer], a_biases[layer], dims[layer], dims[layer+1]));
+      const LiteNN::Layer offs = LiteNN::AppendLayer(m_weightsRM, a_matrices[layer], a_biases[layer], dims[layer], dims[layer+1]);
+      m_matOffsRM[layer]  = offs.matOffs;
+      m_biasOffsRM[layer] = offs.biasOffs;
+    }
   }
 
   virtual void RunMLP4(const float* a_in [[size("a_size*6")]], const uint4* a_idx [[size("a_size")]],
                        float4* a_out [[size("a_size")]], uint32_t a_size);
   virtual void RunChainFloat(const float* a_in [[size("a_size*6")]], const uint4* a_idx [[size("a_size")]],
                              float4* a_out [[size("a_size")]], uint32_t a_size);
+  virtual void RunChainLib(const float* a_in [[size("a_size*6")]], const uint4* a_idx [[size("a_size")]],
+                           float4* a_out [[size("a_size")]], uint32_t a_size);
+  virtual void RunChainOffs(const float* a_in [[size("a_size*6")]], const uint4* a_idx [[size("a_size")]],
+                            float4* a_out [[size("a_size")]], uint32_t a_size);
+  virtual void RunChainFallback(const float* a_in [[size("a_size*6")]], const uint4* a_idx [[size("a_size")]],
+                                float4* a_out [[size("a_size")]], uint32_t a_size);
+  virtual void RunChainReLU(const float* a_in [[size("a_size*6")]], const uint4* a_idx [[size("a_size")]],
+                            float4* a_out [[size("a_size")]], uint32_t a_size);
 
   virtual void CommitDeviceData() {}                                       // will be overriden in generated class
   virtual void GetExecutionTime(const char* a_funcName, float a_out[4]) {} // will be overriden in generated class
 
   void kernel1D_EvalMLP4(const float* a_in, const uint4* a_idx, float4* a_out, uint32_t a_size);
   void kernel1D_EvalChainFloat(const float* a_in, const uint4* a_idx, float4* a_out, uint32_t a_size);
+  void kernel1D_EvalChainLib(const float* a_in, const uint4* a_idx, float4* a_out, uint32_t a_size);
+  void kernel1D_EvalChainOffs(const float* a_in, const uint4* a_idx, float4* a_out, uint32_t a_size);
+  void kernel1D_EvalChainFallback(const float* a_in, const uint4* a_idx, float4* a_out, uint32_t a_size);
+  void kernel1D_EvalChainReLU(const float* a_in, const uint4* a_idx, float4* a_out, uint32_t a_size);
 
   std::vector<half>          m_weights;
   std::vector<LiteNN::Layer> m_layers; // NN_LAYERS layers of one network
+
+  std::vector<half> m_weightsRM;       // the same network, layers given by offsets: row-major on GPU
+  uint32_t m_matOffsRM[NN_LAYERS];
+  uint32_t m_biasOffsRM[NN_LAYERS];
 };

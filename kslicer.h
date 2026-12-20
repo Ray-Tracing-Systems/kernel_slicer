@@ -1121,6 +1121,8 @@ namespace kslicer
     bool RewriteHashMapIteratorAccess(clang::MemberExpr* expr);       ///<! 'it->second', 'it->first'          ==> 'm_items[it].val', 'm_items[it].key'
     bool RewriteHashMapAtomicAdd(const clang::Expr* a_wholeExpr, const clang::Expr* a_lhs, const std::string& a_value);
     bool IsHashMapExprValueUsed(const clang::Expr* a_expr); ///<! 'm_hist[key]++;' -- false, 'uint n = m_hist[key]++;' -- true ///<! 'm_hist[key] += 1' ==> 'InterlockedAdd(m_hist[...].val, uint(1))'
+
+    std::string LiteNNCoopVecType(const clang::VarDecl* a_decl); ///<! 'float a[N]' used only by LiteNN functions ==> 'CoopVec<half, N>', "" otherwise (see neural_nets.cpp)
   };
 
   class CudaRewriter : public FunctionRewriter2 ///!< BASE CLASS FOR ALL NEW BACKENDS
@@ -1985,6 +1987,7 @@ namespace kslicer
     bool halfFloatTextures  = false;
     bool megakernelRTV      = false;
     bool coopMatrix         = false; ///<! '-coop_matrix 1': LiteNN block functions with cooperative matrices (VK_KHR_cooperative_matrix)
+    bool liteNNCoopVec      = true;  ///<! '-litenn_coopvec 0' disables: local float arrays used only by LiteNN functions become 'CoopVec<half, N>' in Slang
     bool persistentRTV      = false; // current implementation for persistent threads on done only for megakernels in RTV
     bool useComplexNumbers  = false;
     bool genGPUAPI          = false;
@@ -2012,6 +2015,7 @@ namespace kslicer
     };
     std::map<std::string, HashMapInfo> hashMaps; ///<! all hash maps used in kernels
     kslicer::umap<std::string, std::string> nnLayersOfWeights; ///<! LiteNN: weights vector ==> its table of layers ('m_weights' ==> 'm_layers'); such weights are repacked to 'InferencingOptimal' layout on host
+    kslicer::uset<std::string>              nnCoopVecReported; ///<! LiteNN: locations of local arrays already reported in the log (a function may be rewritten several times)
 
     struct HashMapAddFunc       ///<! 'm_items[key].val.x += value' with subgroup aggregation ==> 'hmap_m_items_add_val_x(key, value)'
     {
@@ -2200,6 +2204,15 @@ namespace kslicer
     uint32_t stride = 0;                     ///<! row stride of the matrix of weights, 'LiteNN::RowStride(inDim)'
   };
   bool ParseLinearForwardBlock(const clang::CallExpr* a_call, std::shared_ptr<KernelRewriter> pRewriter, const KernelInfo& a_kernel, BELinearForwardArgs* a_args);
+
+  /**
+  \brief LiteNN: can local array 'float a[N]' be kept in a cooperative vector 'CoopVec<half, N>'?
+  \param a_size   -- out: N
+  \param a_reason -- out: why not, empty if the array is not used by LiteNN functions at all (then it is not a candidate)
+  \return true if every use of the array is an input or output of 'LiteNN::LinearForward/LinearForward_ReLU' or the data of 'LiteNN::ReLU/LeakyReLU'
+           with size N: then all its values are representable in fp16 and the conversion does not change the result
+  */
+  bool IsLiteNNCoopVecArray(const clang::VarDecl* a_decl, const clang::ASTContext& a_astContext, uint32_t* a_size, std::string* a_reason);
 
   bool RewriteRTVCallsISPC(MainFuncInfo& a_mainFunc, MainClassInfo& a_codeInfo, clang::Rewriter& a_rewriter, const clang::CompilerInstance& a_compiler); ///<! ISPC: RTV control function for wavefront, see tr_host_ispc.cpp
   bool RewriteBlockExpansionCallsISPC(const clang::CXXMethodDecl* a_controlFunc, kslicer::umap<std::string, KernelInfo>& a_kernels, clang::Rewriter& a_rewriter, const clang::CompilerInstance& a_compiler);

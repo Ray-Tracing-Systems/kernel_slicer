@@ -576,6 +576,8 @@ int main(int argc, const char **argv)
   inputCodeInfo.megakernelRTV        = useMegakernel;
   if(params.find("-coop_matrix") != params.end())
     inputCodeInfo.coopMatrix         = (atoi(params["-coop_matrix"].c_str()) != 0);
+  if(params.find("-litenn_coopvec") != params.end())
+    inputCodeInfo.liteNNCoopVec      = (atoi(params["-litenn_coopvec"].c_str()) != 0);
   inputCodeInfo.persistentRTV        = usePersistentThreads;
   if(usePersistentThreads && inputCodeInfo.pShaderCC->IsISPC())
   {

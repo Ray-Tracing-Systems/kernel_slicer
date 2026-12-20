@@ -88,34 +88,56 @@ int main(int argc, const char** argv)
 
   pImpl->CommitDeviceData();
 
-  std::vector<float4> outMLP4(SIZE), outChain(SIZE);
-  std::vector<float>  timesMLP4, timesChain;
+  typedef void (NNChain::*RunFunc)(const float*, const uint4*, float4*, uint32_t);
+  struct Variant { const char* name; RunFunc func; std::vector<float4> out; std::vector<float> times; };
+  std::vector<Variant> variants = { {"RunMLP4",          &NNChain::RunMLP4},
+                                    {"RunChainFloat",    &NNChain::RunChainFloat},
+                                    {"RunChainLib",      &NNChain::RunChainLib},
+                                    {"RunChainOffs",     &NNChain::RunChainOffs},
+                                    {"RunChainFallback", &NNChain::RunChainFallback},
+                                    {"RunChainReLU",     &NNChain::RunChainReLU} };
+  for(auto& v : variants)
+    v.out.resize(SIZE);
+
   for(int run = 0; run < RUNS; run++)
   {
-    float timings[4] = {0,0,0,0};
-    pImpl->RunMLP4(input.data(), indices.data(), outMLP4.data(), SIZE);
-    pImpl->GetExecutionTime("RunMLP4", timings);
-    timesMLP4.push_back(timings[0]);
-    pImpl->RunChainFloat(input.data(), indices.data(), outChain.data(), SIZE);
-    pImpl->GetExecutionTime("RunChainFloat", timings);
-    timesChain.push_back(timings[0]);
+    for(auto& v : variants)
+    {
+      float timings[4] = {0,0,0,0};
+      ((*pImpl).*(v.func))(input.data(), indices.data(), v.out.data(), SIZE);
+      pImpl->GetExecutionTime(v.name, timings);
+      v.times.push_back(timings[0]);
+    }
   }
 
   auto median = [](std::vector<float> a_times) { std::sort(a_times.begin(), a_times.end()); return a_times[a_times.size()/2]; };
-  std::cout << "RunMLP4(exec)       = " << median(timesMLP4)  << " ms (median of " << RUNS << ")" << std::endl;
-  std::cout << "RunChainFloat(exec) = " << median(timesChain) << " ms (median of " << RUNS << ")" << std::endl;
+  for(const auto& v : variants)
+    std::cout << v.name << "(exec) = " << median(v.times) << " ms (median of " << RUNS << ")" << std::endl;
 
-  // the chain uses LeakyReLU in float (the slope is not rounded to fp16), so it is close to MLP4, but not bitwise equal
-  float maxDiff = 0.0f;
-  for(uint32_t i = 0; i < SIZE; i++)
-    for(int j = 0; j < 4; j++)
-      maxDiff = std::max(maxDiff, std::abs(outMLP4[i][j] - outChain[i][j]));
-  std::cout << "max |MLP4 - ChainFloat| = " << maxDiff << std::endl;
+  // 'LiteNN::LeakyReLU' rounds as cooperative vectors do, so these chains must be bitwise equal to MLP4 on CPU and on GPU;
+  // ChainFloat does not round the result of LeakyReLU, so it is only close to MLP4
+  auto compare = [&](size_t a_id, size_t b_id)
+  {
+    uint32_t different = 0;
+    float    maxDiff   = 0.0f;
+    for(uint32_t i = 0; i < SIZE; i++)
+      for(int j = 0; j < 4; j++)
+      {
+        const float x = variants[a_id].out[i][j], y = variants[b_id].out[i][j];
+        different += (x != y) ? 1 : 0;
+        maxDiff    = std::max(maxDiff, std::abs(x - y));
+      }
+    std::cout << variants[a_id].name << " vs " << variants[b_id].name << ": " << (different == 0 ? "bitwise equal" : "DIFFERENT") 
+              << " (" << different << " values, max diff = " << maxDiff << ")" << std::endl;
+  };
+  compare(2, 0);
+  compare(3, 0);
+  compare(1, 0);
 
   if(!bench)
   {
-    JSONLog::write("mlp4",  Flatten(outMLP4));
-    JSONLog::write("chain", Flatten(outChain));
+    for(const auto& v : variants)
+      JSONLog::write(v.name, Flatten(v.out));
     JSONLog::saveToFile("zout_"+backendName+".json");
   }
 

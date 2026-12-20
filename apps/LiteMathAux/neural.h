@@ -6,6 +6,21 @@
 // The CPU implementation reproduces the GPU precision: weights, biases, the input and the result of every layer
 // are fp16, accumulation is fp32. Intermediate arrays in user code are float.
 //
+// Fast chains of layers: on GPU a local float array which is used ONLY by 'LinearForward', 'LinearForward_ReLU',
+// 'ReLU' and 'LeakyReLU' (with sizes equal to the size of the array) becomes an fp16 cooperative vector, so activations
+// stay in registers between layers (kslicer option '-litenn_coopvec', on by default; the log lists such arrays).
+// Its values are always representable in fp16, so the result does not change. Any other use ('a[i]', passing the array
+// to another function, using one array for layers of different sizes) leaves it an array: correct, but about 2x slower.
+//
+//   float a[HIDDEN], b[HIDDEN];                                            // both become 'CoopVec<half, HIDDEN>'
+//   LiteNN::LinearForward(m_weights.data(), m_layers[0], input, IN, a, HIDDEN);
+//   LiteNN::LeakyReLU(a, HIDDEN, 0.01f);                                   // not a loop over 'a[i]'
+//   LiteNN::LinearForward(m_weights.data(), m_layers[1], a, HIDDEN, b, HIDDEN);
+//   LiteNN::LeakyReLU(b, HIDDEN, 0.01f);
+//   LiteNN::LinearForward(m_weights.data(), m_layers[2], b, HIDDEN, output, OUT);
+//
+// Write the chain explicitly: swapping pointers to arrays between layers is not supported in shaders.
+//
 // Weights of all layers (and of all networks) are stored in one 'std::vector<half>' member of the main class.
 // One layer with 'inDim' inputs and 'outDim' outputs is a row-major matrix 'outDim x RowStride(inDim)'
 // at 'matOffs' followed (not necessarily immediately) by 'outDim' biases at 'biasOffs'. Offsets are in elements
@@ -22,7 +37,7 @@
 //      by such calls; the generated 'CommitDeviceData()' repacks the matrices to the faster 'InferencingOptimal' layout
 //      and uploads 'm_layers' with GPU offsets. So in kernels take offsets only from the table and never compute them;
 //      one weights vector can not be used in both ways.
-//   3. Whole network: 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data() + first, in, out)'
+//   3. Whole network (kept for compatibility, a chain of calls is as fast): 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(m_weights.data(), m_layers.data() + first, in, out)'
 //      evaluates 5 layers 'm_layers[first..first+4]' (IN->HIDDEN, 3 x HIDDEN->HIDDEN with LeakyReLU after each of
 //      the 4 hidden layers, HIDDEN->OUT); on GPU hidden activations stay in fp16 cooperative vectors. The table is
 //      used as in 2; '+ first' is optional, so one table may hold several networks (for example, one per object).
@@ -91,6 +106,17 @@ namespace LiteNN
   }
 
   /**
+  \brief a_data[i] = max(a_data[i], a_data[i]*a_slope) in fp16: the slope and the result are rounded to fp16 as on GPU,
+         so the values stay representable in fp16 and the array may be kept in a cooperative vector on GPU
+  */
+  static inline void LeakyReLU(float* a_data, uint32_t a_size, float a_slope)
+  {
+    const float slope = RoundToHalf(a_slope);
+    for(uint32_t i = 0; i < a_size; i++)
+      a_data[i] = RoundToHalf((a_data[i] > 0.0f) ? a_data[i] : a_data[i]*slope);
+  }
+
+  /**
   \brief a_out = max(W*a_in + b, 0)
   */
   static inline void LinearForward_ReLU(const half* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
@@ -119,20 +145,12 @@ namespace LiteNN
                                          const float* a_in, float* a_out)
   {
     float hidden[2][HiddenDim];
-    const auto activate = [](float* values)
-    {
-      const auto quantize = [](float value) { return LiteMath::f16tof32(LiteMath::f32tof16(value)); };
-      const float slope = quantize(0.01f);
-      for(uint32_t i = 0; i < HiddenDim; i++)
-        values[i] = values[i] > 0.0f ? values[i] : quantize(values[i] * slope);
-    };
-
     LinearForward(a_weights, a_layers[0], a_in, InDim, hidden[0], HiddenDim);
-    activate(hidden[0]);
+    LeakyReLU(hidden[0], HiddenDim, 0.01f);
     for(uint32_t i = 1; i < 4; i++)
     {
       LinearForward(a_weights, a_layers[i], hidden[(i - 1) % 2], HiddenDim, hidden[i % 2], HiddenDim);
-      activate(hidden[i % 2]);
+      LeakyReLU(hidden[i % 2], HiddenDim, 0.01f);
     }
     LinearForward(a_weights, a_layers[4], hidden[1], HiddenDim, a_out, OutDim);
   }

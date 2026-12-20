@@ -1,6 +1,7 @@
 #include "kslicer.h"
 #include "template_rendering.h"
 #include "clang/AST/RecordLayout.h"
+#include "llvm/Support/Path.h"
 
 #ifdef _WIN32
   #include <sys/types.h>
@@ -638,8 +639,11 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
     return true;
   }
 
-  // LiteNN (apps/LiteMathAux/neural.h): 'LinearForward(w, matOffs, biasOffs, in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, matOffs, biasOffs, in, out)',
-  // 'LinearForward(w, m_layers[i], in, inDim, out, outDim)' ==> 'LiteNN_LinearForward<inDim, outDim>(w, m_layers[i], in, out)',
+  // LiteNN (apps/LiteMathAux/neural.h):
+  // 'LinearForward(w, matOffs, biasOffs, in, IN, out, OUT)' ==> 'LiteNN_Store<OUT>(LiteNN_MatMulAddCoop<IN, OUT>(w, matOffs, biasOffs, LiteNN_Load<IN>(in), CoopVecMatrixLayout::RowMajor), out)',
+  // 'LinearForward(w, m_layers[i], in, IN, out, OUT)'      ==> 'LiteNN_Store<OUT>(LiteNN_MatMulAddLayer<IN, OUT>(w, m_layers[i], LiteNN_Load<IN>(in)), out)',
+  // 'LinearForward_ReLU(...)' is the same with 'LiteNN_ReLUCoop(...)' around the matrix product; 'in' and 'out' are arrays or cooperative vectors
+  // (see 'IsLiteNNCoopVecArray'), Slang chooses overloads of 'LiteNN_Load' and 'LiteNN_Store' by their types;
   // 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers.data() + first, in, out)' ==> 'LiteNN_MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers, first, in, out)';
   // implementation with cooperative vectors is in 'common_generated_slang.h', sizes of cooperative vectors must be compile time constants
   //
@@ -667,10 +671,16 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
           dims[i] = RecursiveRewrite(dimExpr);
         }
       }
-      text = "LiteNN_" + fname + "<" + dims[0] + ", " + dims[1] + ">(";
-      for(unsigned i = 0; i < inArg; i++)
-        text += RecursiveRewrite(call->getArg(i)) + ", ";
-      text += RecursiveRewrite(call->getArg(inArg)) + ", " + RecursiveRewrite(call->getArg(inArg + 2)) + ")";
+      const std::string input = "LiteNN_Load<" + dims[0] + ">(" + RecursiveRewrite(call->getArg(inArg)) + ")";
+      std::string product;
+      if(numArgs == 7)
+        product = "LiteNN_MatMulAddCoop<" + dims[0] + ", " + dims[1] + ">(" + RecursiveRewrite(call->getArg(0)) + ", " + RecursiveRewrite(call->getArg(1)) + ", " +
+                  RecursiveRewrite(call->getArg(2)) + ", " + input + ", CoopVecMatrixLayout::RowMajor)";
+      else
+        product = "LiteNN_MatMulAddLayer<" + dims[0] + ", " + dims[1] + ">(" + RecursiveRewrite(call->getArg(0)) + ", " + RecursiveRewrite(call->getArg(1)) + ", " + input + ")";
+      if(fname == "LinearForward_ReLU")
+        product = "LiteNN_ReLUCoop(" + product + ")";
+      text = "LiteNN_Store<" + dims[1] + ">(" + product + ", " + RecursiveRewrite(call->getArg(inArg + 2)) + ")";
     }
     else if(fname == "MLPForward4LeakyReLU")
     {
@@ -1098,9 +1108,38 @@ bool kslicer::SlangRewriter::VisitCXXOperatorCallExpr_Impl(clang::CXXOperatorCal
   return true; 
 }
 
+// LiteNN: 'float a[N];' ==> 'CoopVec<half, N> a;' if the array is used only by LiteNN functions (see 'IsLiteNNCoopVecArray' in neural_nets.cpp);
+// calls are not changed: Slang chooses overloads of 'LiteNN_Load', 'LiteNN_Store', 'LiteNN_ReLU', 'LiteNN_LeakyReLU' for cooperative vectors.
+// Every candidate is reported once in the log, with the reason if it stays an array.
+//
+std::string kslicer::SlangRewriter::LiteNNCoopVecType(const clang::VarDecl* a_decl)
+{
+  if(!m_codeInfo->liteNNCoopVec)
+    return "";
+  uint32_t    size = 0;
+  std::string reason;
+  const bool  isCoopVec = kslicer::IsLiteNNCoopVecArray(a_decl, m_compiler.getASTContext(), &size, &reason);
+  if(!isCoopVec && reason == "")
+    return "";
+
+  const clang::PresumedLoc loc = m_compiler.getSourceManager().getPresumedLoc(a_decl->getLocation());
+  const std::string place = loc.isValid() ? (std::string(llvm::sys::path::filename(loc.getFilename())) + ":" + std::to_string(loc.getLine())) : std::string("?");
+  if(m_codeInfo->nnCoopVecReported.insert(place + ":" + a_decl->getNameAsString()).second)
+  {
+    if(isCoopVec)
+      std::cout << "  [LiteNN]: '" << a_decl->getNameAsString() << "' (" << place << ") is a cooperative vector" << std::endl;
+    else
+      std::cout << "  [LiteNN]: '" << a_decl->getNameAsString() << "' (" << place << ") stays an array: " << reason << std::endl;
+  }
+  return isCoopVec ? "CoopVec<half, " + std::to_string(size) + ">" : "";
+}
+
 bool kslicer::SlangRewriter::VisitVarDecl_Impl(clang::VarDecl* decl) 
 { 
   if(clang::isa<clang::ParmVarDecl>(decl)) // process else-where (VisitFunctionDecl_Impl)
+    return true;
+
+  if(LiteNNCoopVecType(decl) != "") // the declaration is rewritten in 'VisitDeclStmt_Impl'
     return true;
 
   if(RewriteLocalGlobalPtrDecl(decl)) // 'const float* p = &m_vec[e];' ==> 'uint pOffset = uint(e);'
@@ -1237,12 +1276,26 @@ bool kslicer::SlangRewriter::VisitDeclStmt_Impl(clang::DeclStmt* decl)
     }
   }
 
+  if(!WasNotRewrittenYet(decl))
+    return true;
+
+  // LiteNN: 'float a[64];' ==> 'CoopVec<half, 64> a;'
+  //
+  if(decl->isSingleDecl())
+  {
+    auto vdecl = clang::dyn_cast<clang::VarDecl>(decl->getSingleDecl());
+    const std::string coopVecType = (vdecl != nullptr) ? LiteNNCoopVecType(vdecl) : std::string("");
+    if(coopVecType != "")
+    {
+      ReplaceText(decl->getSourceRange(), coopVecType + " " + vdecl->getNameAsString() + ";");
+      MarkRewritten(decl);
+    }
+    return true;
+  }
+
   // multiple declarations in one statement, like 'uint32_t a = 0, b = 1;'. Source ranges of such VarDecls overlap 
   // (each of them begins from the type), so we can't rewrite them separately in VisitVarDecl and rewrite the whole statement here
   //
-  if(decl->isSingleDecl() || !WasNotRewrittenYet(decl))
-    return true;
-
   struct VarText { std::string type; std::string name; std::string value; };
   std::vector<VarText> vars;
   bool needRewrite = false;
@@ -1262,6 +1315,13 @@ bool kslicer::SlangRewriter::VisitDeclStmt_Impl(clang::DeclStmt* decl)
     VarText var;
     var.name  = vdecl->getNameAsString();
     var.type  = isMapIter ? (qt.isConstQualified() ? "const uint" : "uint") : RewriteStdVectorTypeStr(varType, var.name);
+    const std::string coopVecType = LiteNNCoopVecType(vdecl); // 'float a[64], b[64];' ==> 'CoopVec<half, 64> a, b;'
+    if(coopVecType != "")
+    {
+      var.name    = vdecl->getNameAsString();
+      var.type    = coopVecType;
+      needRewrite = true;
+    }
     var.value = (pValue != nullptr) ? RecursiveRewrite(pValue) : "";
     if(var.value == var.name) // 'float3 deviation;' for some reason !decl->hasInit() does not works
       var.value = "";
