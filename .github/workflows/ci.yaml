@@ -70,7 +70,7 @@ jobs:
       - name: Install CUDA
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '13.2.0'
+          cuda: '13.3.0'
 
       - name: Check CUDA build
         shell: vsdevenv x64 bash {0}
