@@ -94,6 +94,8 @@ int main(int argc, const char** argv)
                                     {"RunChainFloat",    &NNChain::RunChainFloat},
                                     {"RunChainLib",      &NNChain::RunChainLib},
                                     {"RunChainOffs",     &NNChain::RunChainOffs},
+                                    {"RunChainMixed",    &NNChain::RunChainMixed},
+                                    {"RunChainHelper",   &NNChain::RunChainHelper},
                                     {"RunChainFallback", &NNChain::RunChainFallback},
                                     {"RunChainReLU",     &NNChain::RunChainReLU} };
   for(auto& v : variants)
@@ -130,8 +132,8 @@ int main(int argc, const char** argv)
     std::cout << variants[a_id].name << " vs " << variants[b_id].name << ": " << (different == 0 ? "bitwise equal" : "DIFFERENT") 
               << " (" << different << " values, max diff = " << maxDiff << ")" << std::endl;
   };
-  compare(2, 0);
-  compare(3, 0);
+  for(size_t id : {2, 3, 4, 5})
+    compare(id, 0);
   compare(1, 0);
 
   if(!bench)

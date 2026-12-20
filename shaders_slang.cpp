@@ -172,7 +172,10 @@ std::string kslicer::SlangRewriter::RewriteFuncDecl(clang::FunctionDecl* fDecl)
     const clang::ParmVarDecl* pParam  = fDecl->getParamDecl(i);
     const clang::QualType typeOfParam =	pParam->getType();
     std::string typeStr = typeOfParam.getAsString();
-    if(typeOfParam->isPointerType())
+    const std::string coopVecType = LiteNNCoopVecType(pParam);
+    if(coopVecType != "") // LiteNN: 'float a_data[N]' ==> 'inout CoopVec<half, N> a_data'
+      result += (typeOfParam->getPointeeType().isConstQualified() ? "in " : "inout ") + coopVecType + " " + pParam->getNameAsString();
+    else if(typeOfParam->isPointerType())
     {
       bool pointerToGlobalMemory = false;
       if(shitHappends)
@@ -643,7 +646,8 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
   // 'LinearForward(w, matOffs, biasOffs, in, IN, out, OUT)' ==> 'LiteNN_Store<OUT>(LiteNN_MatMulAddCoop<IN, OUT>(w, matOffs, biasOffs, LiteNN_Load<IN>(in), CoopVecMatrixLayout::RowMajor), out)',
   // 'LinearForward(w, m_layers[i], in, IN, out, OUT)'      ==> 'LiteNN_Store<OUT>(LiteNN_MatMulAddLayer<IN, OUT>(w, m_layers[i], LiteNN_Load<IN>(in)), out)',
   // 'LinearForward_ReLU(...)' is the same with 'LiteNN_ReLUCoop(...)' around the matrix product; 'in' and 'out' are arrays or cooperative vectors
-  // (see 'IsLiteNNCoopVecArray'), Slang chooses overloads of 'LiteNN_Load' and 'LiteNN_Store' by their types;
+  // (see 'AnalyzeLiteNNCoopVecArrays'), Slang chooses overloads of 'LiteNN_Load' and 'LiteNN_Store' by their types; 'LiteNN_LoadPart/StorePart'
+  // read or write the first elements of a cooperative vector larger than the layer;
   // 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers.data() + first, in, out)' ==> 'LiteNN_MLPForward4LeakyReLU<IN, HIDDEN, OUT>(w, m_layers, first, in, out)';
   // implementation with cooperative vectors is in 'common_generated_slang.h', sizes of cooperative vectors must be compile time constants
   //
@@ -671,7 +675,12 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
           dims[i] = RecursiveRewrite(dimExpr);
         }
       }
-      const std::string input = "LiteNN_Load<" + dims[0] + ">(" + RecursiveRewrite(call->getArg(inArg)) + ")";
+      // a cooperative vector larger than the layer: only its first elements are read or written
+      const uint32_t inSize  = LiteNNCoopVecSize(call->getArg(inArg));
+      const uint32_t outSize = LiteNNCoopVecSize(call->getArg(inArg + 2));
+      const std::string load  = (inSize  != 0 && std::to_string(inSize)  != dims[0]) ? "LiteNN_LoadPart<"  : "LiteNN_Load<";
+      const std::string store = (outSize != 0 && std::to_string(outSize) != dims[1]) ? "LiteNN_StorePart<" : "LiteNN_Store<";
+      const std::string input = load + dims[0] + ">(" + RecursiveRewrite(call->getArg(inArg)) + ")";
       std::string product;
       if(numArgs == 7)
         product = "LiteNN_MatMulAddCoop<" + dims[0] + ", " + dims[1] + ">(" + RecursiveRewrite(call->getArg(0)) + ", " + RecursiveRewrite(call->getArg(1)) + ", " +
@@ -680,7 +689,7 @@ bool kslicer::SlangRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
         product = "LiteNN_MatMulAddLayer<" + dims[0] + ", " + dims[1] + ">(" + RecursiveRewrite(call->getArg(0)) + ", " + RecursiveRewrite(call->getArg(1)) + ", " + input + ")";
       if(fname == "LinearForward_ReLU")
         product = "LiteNN_ReLUCoop(" + product + ")";
-      text = "LiteNN_Store<" + dims[1] + ">(" + product + ", " + RecursiveRewrite(call->getArg(inArg + 2)) + ")";
+      text = store + dims[1] + ">(" + product + ", " + RecursiveRewrite(call->getArg(inArg + 2)) + ")";
     }
     else if(fname == "MLPForward4LeakyReLU")
     {
@@ -1108,30 +1117,21 @@ bool kslicer::SlangRewriter::VisitCXXOperatorCallExpr_Impl(clang::CXXOperatorCal
   return true; 
 }
 
-// LiteNN: 'float a[N];' ==> 'CoopVec<half, N> a;' if the array is used only by LiteNN functions (see 'IsLiteNNCoopVecArray' in neural_nets.cpp);
-// calls are not changed: Slang chooses overloads of 'LiteNN_Load', 'LiteNN_Store', 'LiteNN_ReLU', 'LiteNN_LeakyReLU' for cooperative vectors.
-// Every candidate is reported once in the log, with the reason if it stays an array.
+// LiteNN: 'float a[N];' ==> 'CoopVec<half, N> a;' if the array is used only by LiteNN functions, element reads and functions whose parameters
+// are converted too (see 'AnalyzeLiteNNCoopVecArrays' in neural_nets.cpp, it prints the result to the log). Calls of LiteNN functions with the
+// same size are not changed: Slang chooses overloads of 'LiteNN_Load', 'LiteNN_Store', 'LiteNN_ReLU', 'LiteNN_LeakyReLU' for cooperative vectors.
 //
+uint32_t kslicer::SlangRewriter::LiteNNCoopVecSize(const clang::Expr* a_expr)
+{
+  auto pRef = clang::dyn_cast<clang::DeclRefExpr>(a_expr->IgnoreParenImpCasts());
+  auto pVar = (pRef == nullptr) ? nullptr : clang::dyn_cast<clang::VarDecl>(pRef->getDecl());
+  return (pVar == nullptr) ? 0 : m_codeInfo->LiteNNCoopVecSize(pVar, m_compiler.getASTContext());
+}
+
 std::string kslicer::SlangRewriter::LiteNNCoopVecType(const clang::VarDecl* a_decl)
 {
-  if(!m_codeInfo->liteNNCoopVec)
-    return "";
-  uint32_t    size = 0;
-  std::string reason;
-  const bool  isCoopVec = kslicer::IsLiteNNCoopVecArray(a_decl, m_compiler.getASTContext(), &size, &reason);
-  if(!isCoopVec && reason == "")
-    return "";
-
-  const clang::PresumedLoc loc = m_compiler.getSourceManager().getPresumedLoc(a_decl->getLocation());
-  const std::string place = loc.isValid() ? (std::string(llvm::sys::path::filename(loc.getFilename())) + ":" + std::to_string(loc.getLine())) : std::string("?");
-  if(m_codeInfo->nnCoopVecReported.insert(place + ":" + a_decl->getNameAsString()).second)
-  {
-    if(isCoopVec)
-      std::cout << "  [LiteNN]: '" << a_decl->getNameAsString() << "' (" << place << ") is a cooperative vector" << std::endl;
-    else
-      std::cout << "  [LiteNN]: '" << a_decl->getNameAsString() << "' (" << place << ") stays an array: " << reason << std::endl;
-  }
-  return isCoopVec ? "CoopVec<half, " + std::to_string(size) + ">" : "";
+  const uint32_t size = m_codeInfo->LiteNNCoopVecSize(a_decl, m_compiler.getASTContext());
+  return (size == 0) ? std::string("") : "CoopVec<half, " + std::to_string(size) + ">";
 }
 
 bool kslicer::SlangRewriter::VisitVarDecl_Impl(clang::VarDecl* decl) 
@@ -1388,6 +1388,21 @@ bool kslicer::SlangRewriter::VisitFloatingLiteral_Impl(clang::FloatingLiteral* e
 
 bool kslicer::SlangRewriter::VisitArraySubscriptExpr_Impl(clang::ArraySubscriptExpr* arrayExpr) 
 { 
+  // LiteNN: element of cooperative vector is half, 'a[2]' ==> 'float(a[2])', 'a[i]' ==> 'float(LiteNN_Get(a, i))': Slang copies the whole vector
+  // to local memory for every read with non-constant index, that is 2.5x slower for 'CoopVec<half, 64>' (test 112, ChainMixed)
+  //
+  if(LiteNNCoopVecSize(arrayExpr->getBase()) != 0 && WasNotRewrittenYet(arrayExpr))
+  {
+    const std::string base = RecursiveRewrite(arrayExpr->getBase());
+    const std::string idx  = RecursiveRewrite(arrayExpr->getIdx());
+    if(arrayExpr->getIdx()->getIntegerConstantExpr(m_compiler.getASTContext()))
+      ReplaceText(arrayExpr->getSourceRange(), "float(" + base + "[" + idx + "])");
+    else
+      ReplaceText(arrayExpr->getSourceRange(), "float(LiteNN_Get(" + base + ", " + idx + "))");
+    MarkRewritten(arrayExpr);
+    return true;
+  }
+
   if(RewriteGlobalPtrAccess(arrayExpr)) // local pointer to buffer in kernel ('p[i]') or pointer argument of function copy for global memory
     return true;
 

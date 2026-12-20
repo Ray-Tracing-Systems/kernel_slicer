@@ -459,6 +459,36 @@ void LiteNN_Store<let N : int, let N1 : int>(CoopVec<half, N> a_y, inout float a
 [ForceInline]
 void LiteNN_Store<let N : int>(CoopVec<half, N> a_y, out CoopVec<half, N> a_out) { a_out = a_y; }
 
+// element with non-constant index: a chain of selects keeps the vector in registers, 'a_data[a_index]' would copy it to local memory
+[ForceInline]
+half LiteNN_Get<let N : int>(CoopVec<half, N> a_data, uint a_index)
+{
+  half res = a_data[0];
+  [ForceUnroll]
+  for(int i = 1; i < N; i++)
+    res = (a_index == i) ? a_data[i] : res;
+  return res;
+}
+
+// the first N elements of a larger cooperative vector: layers of different sizes may use one array
+[ForceInline]
+CoopVec<half, N> LiteNN_LoadPart<let N : int, let M : int>(CoopVec<half, M> a_in)
+{
+  CoopVec<half, N> x;
+  [ForceUnroll]
+  for(int i = 0; i < N; i++)
+    x[i] = a_in[i];
+  return x;
+}
+
+[ForceInline]
+void LiteNN_StorePart<let N : int, let M : int>(CoopVec<half, N> a_y, inout CoopVec<half, M> a_out)
+{
+  [ForceUnroll]
+  for(int i = 0; i < N; i++)
+    a_out[i] = a_y[i];
+}
+
 [ForceInline]
 CoopVec<half, N> LiteNN_ReLUCoop<let N : int>(CoopVec<half, N> x)
 {
@@ -478,8 +508,18 @@ void LiteNN_ReLU<let N : int>(inout float a_data[N], uint a_size)
     a_data[i] = max(a_data[i], 0.0f);
 }
 
+// 'a_size' is a constant: after inlining only one branch remains
 [ForceInline]
-void LiteNN_ReLU<let N : int>(inout CoopVec<half, N> a_data, uint a_size) { a_data = LiteNN_ReLUCoop(a_data); }
+void LiteNN_ReLU<let N : int>(inout CoopVec<half, N> a_data, uint a_size)
+{
+  if(a_size >= N)
+    a_data = LiteNN_ReLUCoop(a_data);
+  else
+  {
+    for(uint i = 0; i < a_size; i++)
+      a_data[i] = max(a_data[i], half(0.0f));
+  }
+}
 
 // the same as on CPU: the slope and the result are rounded to fp16
 [ForceInline]
@@ -491,7 +531,17 @@ void LiteNN_LeakyReLU<let N : int>(inout float a_data[N], uint a_size, float a_s
 }
 
 [ForceInline]
-void LiteNN_LeakyReLU<let N : int>(inout CoopVec<half, N> a_data, uint a_size, float a_slope) { a_data = LiteNN_LeakyReLUCoop(a_data, a_slope); }
+void LiteNN_LeakyReLU<let N : int>(inout CoopVec<half, N> a_data, uint a_size, float a_slope)
+{
+  if(a_size >= N)
+    a_data = LiteNN_LeakyReLUCoop(a_data, a_slope);
+  else
+  {
+    const half slope = half(a_slope);
+    for(uint i = 0; i < a_size; i++)
+      a_data[i] = max(a_data[i], a_data[i]*slope);
+  }
+}
 
 [ForceInline]
 void LiteNN_MLPForward4LeakyReLU<let IN : int, let HIDDEN : int, let OUT : int, let N0 : int, let N1 : int>(

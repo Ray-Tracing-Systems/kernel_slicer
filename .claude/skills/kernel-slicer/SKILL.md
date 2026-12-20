@@ -234,10 +234,12 @@ then fails with a clear error instead of producing broken shaders on a back end 
   `LiteNN::LinearForward`, `LinearForward_ReLU`, `ReLU`, `LeakyReLU` from `apps/LiteMathAux/neural.h`
   (add `../../LiteMathAux` to `includeIgnore`). Weights of all layers are one `std::vector<half>` member
   packed on the host with `LiteNN::AppendLayer`, activations are local `float` arrays, layer sizes
-  must be compile-time constants. For speed, touch hidden activation arrays only with these
-  functions (activation via `LiteNN::LeakyReLU`/`ReLU`, not a hand-written loop; one array per layer
-  size, not reused for layers of other sizes): then on GPU they become fp16 cooperative vectors and a
-  chain of layers runs as fast as `MLPForward4LeakyReLU` (2.2x faster than with arrays, test 112).
+  must be compile-time constants. For speed, never write elements of activation arrays: use them only
+  in these functions (activation via `LiteNN::LeakyReLU`/`ReLU`, not a hand-written loop), read
+  elements `a[i]` and pass them to helper functions with parameters `float p[N]` used in the same way.
+  Then on GPU they become fp16 cooperative vectors and a chain of layers runs as fast as
+  `MLPForward4LeakyReLU` (2.2x faster than with arrays, test 112). The input array filled by
+  `input[j] = ...` stays an array, that is fine.
   The kslicer log lists such arrays (`[LiteNN]: 'a' ... is a cooperative vector`) and why others are not. A layer is given either by offsets (`LinearForward(m_weights.data(),
   matOffs, biasOffs, in, inDim, out, outDim)`, row-major on GPU) or, preferably, by a table
   `std::vector<LiteNN::Layer> m_layers` (`LinearForward(m_weights.data(), m_layers[i], in, inDim, out,

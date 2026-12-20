@@ -6,11 +6,16 @@
 // The CPU implementation reproduces the GPU precision: weights, biases, the input and the result of every layer
 // are fp16, accumulation is fp32. Intermediate arrays in user code are float.
 //
-// Fast chains of layers: on GPU a local float array which is used ONLY by 'LinearForward', 'LinearForward_ReLU',
-// 'ReLU' and 'LeakyReLU' (with sizes equal to the size of the array) becomes an fp16 cooperative vector, so activations
-// stay in registers between layers (kslicer option '-litenn_coopvec', on by default; the log lists such arrays).
-// Its values are always representable in fp16, so the result does not change. Any other use ('a[i]', passing the array
-// to another function, using one array for layers of different sizes) leaves it an array: correct, but about 2x slower.
+// Fast chains of layers: on GPU a local float array 'a[N]' becomes an fp16 cooperative vector, so activations stay in
+// registers between layers (kslicer option '-litenn_coopvec', on by default; the log lists such arrays and why others are not),
+// if every use of it is one of:
+//   1. input or output of 'LinearForward', 'LinearForward_ReLU', data of 'ReLU', 'LeakyReLU' with size <= N
+//      (one array may serve layers of different sizes, the first elements are used);
+//   2. reading an element 'a[i]';
+//   3. an argument of a function (or a member function) with parameter 'float p[N]' / 'const float p[N]' which follows
+//      the same rules and gets only such arrays of size N in all calls.
+// Its values are always representable in fp16, so the result does not change. Any other use (writing 'a[i] = x', a pointer,
+// another LiteNN function) leaves it an array: correct, but about 2x slower.
 //
 //   float a[HIDDEN], b[HIDDEN];                                            // both become 'CoopVec<half, HIDDEN>'
 //   LiteNN::LinearForward(m_weights.data(), m_layers[0], input, IN, a, HIDDEN);
