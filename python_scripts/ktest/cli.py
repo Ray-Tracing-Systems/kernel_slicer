@@ -300,8 +300,8 @@ def main(argv, root):
             (f'-DCMAKE_BUILD_TYPE={ctx.build_type} ' if ctx.build_type else '') + 
             (f'-G "{ctx.generator}" ' if ctx.generator else ''))
         print('Building tests_common')
-        print(f'cmake --build apps/tests/tests_common/build --config {ctx.build_type}')
-        os.system(f'cmake --build apps/tests/tests_common/build --config {ctx.build_type}')
+        print(f'cmake --build apps/tests/tests_common/build --parallel --config {ctx.build_type}')
+        os.system(f'cmake --build apps/tests/tests_common/build --parallel --config {ctx.build_type}')
         
         runner.run_all(runs, ctx, jobs)
     except KeyboardInterrupt:
