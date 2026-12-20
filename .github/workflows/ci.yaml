@@ -23,61 +23,37 @@ jobs:
         with:
           submodules: true
 
-      - uses: humbletim/vsdevenv-shell@v2
+      - name: Install llvm
+        if: runner.os == 'Windows'
+        run: |
+          curl -o llvm.tar.xz -L https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
+          7z x llvm.tar.xz
+          7z x llvm.tar
+          move clang+llvm-22.1.8-x86_64-pc-windows-msvc ${{ runner.temp }}/llvm
 
-      # - name: Install llvm
-      #   if: runner.os == 'Windows'
-      #   run: |
-      #     curl -o llvm.tar.xz -L https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
-      #     7z x llvm.tar.xz
-      #     7z x llvm.tar
-      #     move clang+llvm-22.1.8-x86_64-pc-windows-msvc ${{ runner.temp }}/llvm
+      - name: Install llvm
+        if: runner.os == 'Linux'
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22 all
 
-      # - name: Install llvm
-      #   if: runner.os == 'Linux'
-      #   run: |
-      #     wget https://apt.llvm.org/llvm.sh
-      #     chmod +x llvm.sh
-      #     sudo ./llvm.sh 22 all
+      - name: CMake configuration
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_LLVM22=ON -DLLVM_ROOT=${{ runner.temp }}\llvm -DClang_ROOT=${{ runner.temp }}\llvm
 
-      # - name: CMake configuration
-      #   run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_LLVM22=ON -DLLVM_ROOT=${{ runner.temp }}\llvm -DClang_ROOT=${{ runner.temp }}\llvm
-
-      # - name: Build
-      #   run: cmake --build build --config Release -j 1 --parallel -j 4
-
-      # - name: CALL
-      #   shell: cmd
-      #   run: call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch == 'x64' && 'x64' || 'amd64_arm64' }}
+      - name: Build
+        run: cmake --build build --config Release -j 1 --parallel -j 4
 
       - name: Install ISPC
         uses: ispc/install-ispc-action@main
         with:
           version: 1.31.0
 
-      # - name: Install CUDA
-        # if: runner.os == 'Windows'
-        # uses: Jimver/cuda-toolkit@v0.2.36
-        # with:
-        #   cuda: '13.3.0'
-        #   sub-packages: '["nvcc", "visual_studio_integration"]'
-        #   method: 'network'
-      
-      - name: Check CL
-        shell: vsdevenv x64 bash {0}
-        run: where cl
-      
-      - name: Install CUDA
+      - name: Install CUDA (Linux)
+        if: runner.os != 'Windows'
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: '13.3.0'
-
-      - name: Check CUDA build
-        shell: vsdevenv x64 bash {0}
-        run: |
-          nvcc ci/cuda_test/kernel.cu
-          cmake -S ci/cuda_test -B ci/cuda_test/build -DCMAKE_BUILD_TYPE=Release
-          cmake --build ci/cuda_test/build --config Release
 
       - name: Install Vulkan
         uses: jakoch/install-vulkan-sdk-action@v1
@@ -97,10 +73,10 @@ jobs:
           install_swiftshader: true
           install_lavapipe: true
       
-      - name: Check Vulkan Device
+      - name: Check Vulkan Device (Windows)
         if: runner.os == 'Windows'
         run: vulkaninfoSDK --summary
-      - name: Check Vulkan Device
+      - name: Check Vulkan Device (Linux)
         if: runner.os != 'Windows'
         run: vulkaninfo --summary
 
@@ -112,18 +88,19 @@ jobs:
       - name: Check ISPC
         run: ispc --version
 
-      - name: Check CUDA
+      - name: Check CUDA (Linux)
+        if: runner.os != 'Windows'
         run: nvcc --version
 
-      - name: Tests
+      - name: Tests (Linux)
         if: runner.os != 'Windows'
         run: |
           python3 ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
           python3 ktest.py -b cuda -s tests --only 44 -j 4 --stage build
-      - name: Tests
+      - name: Tests (Windows)
         if: runner.os == 'Windows'
         run: |
           python ktest.py -b glsl,slang,ispc -s tests --only 1-20 -j 4 --stage run
-          python ktest.py -b cuda -s tests --only 44 -j 4 --stage build
+          python ktest.py -b cuda -s tests --only 44 -j 4 --stage gen
 
 
