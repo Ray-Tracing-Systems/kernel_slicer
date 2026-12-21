@@ -2,12 +2,162 @@
 #include "template_rendering.h"
 #include "class_gen.h"
 
+#include <filesystem>
+#include <set>
+#include <tuple>
+#include <algorithm>
+
+#include "clang/Lex/Preprocessor.h"
+#include "clang/Lex/MacroInfo.h"
+
+// CUDA back end writes, for 'test_class.h' and suffix '_Generated' (see templates_cuda/):
+//   test_class_generated_cuda.h/.cpp     -- host class, compiled by the host compiler with user headers;
+//   test_class_generated_cuda_kernels.h -- copies of structs and the UBO, declarations of launch functions (both compilers);
+//   test_class_generated_cuda.cu        -- kernels and launch functions, compiled by nvcc;
+//   kslicer_cuda_rt.h/.cu               -- runtime common for all classes: memory, streams, graphs, events.
+//
 void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json jsonHost, kslicer::MainClassInfo& a_mainClass, const kslicer::TextGenSettings& a_settings)
 {
-  std::string suffix = ".cu";
-  if(Name() == "hip")
-    suffix = ".hip";
-  kslicer::ApplyJsonToTemplate("templates_cuda/gen_class.cu", fullSuffix + suffix, jsonHost);
+  const std::string ext = (Name() == "hip") ? ".hip" : ".cu";
+  const bool hasCudaSuffix = (fullSuffix.size() >= 5 && fullSuffix.substr(fullSuffix.size() - 5) == "_cuda"); // '-suffix _CUDA'
+  const std::filesystem::path basePath = hasCudaSuffix ? fullSuffix : fullSuffix + "_cuda";
+  const std::string baseName = basePath.filename().string();
+
+  jsonHost["cuda"]          = (Name() == "hip") ? "hip" : "cuda";
+  jsonHost["CudaExt"]       = ext;
+  jsonHost["MainClassFile"] = baseName;
+  jsonHost["KernelsHeader"] = baseName + "_kernels.h";
+  jsonHost["DevNamespace"]  = jsonHost["MainClassName"].get<std::string>() + jsonHost["MainClassSuffix"].get<std::string>() + "_DEV";
+
+  // arguments of launch functions: pointers are passed as 'void*', the kernel gets them with the type of its copies of structs
+  //
+  // structs passed by value: the host passes its struct as the copy of the struct for kernels (the same layout)
+  //
+  std::set<std::string> structCopies;
+  for(const auto& decl : jsonHost["ClassDecls"])
+    if(decl["IsType"].get<bool>())
+      structCopies.insert(decl["Type"].get<std::string>());
+  const std::string devNamespace = jsonHost["DevNamespace"].get<std::string>();
+
+  auto processArgs = [&](nlohmann::json& a_args)
+  {
+    for(auto& arg : a_args)
+    {
+      std::string type = arg["Type"].get<std::string>();
+      const bool isPointer = arg["IsPointer"].get<bool>();
+      ReplaceFirst(type, "__restrict__", "");
+      while(!type.empty() && type.back() == ' ')
+        type.pop_back();
+      std::string valueType = type;
+      ReplaceFirst(valueType, "const ", "");
+      const bool isStruct = !isPointer && structCopies.find(valueType) != structCopies.end();
+      const std::string name = arg["Name"].get<std::string>();
+      if(isPointer)
+      {
+        arg["LaunchType"] = "void*";
+        arg["LaunchArg"]  = "(" + type + ")" + name;
+        arg["HostArg"]    = "(void*)(" + name + ")";
+      }
+      else if(isStruct)
+      {
+        arg["LaunchType"] = "const " + valueType + "&";
+        arg["LaunchArg"]  = name;
+        arg["HostArg"]    = "*reinterpret_cast<const " + devNamespace + "::" + valueType + "*>(&" + name + ")";
+      }
+      else
+      {
+        arg["LaunchType"] = type;
+        arg["LaunchArg"]  = name;
+        arg["HostArg"]    = name;
+      }
+    }
+  };
+  for(auto& kernel : jsonHost["Kernels"])
+    processArgs(kernel["OriginalArgs"]);
+
+  // the control function for CPU memory is overriden if it has pointers with sizes (FullImpl) or no pointers at all
+  //
+  for(auto& func : jsonHost["MainFunctions"])
+  {
+    bool hasPointers = false;
+    for(const auto& arg : func["InOutVarsAll"])
+      hasPointers = hasPointers || (arg.contains("IsPointer") && arg["IsPointer"].get<bool>()) || (arg.contains("IsTexture") && arg["IsTexture"].get<bool>());
+    func["CudaOverride"] = func["OverrideMe"].get<bool>() || !hasPointers;
+  }
+
+  // copies of structs in the kernels header are compared with user structs by static_assert in the host code: only
+  // the types of data which host and kernels share (others may be declared in files which the host class does not include)
+  //
+  std::set<std::string> sharedTypes;
+  auto addShared = [&](std::string a_type)
+  {
+    ReplaceFirst(a_type, "__restrict__", "");
+    ReplaceFirst(a_type, "const ", "");
+    a_type.erase(std::remove(a_type.begin(), a_type.end(), '*'), a_type.end());
+    a_type.erase(std::remove(a_type.begin(), a_type.end(), '&'), a_type.end());
+    a_type.erase(std::remove(a_type.begin(), a_type.end(), ' '), a_type.end());
+    sharedTypes.insert(a_type);
+  };
+  for(const auto& vec : jsonHost["VectorMembers"])
+    addShared(vec["DataType"].get<std::string>());
+  for(const auto& kernel : jsonHost["Kernels"])
+    for(const auto& arg : kernel["OriginalArgs"])
+      addShared(arg["Type"].get<std::string>());
+  if(jsonHost.contains("UBO") && jsonHost["UBO"].contains("UBOStructFields"))
+    for(const auto& field : jsonHost["UBO"]["UBOStructFields"])
+      if(field.contains("Type") && field["Type"].is_string())
+        addShared(field["Type"].get<std::string>());
+
+  jsonHost["StructChecks"] = std::vector<nlohmann::json>();
+  for(const auto& decl : jsonHost["ClassDecls"])
+  {
+    if(!decl["IsType"].get<bool>() || !decl.contains("Fields") || sharedTypes.find(decl["Type"].get<std::string>()) == sharedTypes.end())
+      continue;
+    nlohmann::json check;
+    const std::string type = decl["Type"].get<std::string>();
+    check["DevType"]  = type;
+    check["HostType"] = decl["InClass"].get<bool>() ? jsonHost["MainClassName"].get<std::string>() + "::" + type : type;
+    check["Fields"]   = decl["Fields"];
+    jsonHost["StructChecks"].push_back(check);
+  }
+
+  const std::filesystem::path folder = basePath.parent_path();
+  kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.h",  folder / "kslicer_cuda_rt.h",                jsonHost);
+  kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.cu", folder / ("kslicer_cuda_rt" + ext),         jsonHost);
+  kslicer::ApplyJsonToTemplate("templates_cuda/gen_kernels.h",      basePath.string() + "_kernels.h",           jsonHost);
+  kslicer::ApplyJsonToTemplate("templates_cuda/gen_class.cu",       basePath.string() + ext,                    jsonHost);
+  kslicer::ApplyJsonToTemplate("templates_cuda/gen_host.h",         basePath.string() + ".h",                   jsonHost);
+  kslicer::ApplyJsonToTemplate("templates_cuda/gen_host.cpp",       basePath.string() + ".cpp",                 jsonHost);
+}
+
+// names of namespace 'LiteMath' for using-declarations in the code for nvcc: there they hide CUDA types and functions of the
+// global namespace (::float4, ::make_float4, ::min, ...); names which the copied user code declares itself are skipped
+//
+std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& a_ctx, const kslicer::uset<std::string>& a_userNames)
+{
+  std::set<std::string> names;
+  for(const clang::Decl* pDecl : a_ctx.getTranslationUnitDecl()->decls())
+  {
+    const auto* pNamespace = clang::dyn_cast<clang::NamespaceDecl>(pDecl);
+    if(pNamespace == nullptr || pNamespace->getNameAsString() != "LiteMath")
+      continue;
+    for(const clang::Decl* pInner : pNamespace->decls())
+    {
+      const auto* pNamed = clang::dyn_cast<clang::NamedDecl>(pInner);
+      if(pNamed == nullptr || !pNamed->getDeclName().isIdentifier() || pNamed->getName().empty())
+        continue;
+      if(clang::isa<clang::CXXMethodDecl>(pNamed) || !pNamed->getDeclContext()->isNamespace()) // out of class definitions of methods
+        continue;
+      if(!clang::isa<clang::FunctionDecl>(pNamed) && !clang::isa<clang::FunctionTemplateDecl>(pNamed) && !clang::isa<clang::TagDecl>(pNamed) &&
+         !clang::isa<clang::TypedefNameDecl>(pNamed) && !clang::isa<clang::VarDecl>(pNamed) && !clang::isa<clang::ClassTemplateDecl>(pNamed) &&
+         !clang::isa<clang::UsingDecl>(pNamed))
+        continue;
+      const std::string name = pNamed->getNameAsString();
+      if(a_userNames.find(name) == a_userNames.end())
+        names.insert(name);
+    }
+  }
+  return std::vector<std::string>(names.begin(), names.end());
 }
 
 std::string kslicer::GetControlFuncDeclCUDA(const clang::FunctionDecl* fDecl, clang::CompilerInstance& compiler, bool a_gpuSuffix)
@@ -30,46 +180,133 @@ std::string kslicer::GetControlFuncDeclCUDA(const clang::FunctionDecl* fDecl, cl
   return text + ")";
 }
 
+// vector member of the class used in a control function: 'm_vec.data()' --> 'm_vec_dev.data()' (device memory)
+//
+static std::string VectorMemberName(const clang::Expr* a_expr, const kslicer::MainClassInfo* a_pCodeInfo)
+{
+  if(a_expr == nullptr)
+    return "";
+  const auto* pMember = clang::dyn_cast<clang::MemberExpr>(a_expr->IgnoreImpCasts());
+  if(pMember == nullptr || !clang::isa<clang::CXXThisExpr>(pMember->getBase()->IgnoreImpCasts()))
+    return "";
+  const std::string name = pMember->getMemberDecl()->getNameAsString();
+  auto pFound = a_pCodeInfo->allDataMembers.find(name);
+  if(pFound == a_pCodeInfo->allDataMembers.end() || !pFound->second.isContainer)
+    return "";
+  return name;
+}
+
 bool kslicer::MainFunctionRewriterCUDA::VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f)
 {
-  const DeclarationNameInfo dni = f->getMethodDecl()->getNameInfo();
-  const DeclarationName dn      = dni.getName();
-  const std::string fname       = dn.getAsString();
-
+  const std::string fname = f->getMethodDecl()->getNameInfo().getName().getAsString();
   if(fname == "data")
   {
-    const std::string exprContent = GetRangeSourceCode(f->getSourceRange(), m_compiler);
-    const auto posOfPoint         = exprContent.find(".");
-    std::string memberNameA       = exprContent.substr(0, posOfPoint);
-    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), memberNameA + "_dev.data()");
+    const std::string memberName = VectorMemberName(f->getImplicitObjectArgument(), m_pCodeInfo);
+    if(memberName != "")
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), memberName + "_dev.data()");
   }
-
   return true;
 }
 
 bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
 {
   const FunctionDecl* fDecl = f->getDirectCallee();
-  if(fDecl == nullptr)             // definitely can't process nullpointer
+  if(fDecl == nullptr || clang::isa<clang::CXXMemberCallExpr>(f))
     return true;
 
-  // Get name of function
-  const DeclarationNameInfo dni = fDecl->getNameInfo();
-  const DeclarationName dn      = dni.getName();
-  const std::string fname       = dn.getAsString();
+  const std::string fname = fDecl->getNameInfo().getName().getAsString();
+  auto argText = [&](unsigned i) { return m_rewriter.getRewrittenText(f->getArg(i)->getSourceRange()); }; // with 'm_vec_dev.data()' 
 
-  if(fname == "memcpy")
+  if(fname == "memcpy" && f->getNumArgs() == 3) // pointers of a control function point to device memory
   {
-    std::stringstream strOut;
-    strOut << "cudaMemcpy(";
-    for (unsigned i = 0; i < f->getNumArgs(); ++i) {
-      const clang::Expr* arg = f->getArg(i);
-      const std::string exprContent = GetRangeSourceCode(arg->getSourceRange(), m_compiler);
-      strOut << exprContent.c_str() << ", ";
+    const std::string text = "kslicer_cuda::CopyDevice(" + argText(0) + ", " + argText(1) + ", " + argText(2) + ", m_currStream)";
+    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text);
+  }
+  else if(fname == "ReduceAddInit" && f->getNumArgs() == 2) // kernels add to the device copy of the vector
+  {
+    const std::string memberName = VectorMemberName(f->getArg(0), m_pCodeInfo);
+    if(memberName != "")
+    {
+      const std::string text = "kslicer_cuda::Memset(" + memberName + "_dev.data(), 0, " + memberName + "_dev.capacity()*sizeof(" + memberName + "[0]), m_currStream), size_t(" + argText(1) + ")";
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "(" + text + ")");
     }
-    strOut << "cudaMemcpyDeviceToDevice)";
-    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), strOut.str());
+  }
+  else if(fname == "ReduceAddComplete" && f->getNumArgs() == 1)
+  {
+    if(VectorMemberName(f->getArg(0), m_pCodeInfo) != "")
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "(void)0");
   }
 
   return true;
+}
+
+// macros of user files (not of folders of 'includeIgnore' and not of TINYSTL) for the kernels header: they may change
+// the code of copied declarations or of LiteMath ('#define HALFFLOAT' before '#include "LiteMath.h"')
+//
+std::vector<nlohmann::json> kslicer::ExtractUserDefinesCUDA(const clang::CompilerInstance& a_compiler, kslicer::MainClassInfo& a_codeInfo)
+{
+  const clang::SourceManager& sm = a_compiler.getSourceManager();
+  const clang::Preprocessor&  pp = a_compiler.getPreprocessor();
+
+  // macros defined before LiteMath (as 'HALFFLOAT') are written before '#include "LiteMath.h"', others after it
+  clang::SourceLocation liteMathLoc;
+  for(const clang::Decl* pDecl : a_compiler.getASTContext().getTranslationUnitDecl()->decls())
+  {
+    const auto* pNamespace = clang::dyn_cast<clang::NamespaceDecl>(pDecl);
+    if(pNamespace != nullptr && pNamespace->getNameAsString() == "LiteMath")
+    {
+      liteMathLoc = pNamespace->getBeginLoc();
+      break;
+    }
+  }
+
+  std::vector< std::tuple<clang::SourceLocation, std::string, std::string> > found;
+  for(auto macro = pp.macro_begin(); macro != pp.macro_end(); macro++)
+  {
+    const clang::IdentifierInfo* pId = macro->first;
+    if(!pId->hasMacroDefinition() || pId->isPoisoned())
+      continue;
+    const std::string name = pId->getName().str();
+    if(name == "KERNEL_SLICER" || name == "CUDA_MATH" || name.rfind("__", 0) == 0)
+      continue;
+    const clang::MacroDirective* pMD = pp.getLocalMacroDirective(const_cast<clang::IdentifierInfo*>(pId));
+    if(pMD == nullptr || pMD->getMacroInfo() == nullptr)
+      continue;
+    const clang::MacroInfo* pMI = pMD->getMacroInfo();
+    const clang::SourceLocation loc = pMI->getDefinitionLoc();
+    if(!loc.isValid())
+      continue;
+    const std::string fileName = std::string(sm.getFilename(sm.getSpellingLoc(loc)));
+    if(fileName.empty() || fileName.find("TINYSTL") != std::string::npos || a_codeInfo.IsInExcludedFolder(fileName))
+      continue;
+
+    std::string text = "#define " + name;
+    if(pMI->isFunctionLike())
+    {
+      text += "(";
+      bool first = true;
+      for(const auto* pParam : pMI->params())
+      {
+        text += (first ? "" : ", ") + pParam->getName().str();
+        first = false;
+      }
+      text += ")";
+    }
+    for(const auto& token : pMI->tokens())
+      text += (token.hasLeadingSpace() || &token == &pMI->tokens().front() ? " " : "") + pp.getSpelling(token);
+    found.push_back(std::make_tuple(loc, name, text));
+  }
+
+  std::sort(found.begin(), found.end(), [&sm](const auto& a, const auto& b) { return sm.isBeforeInTranslationUnit(std::get<0>(a), std::get<0>(b)); });
+
+  std::vector<nlohmann::json> result;
+  for(const auto& def : found)
+  {
+    nlohmann::json local;
+    local["Name"] = std::get<1>(def);
+    local["Text"] = std::get<2>(def);
+    local["Early"] = liteMathLoc.isValid() && sm.isBeforeInTranslationUnit(std::get<0>(def), liteMathLoc);
+    result.push_back(local);
+  }
+  return result;
 }

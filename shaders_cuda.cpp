@@ -1,5 +1,6 @@
 #include "kslicer.h"
 #include "template_rendering.h"
+#include <algorithm>
 
 #ifdef _WIN32
   #include <sys/types.h>
@@ -513,6 +514,24 @@ void kslicer::CudaCompiler::GenerateShaders(nlohmann::json& a_kernelsJson, const
 }
 
 
+// methods of structs are compiled for the device: 'KSLICER_DEV' (__device__ for nvcc) before every method written in the struct
+//
+static void CollectMethodsCUDA(const clang::CXXRecordDecl* a_record, std::vector<clang::SourceLocation>& a_locs)
+{
+  for(const clang::Decl* pDecl : a_record->decls())
+  {
+    if(pDecl->isImplicit())
+      continue;
+    const clang::FunctionDecl* pFunc = clang::dyn_cast<clang::FunctionDecl>(pDecl);
+    if(const auto* pTempl = clang::dyn_cast<clang::FunctionTemplateDecl>(pDecl))
+      pFunc = pTempl->getTemplatedDecl();
+    if(pFunc != nullptr && clang::isa<clang::CXXMethodDecl>(pFunc) && !pFunc->isDeleted() && !pFunc->isDefaulted())
+      a_locs.push_back(pFunc->getInnerLocStart());
+    else if(const auto* pNested = clang::dyn_cast<clang::CXXRecordDecl>(pDecl))
+      CollectMethodsCUDA(pNested, a_locs);
+  }
+}
+
 std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, const clang::CompilerInstance& a_compiler, std::shared_ptr<kslicer::FunctionRewriter> a_pRewriter)
 {
   std::string typeInCL = a_decl.type;
@@ -525,22 +544,54 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
   switch(a_decl.kind)
   {
     case kslicer::DECL_IN_CLASS::DECL_STRUCT:
-    result = originalText + ";";
+    {
+      const auto& sm     = a_compiler.getSourceManager();
+      const auto* record = clang::dyn_cast_or_null<clang::CXXRecordDecl>(a_decl.astNode);
+      std::vector<clang::SourceLocation> methods;
+      if(record != nullptr)
+        CollectMethodsCUDA(record, methods);
+      const clang::SourceLocation begin = sm.getFileLoc(a_decl.srcRange.getBegin());
+      std::vector<size_t> offsets;
+      for(auto loc : methods)
+      {
+        loc = sm.getFileLoc(loc);
+        if(sm.getFileID(loc) != sm.getFileID(begin))
+          continue;
+        const unsigned offs = sm.getFileOffset(loc), offsBegin = sm.getFileOffset(begin);
+        if(offs >= offsBegin && offs - offsBegin < originalText.size())
+          offsets.push_back(offs - offsBegin);
+      }
+      std::sort(offsets.begin(), offsets.end());
+      for(auto p = offsets.rbegin(); p != offsets.rend(); ++p)
+        originalText.insert(*p, "KSLICER_DEV ");
+      result = originalText + ";";
+    }
     break;
     case kslicer::DECL_IN_CLASS::DECL_CONSTANT:
-    //ReplaceFirst(typeInCL, "unsigned int", "uint");
-    //ReplaceFirst(typeInCL, "unsigned", "uint");
-    //ReplaceFirst(typeInCL, "_Bool", "bool");
     for(const auto& pair : kslicer::SortByKeysByLen(m_typesReplacement)) // longest first: "unsigned int" before "unsigned"
       ReplaceFirst(typeInCL, pair.first, pair.second);
     if(originalText == "")
       originalText = a_decl.lostValue;
-    result = "static " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
+    if(a_decl.varNode != nullptr && a_decl.varNode->getType()->isArithmeticType()) // usable in device code
+    {
+      ReplaceFirst(typeInCL, "const ", "");
+      result = "static constexpr " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
+    }
+    else
+      result = "static " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
     break;
     case kslicer::DECL_IN_CLASS::DECL_TYPEDEF:
     for(const auto& pair : kslicer::SortByKeysByLen(m_typesReplacement)) // longest first: "unsigned int" before "unsigned"
       ReplaceFirst(typeInCL, pair.first, pair.second);
-    result = "typealias " + a_decl.name + " = " + typeInCL + ";";
+    {
+      // typedefs are written before structs: 'typedef struct X Y;' also declares 'X'
+      const auto* pTypedef = clang::dyn_cast_or_null<clang::TypedefNameDecl>(a_decl.astNode);
+      const auto* pRecord  = (pTypedef != nullptr) ? pTypedef->getUnderlyingType().getCanonicalType()->getAsRecordDecl() : nullptr;
+      const bool userRecord = (pRecord != nullptr) && !pRecord->getName().empty() && !pRecord->getDeclContext()->getRedeclContext()->isNamespace(); // not LiteMath, std
+      if(userRecord)
+        typeInCL = std::string(pRecord->isUnion() ? "union " : "struct ") + pRecord->getNameAsString();
+      result = "typedef " + typeInCL + " " + a_decl.name + ";";
+    }
     break;
     default:
     break;

@@ -1695,8 +1695,8 @@ namespace kslicer
       if(a_name.find(".size()") != std::string::npos) // kernelJson["IndirectSizeX"]  = a_classInfo.pShaderCC->UBOAccess(exprContent);
         return a_name;
       else
-        return std::string("ubo.") + a_name; 
-    } //  { return a_name; }
+        return std::string("ubo->") + a_name; // 'ubo' is a pointer to the data of the current object, see templates_cuda/gen_class.cu
+    }
     std::string ReplaceSizeCapacityExpr(const std::string& a_str) const override { return a_str; }
     std::string ProcessBufferType(const std::string& a_typeName) const override;
 

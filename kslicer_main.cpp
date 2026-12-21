@@ -457,6 +457,12 @@ int main(int argc, const char **argv)
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+  // CUDA back end: user code is parsed as the host compiler sees it in a CUDA build, with LiteMathCU.h (names and layout of types)
+  //
+  const bool isCudaLike = (shaderCCName == "cuda" || shaderCCName == "CUDA" || shaderCCName == "hip" || shaderCCName == "HIP" || shaderCCName == "musa" || shaderCCName == "MUSA");
+  if(isCudaLike && defines.find("CUDA_MATH") == defines.end())
+    defines["CUDA_MATH"] = "";
+
   const std::string fileNameStr = fileName.u8string(); // must outlive 'argsForClang' which stores pointer to it
   std::vector<const char*> argsForClang = ExcludeSlicerParams(argc, argv, params, fileNameStr.c_str(), defines);
   llvm::ArrayRef<const char*> args(argsForClang.data(), argsForClang.data() + argsForClang.size());
@@ -516,7 +522,7 @@ int main(int argc, const char **argv)
     }
     inputCodeInfo.pShaderCC = std::make_shared<kslicer::CudaCompiler>(inputCodeInfo.mainClassSuffix); 
     inputCodeInfo.pHostCC   = std::make_shared<kslicer::CudaCodeGen>(actualCUDAType);
-    inputCodeInfo.ignoreFolders.push_back("include/");
+    inputCodeInfo.processFolders.push_back("include/"); // used declarations of 'include/' are copied to kernels as other code (as for Slang)
 
     inputCodeInfo.placeVectorsInUBO = true;
   }
@@ -1953,7 +1959,8 @@ int main(int argc, const char **argv)
   auto json = kslicer::PrepareJsonForKernels(inputCodeInfo, usedFunctions, generalDecls, compiler, threadsOrder, jsonUBO, kernelsOptionsAll, usedDefines, textGenSettings);
   json["ConfigDefines"] = std::vector<std::string>(); // 'defines' of config: code of functions is copied to shaders with its '#if' blocks, so shaders need them too
   for(const auto& def : defines)
-    json["ConfigDefines"].push_back("#define " + def.first + " " + def.second);
+    if(def.first != "CUDA_MATH" || !isCudaLike) // defined for the whole CUDA build
+      json["ConfigDefines"].push_back("#define " + def.first + " " + def.second);
   
   //std::ofstream file(inputCodeInfo.mainClassFileName.parent_path() / "z_debug_kernels.json");
   //file << std::setw(2) << json; //
@@ -1980,7 +1987,73 @@ int main(int argc, const char **argv)
   else if(inputCodeInfo.pShaderCC->IsCUDA()) {
     jsonCPP["KernelList"]         = json["Kernels"];
     jsonCPP["LocalFunctions"]     = json["LocalFunctions"];
+    jsonCPP["LocalFuncDecls"]     = json["LocalFuncDecls"];
     jsonCPP["AllMemberFunctions"] = json["AllMemberFunctions"];
+    jsonCPP["ClassDecls"]         = json["ClassDecls"];   // kernels are compiled without user headers: declarations are copied
+    {
+      // copies of structs, typedefs, constants and free functions in the order of the source code: methods of structs may call
+      // free functions and functions use structs; copies made by kslicer (no location) go last
+      //
+      struct HeaderItem { clang::SourceLocation loc; nlohmann::json data; size_t order; };
+      std::vector<HeaderItem> items;
+      for(const auto& decl : json["ClassDecls"])
+      {
+        nlohmann::json local = decl;
+        local["IsFunc"] = false;
+        items.push_back({clang::SourceLocation::getFromRawEncoding(decl["SrcLoc"].get<unsigned>()), local, items.size()});
+      }
+      const auto& funcs = json["LocalFunctions"];
+      const auto& locs  = json["LocalFunctionsLoc"];
+      for(size_t i = 0; i < funcs.size(); i++)
+      {
+        nlohmann::json local;
+        std::string text = funcs[i].get<std::string>();
+        const std::string head = text.substr(0, text.find('('));
+        if(head.find("inline") == std::string::npos) // the header is included by several files
+          text = "inline " + text;
+        local["Text"]   = text;
+        local["IsFunc"] = true;
+        local["IsTdef"] = false;
+        const unsigned raw = (i < locs.size()) ? locs[i].get<unsigned>() : 0u;
+        items.push_back({clang::SourceLocation::getFromRawEncoding(raw), local, items.size()});
+      }
+      const auto& sm = compiler.getSourceManager();
+      std::stable_sort(items.begin(), items.end(), [&sm](const HeaderItem& a, const HeaderItem& b)
+      {
+        if(a.loc.isValid() != b.loc.isValid())
+          return a.loc.isValid();
+        if(!a.loc.isValid() || a.loc == b.loc)
+          return a.order < b.order;
+        return sm.isBeforeInTranslationUnit(a.loc, b.loc);
+      });
+      jsonCPP["HeaderDecls"] = std::vector<nlohmann::json>();
+      for(const auto& item : items)
+        jsonCPP["HeaderDecls"].push_back(item.data);
+    }
+    jsonCPP["UserTypeDefs"]       = json["UserTypeDefs"];
+    jsonCPP["Includes"]           = json["Includes"];
+    jsonCPP["ConfigDefines"]      = std::vector<nlohmann::json>(); // 'defines' of config and macros of user files, before LiteMath.h (HALFFLOAT)
+    for(const auto& def : defines)
+    {
+      if(def.first == "CUDA_MATH" || def.first == "KERNEL_SLICER")
+        continue;
+      nlohmann::json local;
+      local["Name"] = def.first;
+      local["Text"] = "#define " + def.first + " " + def.second;
+      local["Early"] = true;
+      jsonCPP["ConfigDefines"].push_back(local);
+    }
+    kslicer::uset<std::string> userNames; // LiteMath names which user code declares itself or defines as macros
+    for(const auto& def : kslicer::ExtractUserDefinesCUDA(compiler, inputCodeInfo))
+    {
+      jsonCPP["ConfigDefines"].push_back(def);
+      userNames.insert(def["Name"].get<std::string>());
+    }
+    for(const auto& decl : generalDecls)
+      userNames.insert(decl.name);
+    for(const auto& func : usedFunctions)
+      userNames.insert(func.name);
+    jsonCPP["LiteMathNames"] = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);
     inputCodeInfo.pHostCC->GenerateHost(rawname + ToLowerCase(suffix), jsonCPP, inputCodeInfo, textGenSettings);
   }
 

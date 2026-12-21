@@ -1185,6 +1185,13 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
     const auto begPos = originalSourceCode.find("::") + 2;
     const auto endPos = originalSourceCode.find(")") + 1;
     kernelJson["OriginalDecl"] = originalSourceCode.substr(begPos, endPos - begPos);
+    if(a_classInfo.pHostCC->IsCUDA()) // 'name(params)' from AST: also for kernels defined in the class
+    {
+      std::string decl = k.astNode->getNameAsString() + "(";
+      for(unsigned i = 0; i < k.astNode->getNumParams(); i++)
+        decl += kslicer::GetRangeSourceCode(k.astNode->getParamDecl(i)->getSourceRange(), compiler) + (i + 1 < k.astNode->getNumParams() ? ", " : "");
+      kernelJson["OriginalDecl"] = decl + ")";
+    }
     
     kernelJson["Args"]           = std::vector<json>();
     kernelJson["threadDim"]      = a_classInfo.GetKernelTIDArgs(k).size();

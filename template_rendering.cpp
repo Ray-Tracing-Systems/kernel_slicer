@@ -714,6 +714,7 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
 
     json c_decl;
     c_decl["Text"]    = a_classInfo.pShaderCC->PrintHeaderDecl(decl, compiler, pShaderRewriter);
+    c_decl["SrcLoc"]  = decl.srcRange.getBegin().getRawEncoding(); // CUDA: order of declarations and functions in the kernels header
     c_decl["InClass"] = decl.inClass;
     c_decl["IsType"]  = (decl.kind == DECL_IN_CLASS::DECL_STRUCT); // || (decl.kind == DECL_IN_CLASS::DECL_TYPEDEF);
     c_decl["IsTdef"]  = (decl.kind == DECL_IN_CLASS::DECL_TYPEDEF); // || (decl.kind == DECL_IN_CLASS::DECL_TYPEDEF);
@@ -724,6 +725,17 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
       const auto* pRecord  = (pTypedef != nullptr) ? pTypedef->getUnderlyingType().getCanonicalType()->getAsRecordDecl() : nullptr;
       if(pRecord != nullptr && kslicer::HasShortVectorsISPC(pTypedef->getUnderlyingType()))
         c_decl["TypedefOfISPC"] = pRecord->getNameAsString();
+    }
+    if(a_classInfo.pShaderCC->IsCUDA() && decl.kind == DECL_IN_CLASS::DECL_STRUCT) // CUDA: the host code checks the layout of copies of structs
+    {
+      const auto* pRecord = llvm::dyn_cast_or_null<clang::RecordDecl>(decl.astNode);
+      if(pRecord != nullptr && pRecord->getDefinition() != nullptr)
+      {
+        c_decl["Fields"] = std::vector<std::string>();
+        for(const auto* pField : pRecord->getDefinition()->fields())
+          if(!pField->isBitField() && !pField->getName().empty() && pField->getAccess() == clang::AS_public) // offsetof of private fields can't be taken
+            c_decl["Fields"].push_back(pField->getNameAsString());
+      }
     }
     data["ClassDecls"].push_back(c_decl);
 
@@ -1392,8 +1404,8 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
       {
         const uint32_t loopId   = std::min<uint32_t>(threadsOrder[dim], loopsNum-1);
         std::string exprContent = a_classInfo.pShaderCC->ReplaceSizeCapacityExpr(k.loopIters[loopId].sizeText);
-        if(a_classInfo.pShaderCC->IsCUDA() && a_classInfo.placeVectorsInUBO)
-          exprContent = std::string("ubo.") + exprContent;
+        if(a_classInfo.pShaderCC->IsCUDA() && a_classInfo.placeVectorsInUBO && exprContent.find(".size()") != std::string::npos)
+          exprContent = std::string("ubo->") + exprContent; // UBOAccess of CUDA adds 'ubo->' to other expressions itself
         kernelJson[sizeNames[dim]]  = a_classInfo.pShaderCC->UBOAccess(exprContent);
         kernelJson[startNames[dim]] = kernelJson["ThreadIds"][dim]["Start"];
       }
@@ -1653,8 +1665,9 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
 
   // (5) generate local functions
   //
-  data["LocalFunctions"] = std::vector<json>();
-  data["LocalFuncDecls"] = std::vector<json>();
+  data["LocalFunctions"]    = std::vector<json>();
+  data["LocalFunctionsLoc"] = std::vector<unsigned>(); // CUDA: source locations to write functions and structs in the order of the source
+  data["LocalFuncDecls"]    = std::vector<json>();
   {
     clang::Rewriter rewrite2;
     rewrite2.setSourceMgr(compiler.getSourceManager(), compiler.getLangOpts());
@@ -1679,6 +1692,7 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
       }
   
       data["LocalFunctions"].push_back(p->second.funText());
+      data["LocalFunctionsLoc"].push_back(f.astNode->getBeginLoc().getRawEncoding());
       if(a_settings.fwdFunDeclarations)
         data["LocalFuncDecls"].push_back(p->second.funDecl);
         
@@ -1697,13 +1711,17 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
         continue;
       const std::string text = a_classInfo.pShaderCC->BEUniformFunction(f.astNode, &a_classInfo, compiler);
       if(text != "")
+      {
         data["LocalFunctions"].push_back(text);
+        data["LocalFunctionsLoc"].push_back(0u);
+      }
     }
   }
 
   if(atLeastOneKernelIsRTV)
   {
     data["LocalFunctions"].push_back("uint fakeOffset(uint x, uint y, uint pitch) { return y*pitch + x; }  // RTV pattern, for 2D threading"); // todo: ckeck if RTV pattern is used here!
+    data["LocalFunctionsLoc"].push_back(0u);
     //data["LocalFunctions"].push_back("uint fakeOffset3(uint x, uint y, uint z, uint sizeY, uint sizeX) { return z*sizeY*sizeX + y*sizeX + x; } // for 3D threading");
   }
 

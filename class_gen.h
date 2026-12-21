@@ -145,6 +145,7 @@ namespace kslicer
 
     MainClassInfo*   m_pCodeInfo = nullptr;
 
+    bool shouldTraversePostOrder() const { return true; } // arguments of 'memcpy' are rewritten before the call
     bool VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f);
     bool VisitCallExpr(clang::CallExpr* f);  
 
@@ -158,6 +159,8 @@ namespace kslicer
   std::string GetControlFuncDeclWGPU(const clang::FunctionDecl* fDecl, clang::CompilerInstance& compiler);
   std::string GetControlFuncDeclVulkan(const clang::FunctionDecl* fDecl, clang::CompilerInstance& compiler);
   std::string GetControlFuncDeclCUDA(const clang::FunctionDecl* fDecl, clang::CompilerInstance& compiler, bool a_gpuSuffix = false);
+  std::vector<std::string> GetLiteMathNamesCUDA(const clang::ASTContext& a_ctx, const kslicer::uset<std::string>& a_userNames);
+  std::vector<nlohmann::json> ExtractUserDefinesCUDA(const clang::CompilerInstance& a_compiler, kslicer::MainClassInfo& a_codeInfo);
 
   std::vector<InOutVarInfo> ListParamsOfMainFunc(const CXXMethodDecl* a_node, const clang::CompilerInstance& compiler);
   void ObtainKernelsDecl(kslicer::umap<std::string, KernelInfo>& a_kernelsData, const clang::CompilerInstance& compiler, const std::string& a_mainClassName, const MainClassInfo& a_codeInfo);
