@@ -215,3 +215,8 @@ generator should keep `hip` working where it is cheap: the runtime wrapper maps 
 ## Progress
 
 - 2026-12-21: triage; prototype of the target design (`other/cuda_proto/`, local).
+- 2026-12-21: stage 0 done. LiteMath `dev`: 3050edd (`ushort2` is 4 bytes), 228827e (`LiteMathCU.h` from the template;
+  the unit tests of LiteMath called from a CUDA kernel give the same results as on the host, 183 of 183), 27b4e54
+  (`Image2d`); `main`: 05bef13, 95aa442, 578a478 (the same, generated files). Submodule `apps/LiteMath` updated:
+  ktest with Slang, GLSL, ISPC (547 runs, tests and apps) gives the same statuses as before. The `cuda` variants of
+  ktest (045, apps 04, 05, 08) are broken until stage 2: the old CUDA back end needs the old `LiteMathCU.h`.
