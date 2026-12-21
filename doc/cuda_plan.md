@@ -1,0 +1,217 @@
+# CUDA back end: plan
+
+Status of 2026-12-21 (kslicer `5ac5cb4c`, CUDA 12.9, RTX 4090, driver 580). The goal: the CUDA back end
+(`-shaderCC cuda`) at the level of the ISPC back end — regular tests pass on CUDA in `ktest`, the CUDA column of
+[features.md](features.md) is filled with results. RTV megakernel/wavefront and ray tracing through OptiX are separate
+stages at the end.
+
+## Target design
+
+Decisions of 2026-12-21:
+
+- **LiteMath.h is not changed** (it stays simple and independent of CUDA). Everything for CUDA is in
+  `extended/LiteMathCU.h`, which `LiteMath.h` includes under `CUDA_MATH`.
+- **`CUDA_MATH` is defined for all files of a project which uses CUDA**, so every LiteMath type has one definition in
+  the whole program (host compiler and nvcc).
+- **`LiteMathCU.h` is generated from the same template as `LiteMath.h`** by the generator of the branch `dev` of
+  `msu-graphics-group/LiteMath` (`dev`: generator; `main`: generated files, also the submodule `apps/LiteMath`).
+- **Host code and device code are in separate files, as in the ISPC back end.** Only kernels are compiled by nvcc.
+- **The old `LiteMathCU.h` is replaced** (not kept for a transition period).
+- **Alignment of `LiteMathCU.h` is the one of CUDA built-in types**: generated code must work together with code
+  written in CUDA in other projects. The Vulkan back end follows the host layout (stage 5), so Vulkan and CUDA classes
+  can be used in one program.
+
+Why the last point is needed: CUDA built-in types (`vector_types.h`) cannot get constructors and methods, so user code
+cannot use them. LiteMath types with constructors are other types, and nvcc puts `::float4` of CUDA into every `.cu`, so
+with `using namespace LiteMath;` of user headers every `float4` is ambiguous there. Generated code avoids it with
+`using LiteMath::float4;` inside its own namespace; user headers cannot, so they are compiled by the host compiler only.
+
+### LiteMathCU.h
+
+The same types in namespace `LiteMath` with the same constructors, methods and functions as in `LiteMath.h`:
+
+- every function is `LM_HD` (`__host__ __device__` under nvcc/hipcc, empty under the host compiler, which sees no CUDA
+  headers);
+- vector types have the alignment of CUDA built-in types (`float2/int2/uint2`: 8; `float4/int4/uint4/double2/double4`:
+  16; `ushort4`: 8; `uchar4`: 4): structs with LiteMath types have the same layout as structs written with CUDA types,
+  so buffers can be shared with existing CUDA code, and `float4` is loaded by one 128-bit instruction.
+  `LITEMATH_CU_PLAIN_LAYOUT` gives the layout of `LiteMath.h` instead;
+- `LiteMath::to_cuda()` / `from_cuda()` convert to and from CUDA types in `.cu` files;
+- the generator writes `LiteMath.h` and `extended/LiteMathCU.h` from one template (flag `CUDA`, `{{HD}}` before
+  `inline`, `{{Test.CudaAlign}}` before vector types); `LiteMath.h` stays byte-identical.
+
+### Generated files (for class `Sim`, suffix `_Generated`)
+
+| File | Compiler | Contents |
+|------|----------|----------|
+| `kslicer_cuda_rt.h/.cu` | host / nvcc | common for all classes (copied from `templates_cuda`): memory, copies, streams, graphs (stream capture), events with opaque handles, so the host code includes no CUDA headers |
+| `<name>_generated_kernels.h` | both | interface: copies of used structs and of the UBO in namespace `Sim_Generated_DEV` with `using LiteMath::float4; ...`; declarations of launch functions `Launch_<kernel>(stream, grid, args)` |
+| `<name>_generated.cu` | nvcc | kernels (code of `kernel*_` as it is: LiteMath constructors and functions work on device) and launch functions |
+| `<name>_generated.h/.cpp` | host | `Sim_Generated : Sim`: device buffers of members, `CommitDeviceData`, `UpdatePlainMembers` (UBO through pinned staging), control functions for CPU pointers and `<Func>Cmd(stream, ...)` for device pointers; `static_assert` that copies of structs have the layout of user structs |
+
+CUDA Graphs: `<Func>Cmd(stream, ...)` only puts copies and launches into the stream (as `<Func>Cmd(VkCommandBuffer)` in
+Vulkan), so `BeginCapture(stream); sim->StepCmd(stream, ...); graph = EndCapture(stream);` makes a graph of the control
+function, `LaunchGraph` runs it asynchronously. Plain members are copied from pinned staging by a copy node, so changing
+them between launches works. Host-side branches and loops of a control function are fixed at capture time, as in Vulkan
+command buffers (CUDA 12.4+ conditional nodes can go further).
+
+### Prototype
+
+`other/cuda_proto/` (local, not in the repository): generated `LiteMath.h`/`LiteMathCU.h` with the
+patch of the `dev` template, and one class written by hand as kslicer would generate it. Results (RTX 4090):
+
+- layout of `{float; float4; float2; float3}`: 64/16/32/40 bytes (size/offsets) on the host and in a kernel;
+- CPU vs GPU, 100 steps of 100000 particles: max abs diff 3.8e-6; graph vs direct launches: bit-exact;
+- one step of 3 small kernels + UBO copy: 38.7 us with a wait per step, 7.7 us launches into a stream, 6.6 us graph;
+- old CUDA kernels (CUDA types, `make_float4`) read buffers of the generated class: correct; with
+  `LITEMATH_CU_PLAIN_LAYOUT` they read out of the buffer;
+- unit tests of LiteMath with `-DCUDA_MATH` on the host: the same results as with `LiteMath.h` (179 of 183; the 4
+  `cstcnv` tests fail with `LiteMath.h` too); `compute-sanitizer`: 0 errors.
+
+Found on the way: `LiteMath::ushort2` had `uint64_t` in its union, so it was 8 bytes with alignment 8 (CUDA `ushort2`
+and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifndef CUDA_MATH` workarounds for the old
+`LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
+`CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
+
+## Current state (triage of 2026-12-21)
+
+The CUDA back end now: one template `templates_cuda/gen_class.cu` with the host class and the kernels in one `.cu`,
+old `LiteMathCU.h` on CUDA built-in types, host code of tests compiled without `CUDA_MATH` (so structs with
+`float2/float4` have different layouts in the `.cu` and in the rest of the program). ktest knows the `cuda` back end
+(`-DUSE_VULKAN=OFF -DUSE_CUDA=ON`, `--gpu`, outputs `zout_gpu*`). 5 folders have a `cuda` variant: 045, app 04, app 05,
+app 08 pass; 044 fails to build (`CMAKE_CUDA_ARCHITECTURES all`). The host part of CUDA exists in 6 `main.cpp` and in
+`add_kslicer_test` of `tests_common.cmake`.
+
+All 142 folders checked with [python_scripts/cuda_triage.py](../python_scripts/cuda_triage.py) (kslicer `-shaderCC cuda`
+with the first config, then `nvcc -c` of the generated `.cu`): 10 compile (026, 034, 041, 042, 044, 045, 052, 102, apps
+04, 05); 19 fail in kslicer; 113 fail in nvcc. Causes, by the first error (after a temporary stub of namespace
+`LiteMath`):
+
+| # | Cause | Tests |
+|---|-------|-------|
+| M | old `LiteMathCU.h`: no namespace `LiteMath`, no `float4x4`, no constructors (`float2(x)`), missing functions — removed by stages 0 and 2 | apps 01-03, 07, 09-13, 15-18, 20, 21, 26, 27, 29, 30, 003, 006-015, 018, 019, 021, 022, 028, 031, 033, 035-038, 040, 043, 046, 050, 053, 054, 056, 061, 064-066, 069, 099, 106, 107, 109-111 |
+| G | kslicer crashes in the template: graphics pipeline (`Kernel.threadName1`) | 080, 081, 083-087, 103, apps 31-36 |
+| F | kslicer crashes in the template: `MainFunc.FullImpl.InputData` | 002, 005, apps 06, 19 |
+| C1 | host class marks kernels `override`, but IPV kernels are not `virtual` (fixed for ISPC the same way) | 001, 016, 017, 027, 030, 047-049, 058, 060, 068, 074-078, 088-094, 096, 097 |
+| C2 | RTV: `tid` declared twice | 051, 067 |
+| C3 | setters / UBO: `type name is not allowed`, `... has no member "ubo"` | 004, 032, 057, 059 |
+| C4 | locals of control functions are lost (`invGamma`, `scale`) | 062, 063 |
+| C5 | scan, sort: `std::exclusive_scan` is left in host code | 023-025 |
+| C6 | `push_back` from a kernel | app 08 |
+| C7 | composition, virtual functions (`Evaluate`, `brightPixels_dev` undefined) | 100, app 28 (also 018, 019, 069, 099) |
+| C8 | fp16 (`f32tof16`) | 070 (also 022, 053, 060) |
+| C9 | constants and enums of the class (`INVALID_VALUE`) | 079 |
+| C10 | methods of structs are not `__device__` (`Mat2::Mat2()`) | 108 (also 061, 107) |
+| C11 | hash map (`device_vector` has no `find`) | 055, 056 |
+| C12 | LiteNN (`neural.h` not found, no CUDA layers), block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
+| C13 | test-specific: `unmasked` (ISPC code), `too many initializer values`, `AllBufferReferences` | app 25, app 14, 020, 039 |
+
+Many of C1-C13 may change with the new generator (stage 2): the host code is generated anew, kernels keep C++ code.
+The triage is repeated after stage 2.
+
+## Stages
+
+### Stage 0. LiteMath
+
+1. Branch `dev` of `msu-graphics-group/LiteMath`: the template and generator change of the prototype (`LiteMathCU.h`
+   from the same template). Check: `LiteMath.h` byte-identical, unit tests with and without `CUDA_MATH`, nvcc on a test
+   which calls every function on device (finds functions which cannot be `__host__ __device__`: `rand()`, `std::vector`,
+   OpenMP; they stay host-only).
+2. `Image2d.h/.cpp`: remove the `#ifndef CUDA_MATH` workarounds.
+3. Generated files to `main`, update the submodule `apps/LiteMath`.
+4. The old `LiteMathCU.h` is replaced. Its known users: the CUDA back end of kslicer itself (the 4 passing `cuda` variants
+   of ktest break until stage 2), HydraCore3 (`origin/cuda` "fix for HydraCore3").
+
+### Stage 1. Infrastructure
+
+1. `tests_common.cmake`: `CUDA_MATH` for all files of a CUDA build, `CMAKE_CUDA_ARCHITECTURES native` before
+   `enable_language(CUDA)` if not set, `--expt-relaxed-constexpr` (`std::min/max` in device code); sources of the new
+   generated files in `add_kslicer_test`.
+2. kslicer: a clear error for features the CUDA back end does not have (graphics pipeline, textures until stage 6,
+   ray tracing until stage 9) instead of a crash in the template (G); `requireFeatures` reports them.
+
+### Stage 2. New generated code
+
+`templates_cuda/` and `tr_host_cuda.cpp`/`shaders_cuda.cpp` produce the files of the target design:
+
+1. `kslicer_cuda_rt.h/.cu` (copied), `<name>_generated_kernels.h`, `<name>_generated.cu`, `<name>_generated.h/.cpp`;
+2. kernels keep the C++ code of the input (LiteMath constructors, methods, functions); the CUDA rewriter only replaces
+   thread loops, members (buffers, UBO) and service calls; replacement of constructors by `make_*` and other
+   workarounds for the old `LiteMathCU.h` are removed;
+3. copies of used structs in the kernels header with `static_assert` of their layout in the host code;
+4. control functions: version for CPU pointers and `<Func>Cmd(stream, ...)`; plain members through pinned staging;
+   timestamps with events;
+5. check on the 10 tests which compile now and on the 4 ktest variants (their own `CMakeLists.txt` and `main.cpp`
+   updated); then repeat the triage.
+
+### Stage 3. Host part of tests (mechanical)
+
+For every test: `#if defined(USE_CUDA)` in `main.cpp` (`Create<Class>_Generated()`, output `zout_gpu*`), CUDA in
+custom `CMakeLists.txt` (most tests use `add_kslicer_test`), a `cuda` variant in `ktest.json`; a variant whose cause is
+not fixed yet gets `"skip"`. Failures of comparison become items of stage 4.
+
+### Stage 4. Translator fixes
+
+In the order of the table, each fix enables CUDA variants of its tests and updates `features.md`:
+
+- C1, C2, C3, C4, C9, C10 — cheap and frequent (C1: the ISPC fix);
+- C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceRadixSort`/`DeviceMergeSort`), `memcpy`; checked on
+  millions of elements, random sizes, many runs;
+- reductions, atomics, subgroups (warp intrinsics), indirect dispatch, `push_back` (C6);
+- block expansion (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch;
+- composition, inheritance, virtual functions (C7), hash map (C11), fp16 (C8), LiteNN (C12, without cooperative
+  vectors) — by demand.
+
+### Stage 5. Vulkan shaders for any host layout
+
+The layout of structs is a property of the build (`CUDA_MATH` or not), and the Vulkan back end must follow it: kslicer
+parses user code with the defines of `kmake.json`, so with `CUDA_MATH` clang sees the CUDA layout. Now buffers of a
+struct are declared with std430 or scalar layout, whichever is the same as the host layout (`NeedScalarLayout`); the UBO
+is made by kslicer with dummy padding fields. With CUDA alignment many structs match neither layout, for example
+`{float; float4; float2; float3}`: host 0/16/32/40 (size 64), std430 0/16/32/48, scalar 0/4/20/28 (size 32).
+
+1. Copies of user structs in shaders (Slang and GLSL) with scalar layout and explicit padding fields where the host
+   layout needs them (any host layout with 4-byte aligned offsets); also useful without CUDA. A test with such structs
+   with and without `CUDA_MATH`.
+2. `static_assert` of `sizeof`/`offsetof` of every struct used in shaders in the generated Vulkan host code: if a class
+   generated without `CUDA_MATH` is built with it (or the other way), the build fails with a message to run kslicer with
+   the same defines, instead of wrong results.
+3. Optional, by demand: shaders for both layouts in one generation (two sets of SPIR-V, chosen by `CUDA_MATH`).
+
+### Stage 6. Textures and images
+
+`Texture2D`/`Image2D`/combined image samplers: texture objects (`cudaTextureObject_t`, hardware filtering and
+addressing) and surface objects for writes, or buffers with software sampling as in ISPC; arrays of textures. Tests 006,
+007, 008, 066, apps 14, 15, 20.
+
+### Stage 7. CUDA Graphs and asynchronous execution
+
+`<Func>Cmd` with stream capture works from stage 2. This stage makes it convenient and fully asynchronous: helpers to
+capture a control function into a graph (or a kslicer option), several pinned staging buffers for plain members (now
+`UpdatePlainMembers` waits for the stream before writing the staging), update of graph parameters
+(`cudaGraphExecUpdate`), several streams; a test which compares graph and direct execution and measures them.
+
+### Stage 8. RTV megakernel and wavefront
+
+Now one launch per kernel, control function on the host. Megakernel: all kernels of a control function joined into one
+`__global__` (`-megakernel 1`, as on Vulkan and ISPC); wavefront: separate kernels with payload buffers, persistent
+threads as an option. Tests 051, 067, apps 02, 03, 07, 16, 17, 20; `"megakernel": true` in `ktest.json`. Then the new
+HydraCore3 on CUDA in both modes, compared with Vulkan.
+
+### Stage 9. Ray tracing through OptiX
+
+`ISceneObject` (CrossRT) for CUDA: software BVH first (`rt_bvh_sw`, the C++ BVH traversal through composition, a
+reference), then OptiX 7+ (`libnvoptix.so` is in the driver; headers: OptiX SDK, a copy is in `pbrt-v4`): GAS/IAS from
+`AddGeom_Triangles3f`/`AddInstance`, `RayQuery_NearestHit`/`AnyHit` in kernels become `optixTrace` from raygen programs
+launched with `optixLaunch`, custom primitives as intersection programs, instances, scene append. OptiX programs are
+device code too, so they fit the split of host and device files. Tests 019, 035-038, 046, 065, apps 01, 16-18, 20,
+HydraCore3.
+
+### Not planned
+
+Graphics pipeline on CUDA (error message, ❌), cooperative vectors, HIP/MUSA on hardware (no hardware here; the
+generator should keep `hip` working where it is cheap: the runtime wrapper maps to `hip*` calls).
+
+## Progress
+
+- 2026-12-21: triage; prototype of the target design (`other/cuda_proto/`, local).
