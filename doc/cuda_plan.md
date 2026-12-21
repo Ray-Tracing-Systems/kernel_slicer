@@ -119,8 +119,8 @@ The triage is repeated after stage 2.
    OpenMP; they stay host-only).
 2. `Image2d.h/.cpp`: remove the `#ifndef CUDA_MATH` workarounds.
 3. Generated files to `main`, update the submodule `apps/LiteMath`.
-4. The old `LiteMathCU.h` is replaced. Its known users: the CUDA back end of kslicer itself (the 4 passing `cuda` variants
-   of ktest break until stage 2), HydraCore3 (`origin/cuda` "fix for HydraCore3").
+4. The old `LiteMathCU.h` is replaced. Its known users: the CUDA back end of kslicer itself (`cuda` variants of ktest
+   045 and app 05 break until stage 2), HydraCore3 (`origin/cuda` "fix for HydraCore3").
 
 ### Stage 1. Infrastructure
 
@@ -219,4 +219,5 @@ generator should keep `hip` working where it is cheap: the runtime wrapper maps 
   the unit tests of LiteMath called from a CUDA kernel give the same results as on the host, 183 of 183), 27b4e54
   (`Image2d`); `main`: 05bef13, 95aa442, 578a478 (the same, generated files). Submodule `apps/LiteMath` updated:
   ktest with Slang, GLSL, ISPC (547 runs, tests and apps) gives the same statuses as before. The `cuda` variants of
-  ktest (045, apps 04, 05, 08) are broken until stage 2: the old CUDA back end needs the old `LiteMathCU.h`.
+  ktest: apps 04, 08 pass, 045 and app 05 fail to build until stage 2 (the old CUDA back end needs the old
+  `LiteMathCU.h`: `clamp` and `ReduceAddInit` in the global namespace), 044 failed before (`CMAKE_CUDA_ARCHITECTURES`).
