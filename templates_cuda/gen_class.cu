@@ -134,9 +134,9 @@ namespace {{DevNamespace}}
     };
     {% for TID in Kernel.ThreadIds %}
     {% if TID.Simple %}
-    const {{TID.Type}} {{TID.Name}} = {{TID.Type}}(_threadID[{{ loop.index }}]);
+    const {{TID.Type}} {{TID.Name}} = static_cast<{{TID.Type}}>(_threadID[{{ loop.index }}]);
     {% else %}
-    const {{TID.Type}} {{TID.Name}} = {{TID.Start}} + {{TID.Type}}(_threadID[{{ loop.index }}])*{{TID.Stride}};
+    const {{TID.Type}} {{TID.Name}} = {{TID.Start}} + static_cast<{{TID.Type}}>(_threadID[{{ loop.index }}])*{{TID.Stride}};
     {% endif %}
     {% endfor %}
     bool runThisThread = true;

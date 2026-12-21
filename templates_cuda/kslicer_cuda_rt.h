@@ -23,6 +23,8 @@ namespace kslicer_cuda
   void* MallocHost(size_t a_size); // pinned memory: staging of plain members, read by copies inside graphs
   void  Free      (void* a_ptr);
   void  FreeHost  (void* a_ptr);
+  void* MallocAsync(size_t a_size, Stream a_stream); // allocation and release ordered with the work of the stream
+  void  FreeAsync  (void* a_ptr,   Stream a_stream); // (graph capture makes memory nodes of them)
 
   void  CopyToDevice  (void* a_dst, const void* a_src, size_t a_size, Stream a_stream);
   void  CopyFromDevice(void* a_dst, const void* a_src, size_t a_size, Stream a_stream);
@@ -75,6 +77,31 @@ namespace kslicer_cuda
         m_data[oldSize] = a_value;
     }
     #endif
+  };
+
+  // local std::vector of a control function in its version for device pointers ('<Func>Cmd'), as the temporary buffers
+  // of Vulkan: memory is allocated and released in the stream, so it works with graph capture; zero filled as
+  // std::vector<T>(n)
+  template<typename T>
+  struct local_vector
+  {
+    local_vector(size_t a_size, Stream a_stream) : m_size(a_size), m_stream(a_stream)
+    {
+      m_data = (T*)MallocAsync(a_size*sizeof(T), a_stream);
+      Memset(m_data, 0, a_size*sizeof(T), a_stream);
+    }
+    ~local_vector() { FreeAsync(m_data, m_stream); }
+    local_vector(const local_vector&)            = delete;
+    local_vector& operator=(const local_vector&) = delete;
+
+    const T* data() const { return m_data; }
+    T*       data()       { return m_data; }
+    size_t   size() const { return m_size; }
+
+  private:
+    T*     m_data = nullptr;
+    size_t m_size;
+    Stream m_stream;
   };
 
   // the same vector seen with another element type of the same layout (user struct and its copy for kernels)

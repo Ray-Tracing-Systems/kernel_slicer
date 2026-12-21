@@ -141,15 +141,18 @@ namespace kslicer
   public:
     
     MainFunctionRewriterCUDA(Rewriter &R, const clang::CompilerInstance& a_compiler, MainFuncInfo& a_mainFunc, const std::vector<InOutVarInfo>& a_args, MainClassInfo* a_pCodeInfo) : 
-                             m_rewriter(R), m_compiler(a_compiler), m_sm(R.getSourceMgr()), m_pCodeInfo(a_pCodeInfo) {}
+                             m_rewriter(R), m_compiler(a_compiler), m_sm(R.getSourceMgr()), m_pCodeInfo(a_pCodeInfo), m_pFunc(a_mainFunc.Node) {}
 
     MainClassInfo*   m_pCodeInfo = nullptr;
 
     bool shouldTraversePostOrder() const { return true; } // arguments of 'memcpy' are rewritten before the call
     bool VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f);
     bool VisitCallExpr(clang::CallExpr* f);  
+    bool VisitVarDecl(clang::VarDecl* a_var);
 
   private:
+    bool PassedToKernel(const clang::VarDecl* a_var) const;
+    const clang::CXXMethodDecl*    m_pFunc = nullptr;
 
     Rewriter&                      m_rewriter;
     const clang::CompilerInstance& m_compiler;

@@ -240,6 +240,72 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
   return true;
 }
 
+// true if 'a_var' is used in arguments of a kernel call of the control function
+//
+bool kslicer::MainFunctionRewriterCUDA::PassedToKernel(const clang::VarDecl* a_var) const
+{
+  struct Finder : public clang::RecursiveASTVisitor<Finder>
+  {
+    const clang::VarDecl* pVar  = nullptr;
+    MainClassInfo*        pInfo = nullptr;
+    bool                  found = false;
+    bool VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f)
+    {
+      const clang::CXXMethodDecl* pMethod = f->getMethodDecl();
+      if(pMethod == nullptr || !pInfo->IsKernel(pMethod->getNameAsString()))
+        return true;
+      for(const clang::Expr* pArg : f->arguments())
+      {
+        struct RefFinder : public clang::RecursiveASTVisitor<RefFinder>
+        {
+          const clang::VarDecl* pVar = nullptr;
+          bool found = false;
+          bool VisitDeclRefExpr(clang::DeclRefExpr* e) { found = found || (e->getDecl() == pVar); return true; }
+        } refs;
+        refs.pVar = pVar;
+        refs.TraverseStmt(const_cast<clang::Expr*>(pArg));
+        found = found || refs.found;
+      }
+      return true;
+    }
+  } finder;
+  finder.pVar  = a_var;
+  finder.pInfo = m_pCodeInfo;
+  if(m_pFunc != nullptr && m_pFunc->hasBody())
+    finder.TraverseStmt(m_pFunc->getBody());
+  return finder.found;
+}
+
+// 'std::vector<T> v(n);' passed to kernels -> device memory of the stream (the temporary buffers of Vulkan)
+//
+bool kslicer::MainFunctionRewriterCUDA::VisitVarDecl(clang::VarDecl* a_var)
+{
+  if(!a_var->isLocalVarDecl())
+    return true;
+  const auto* pRecord = a_var->getType()->getAsCXXRecordDecl();
+  const auto* pSpec   = clang::dyn_cast_or_null<clang::ClassTemplateSpecializationDecl>(pRecord);
+  if(pSpec == nullptr || pSpec->getQualifiedNameAsString() != "std::vector" || pSpec->getTemplateArgs().size() < 1)
+    return true;
+  if(!PassedToKernel(a_var))
+    return true;
+
+  const auto* pInit = clang::dyn_cast_or_null<clang::CXXConstructExpr>(a_var->getInit());
+  if(pInit == nullptr || pInit->getNumArgs() < 1 || clang::isa<clang::CXXDefaultArgExpr>(pInit->getArg(0)) ||
+     (pInit->getNumArgs() > 1 && !clang::isa<clang::CXXDefaultArgExpr>(pInit->getArg(1))))
+  {
+    kslicer::PrintError(std::string("local vector '") + a_var->getNameAsString() + "' passed to kernels must be declared as 'std::vector<T> " +
+                        a_var->getNameAsString() + "(size);' for CUDA back end", a_var->getSourceRange(), m_sm);
+    return true;
+  }
+
+  clang::PrintingPolicy policy(m_compiler.getLangOpts());
+  const std::string elemType = pSpec->getTemplateArgs()[0].getAsType().getAsString(policy);
+  const std::string sizeText = m_rewriter.getRewrittenText(pInit->getArg(0)->getSourceRange());
+  const std::string text     = "kslicer_cuda::local_vector<" + elemType + "> " + a_var->getNameAsString() + "(" + sizeText + ", m_currStream)";
+  kslicer::ReplaceTextSafe(m_rewriter, a_var->getSourceRange(), text);
+  return true;
+}
+
 // macros of user files (not of folders of 'includeIgnore' and not of TINYSTL) for the kernels header: they may change
 // the code of copied declarations or of LiteMath ('#define HALFFLOAT' before '#include "LiteMath.h"')
 //

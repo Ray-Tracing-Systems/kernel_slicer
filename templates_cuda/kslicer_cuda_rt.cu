@@ -19,6 +19,8 @@ namespace kslicer_cuda
   void* MallocHost(size_t a_size) { void* p = nullptr; if(a_size != 0) KSLICER_CUDA_CHECK({{cuda}}MallocHost(&p, a_size)); return p; }
   void  Free(void* a_ptr)         { if(a_ptr != nullptr) KSLICER_CUDA_CHECK({{cuda}}Free(a_ptr)); }
   void  FreeHost(void* a_ptr)     { if(a_ptr != nullptr) KSLICER_CUDA_CHECK({{cuda}}FreeHost(a_ptr)); }
+  void* MallocAsync(size_t a_size, Stream a_stream) { void* p = nullptr; if(a_size != 0) KSLICER_CUDA_CHECK({{cuda}}MallocAsync(&p, a_size, S(a_stream))); return p; }
+  void  FreeAsync(void* a_ptr, Stream a_stream)     { if(a_ptr != nullptr) KSLICER_CUDA_CHECK({{cuda}}FreeAsync(a_ptr, S(a_stream))); }
 
   void CopyToDevice(void* a_dst, const void* a_src, size_t a_size, Stream a_stream)
   {
