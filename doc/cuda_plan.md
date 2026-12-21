@@ -79,30 +79,40 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (triage of 2026-12-22, after stage 2)
+## Current state (ktest of 2026-12-22, after stage 3)
 
-All 142 folders checked with [python_scripts/cuda_triage.py](../python_scripts/cuda_triage.py) (kslicer `-shaderCC cuda`
-with the first config, then `nvcc -rdc=true -c` of the generated `.cu` and `g++ -c` of the generated host `.cpp`, both
-with `-DCUDA_MATH -DUSE_CUDA`): **66 compile completely** (before stage 2: 10 `.cu`); 33 stop in kslicer (32 with
-the error of stage 1 for graphics pipeline, textures and ray tracing; 095: block expansion with LiteNN); 35 fail in nvcc;
-8 fail only in the host `.cpp`. Causes of the remaining failures, by the first error:
+Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
+not planned): `python3 ktest.py -b cuda -s all` gives **57 OK, 69 SKIP**, no failures; `compute-sanitizer`: 0 errors on
+all 57. Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
-| C2 | RTV: thread index (`tid`, `tidX`) declared twice (the loop variable of the control function and of the kernel) | 051, 067, apps 01-03, 21 (stage 8 for megakernel) |
-| C3 | setters: `type name is not allowed`; 005: `m_out_product` undefined | 004, 005, 032, 057 |
+| C2 | RTV: thread index (`tid`, `tidX`) declared twice (the loop variable of the control function and of the kernel) | 051, 057, 067, apps 01-03, 21 (stage 8 for megakernel) |
 | C4 | locals of control functions used in kernels are lost (`invGamma`, `scale`) | 062, 063, 109 |
-| C5 | scan, sort: `std::exclusive_scan` is left in host code | 023, 024 |
-| C7 | composition, virtual functions: `m_pRayTraceImpl_*`, `Evaluate`, `IMaterial`, `IShape`, `AllBufferReferences` undefined | 018, 026, 039, 069, 099, 100, apps 10, 13, 26 |
-| C8 | fp16: `half_float::half` operators are host only | 053 |
+| C5 | scan, sort: `std::exclusive_scan`, `std::sort` are left in host code | 023-026 |
+| C7 | composition (`m_pRayTraceImpl_*`, `Evaluate` undefined); virtual functions (`IMaterial`, `IShape`); `-with_buffer_reference` (`AllBufferReferences`) | 018, 099, 100; 069, apps 10, 13; 039, app 26 |
+| C8 | fp16: `half_float::half` operators are host only (053), wrong results of conversions (022, 070) | 022, 053, 070 |
 | C11 | hash map: `device_vector` has no `find` | 055, 056 |
-| C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h` | 071-073, 104, 105, 112 |
+| C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h`, no LiteNN layers for CUDA; block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
+| C13 | `too many initializer values` in the copy of a struct | 020 |
 | C14 | block expansion: kernel called without the launch of a block (`invalid use of member function`) | 030, 092-094, 096, 097 |
-| C15 | reductions: shared memory of a vector type initialized by a scalar (`float4 = FLT_MAX`, 003); `WarpReduceSum` for a type without overload (app 09) | 003, app 09 |
+| C15 | reductions: shared memory of a vector type initialized by a scalar (`float4 = FLT_MAX`, 003); `WarpReduceSum` for a type without overload (app 09); reduction to elements of member arrays gives zeros (102) | 003, 102, app 09 |
 | C16 | `using LiteMath::floor` hides the scalar `::floor(float)` (LiteMath has only vector overloads) | apps 27, 30 |
-| C13 | test-specific: `too many initializer values` | 020 |
+| C17 | methods of structs defined out of the struct are not copied to device code (nvlink: undefined reference) | 061 |
+| T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
+| R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
+| H | `main.cpp` uses hand-written Vulkan code (GPU wrapper functions, reads of device buffers, visualization) | 002, 064, apps 06, 19 |
 
-C1, C6, C9, C10 and F of the previous triage are fixed by the new generator.
+C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
+is C2, 004 and 005 are setters (deprecated, see below).
+
+**Setters are deprecated** (decision of 2026-12-22): `[[kslicer::setter]]` is not supported on any back end, Vulkan
+included; kslicer prints a warning, the code and the tests 004, 005 will be removed.
+
+## Triage after stage 2 (2026-12-22)
+
+66 of 142 folders compiled completely (kslicer, nvcc of the `.cu`, g++ of the host `.cpp`), 33 stopped in kslicer.
+The causes are in the table above.
 
 ## Previous state (triage of 2026-12-21)
 
@@ -184,6 +194,8 @@ Done (see Progress).
 
 ### Stage 3. Host part of tests (mechanical)
 
+Done (see Progress).
+
 For every test: `#if defined(USE_CUDA)` in `main.cpp` (`Create<Class>_Generated()`, output `zout_gpu*`), CUDA in
 custom `CMakeLists.txt` (most tests use `add_kslicer_test`), a `cuda` variant in `ktest.json`; a variant whose cause is
 not fixed yet gets `"skip"`. Failures of comparison become items of stage 4.
@@ -192,11 +204,14 @@ not fixed yet gets `"skip"`. Failures of comparison become items of stage 4.
 
 In the order of the table, each fix enables CUDA variants of its tests and updates `features.md`:
 
-- C1, C2, C3, C4, C9, C10 — cheap and frequent (C1: the ISPC fix);
-- C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceRadixSort`/`DeviceMergeSort`), `memcpy`; checked on
+(C1, C3, C6, C9, C10 of the first triage are done by stages 2 and 3.)
+
+- C2, C4, C13, C16, C17 — cheap (C2 also unblocks `memcpy` in 057 and the RTV samples);
+- C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceRadixSort`/`DeviceMergeSort`); checked on
   millions of elements, random sizes, many runs;
-- reductions, atomics, subgroups (warp intrinsics), indirect dispatch, `push_back` (C6);
-- block expansion (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch;
+- reductions C15 (vector types, member arrays, warp intrinsics for all types);
+- block expansion C14 (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch;
+- H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 (or the tests rewritten to the usual form);
 - composition, inheritance, virtual functions (C7), hash map (C11), fp16 (C8), LiteNN (C12, without cooperative
   vectors) — by demand.
 
@@ -286,3 +301,16 @@ generator should keep `hip` working where it is cheap: the runtime wrapper maps 
     apps 05, 28: `_HostDevice_` by `__CUDACC__`/`__HIPCC__`.
   - ktest `cuda`: 044, 045, apps 04, 05, 08 pass, `compute-sanitizer`: 0 errors. Triage: 66 of 142 compile (see
     Current state).
+- 2026-12-22: stage 3 done.
+  - `apps/kslicer_cuda.cmake`: `kslicer_add_cuda(<target> <name>_cuda)` builds the kernels and the runtime with nvcc
+    (relocatable device code: indirect dispatch launches kernels from kernels), adds the host class to the target,
+    `CUDA_MATH`/`USE_CUDA` for the folder; `tests_common.cmake` uses it.
+  - `main.cpp` and `CMakeLists.txt` of all tests and samples (except setters, graphics pipeline and H): `USE_CUDA`, and
+    `USE_VULKAN` where the old ones were Vulkan only (Vulkan sources under `if(USE_VULKAN)`); a `cuda` variant in every
+    `ktest.json`, `"skip"` with the cause for the 69 which do not work.
+  - Fixes: local `std::vector` of a control function passed to kernels becomes `kslicer_cuda::local_vector` (device
+    memory allocated and freed in the stream, works with graph capture; 048, 049); thread index cast by `static_cast`
+    (032).
+  - ktest: a `cuda` executable without the CUDA runtime of kslicer fails the build stage (`CMakeLists.txt` with two
+    `add_executable`, the CUDA block in the Vulkan branch: `--gpu` ran the CPU class and the comparison passed).
+  - ktest with Slang, GLSL, ISPC: the same statuses as before (547 runs). `features.md`: CUDA column filled.

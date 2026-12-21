@@ -40,8 +40,9 @@ Tests are in `apps/tests/NNN_*` (written below as `NNN`) and samples in `apps/NN
 
 Last full check: 2026-11-05, `python3 ktest.py -b slang,glsl,ispc -s all` on AMD Radeon 8060S
 (RADV). Every Slang and GLSL mark is backed by a variant in the `ktest.json` of the listed tests;
-known failures are variants with `"skip"`. The CUDA/HIP column was not checked on hardware: it
-follows the test configs and the code.
+known failures are variants with `"skip"`. The CUDA/HIP column: `python3 ktest.py -b cuda -s all` on NVIDIA
+GeForce RTX 4090 (CUDA 12.9), 2026-12-22; every test and sample has a `cuda` variant except setters and the graphics
+pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked.
 
 ## 1. Functional and hardware features
 
@@ -50,22 +51,22 @@ follows the test configs and the code.
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
 | `ipv` | IPV kernels `kernel1D_/2D_/3D_` (parallel `for`) | ✅ | ✅ | ✅ | ✅ | 048, 043, app 05, app 25, app 30 |
-| `rtv` | RTV kernels `kernel_` (code of one thread, payload between kernels) | ✅ | ✅ | ❔ | 🧪¹⁰ | 051, 067, app 01, app 07 |
-| `bev` | Block Expansion kernels `kernelBE1D_` with shared memory | 🧪 | 🧪 | ❔ | 🧪 | 030, 092, 093, 094 |
-| `bev_nested` | Block Expansion: `[[parallel]]` loops inside ordinary loops and `if` of the block, variables of the block (each GPU thread has its own copy, statements that write memory are executed by one thread) | 🧪 | 🧪 | ❔ | 🧪 | 092, 093, 094 |
-| `bev_2d` | Block Expansion 2D: `kernelBE2D_` with `template<uint bsizeX, uint bsizeY>`, 2D parallel loops (two nested `[[parallel]]`, the order of dimensions as for `kernel2D_` and `-reorderLoops`), 2D arrays of the block | 🧪 | 🧪 | ❔ | 🧪 | 096 |
-| `bev_atomics_shared` | Block Expansion: `InterlockedAdd` on arrays of the block (shared memory) in parallel loops; ISPC: `atomic_add_local` for arrays of the block, `atomic_add_global` for buffers | 🧪 | 🧪 | ❔ | 🧪 | 097 |
-| `megakernel` | One shader per control function (`-megakernel 1`) | ✅ | ✅ | ❔ | 🧪¹⁰ | 057, 067, app 07, app 20 |
+| `rtv` | RTV kernels `kernel_` (code of one thread, payload between kernels) | ✅ | ✅ | ❌ | 🧪¹⁰ | 051, 067, app 01, app 07 |
+| `bev` | Block Expansion kernels `kernelBE1D_` with shared memory | 🧪 | 🧪 | ❌ | 🧪 | 030, 092, 093, 094 |
+| `bev_nested` | Block Expansion: `[[parallel]]` loops inside ordinary loops and `if` of the block, variables of the block (each GPU thread has its own copy, statements that write memory are executed by one thread) | 🧪 | 🧪 | ❌ | 🧪 | 092, 093, 094 |
+| `bev_2d` | Block Expansion 2D: `kernelBE2D_` with `template<uint bsizeX, uint bsizeY>`, 2D parallel loops (two nested `[[parallel]]`, the order of dimensions as for `kernel2D_` and `-reorderLoops`), 2D arrays of the block | 🧪 | 🧪 | ❌ | 🧪 | 096 |
+| `bev_atomics_shared` | Block Expansion: `InterlockedAdd` on arrays of the block (shared memory) in parallel loops; ISPC: `atomic_add_local` for arrays of the block, `atomic_add_global` for buffers | 🧪 | 🧪 | ❌ | 🧪 | 097 |
+| `megakernel` | One shader per control function (`-megakernel 1`) | ✅ | ✅ | ❌ | 🧪¹⁰ | 057, 067, app 07, app 20 |
 | `persistent_rays` | Persistent rays in RTV megakernels (`-persistent 1`) | 🧪 | 🧪 | ❔ | ❔ | — ⁰ |
-| `indirect_dispatch` | Dispatch size computed on GPU (loop bound is a class member) | ✅ | ✅ | ❔ | ✅ | 059, 057 |
+| `indirect_dispatch` | Dispatch size computed on GPU (loop bound is a class member) | ✅ | ✅ | ✅ | ✅ | 059, 057 |
 | `reorder_loops` | `-reorderLoops YX` for 2D kernels | ✅ | ✅ | ✅ | ✅ | 059, app 05, app 24 |
-| `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | ✅ | ❔ | app 04, 055 |
-| `timestamps` | GPU time of kernels, `GetExecutionTime` (`-timestamps 1`) | ✅ | ✅ | ❔ | ❔ | app 05, app 28 |
-| `setters` | Setter functions that pass GPU objects to the class | ✅ | ✅ | ❔ | ❔ | 004, 005 |
-| `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ❔ | ✅ | 018, 019 |
-| `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | ❔ | ✅ | 099 |
-| `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | ❔ | ❔ | 100 |
-| `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ❔ | ✅ | 068 |
+| `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | 🟡¹⁵ | ❔ | app 04, 055 |
+| `timestamps` | GPU time of kernels, `GetExecutionTime` (`-timestamps 1`) | ✅ | ✅ | ✅ | ❔ | app 05, app 28 |
+| `setters` | Setter functions that pass GPU objects to the class (`[[kslicer::setter]]`). **Deprecated** (2026-12-22): not supported on any back end and will be removed together with its tests; until then Slang and GLSL still generate it | ❌ | ❌ | ❌ | ❌ | 004, 005 |
+| `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ❌ | ✅ | 018, 019 |
+| `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | ❌ | ✅ | 099 |
+| `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | ❌ | ❔ | 100 |
+| `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ✅ | ✅ | 068 |
 | `commit_appended` | `CommitAppendedData()`: upload only appended elements (`appendGroups`) | ✅ | ✅ | ❔ | ❔ | 064, 065 |
 
 ⁰ No test yet. See [concepts.md](concepts.md#execution-strategies-from-one-source).
@@ -79,38 +80,42 @@ too (021); buffers of them passed by pointer from arguments of control functions
 or `float4`.
 Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
+¹⁵ CUDA: app 04 works; app 09 (`WarpReduceSum` of a type without an overload) and 055 (hash map) fail to compile.
+
 ### Algorithms and service functions
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `reduction` | Reduction to a class member (`+=`, `min`, `max`, `LiteMath::min/max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | ✅ | ✅ | 003, 101, 102, 109, app 04 |
+| `reduction` | Reduction to a class member (`+=`, `min`, `max`, `LiteMath::min/max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | 🟡¹⁶ | ✅ | 003, 101, 102, 109, app 04 |
 | `reduce_add` | `LiteMath::ReduceAdd` into a buffer | ✅ | ❌ | ✅ | ❔ | 045 |
 | `scan` | `std::exclusive_scan`, `std::inclusive_scan` | ✅ | ✅ | ❌ | ✅ | 023, 024 |
 | `sort` | `std::sort` with a lambda comparator | ✅ | ✅ | ❌ | 🟡¹² | 025, 026 |
 | `memcpy` | `memcpy` between buffers in control functions | ✅ | ✅ | ❔ | ✅ | 057 |
 | `append` | `m_vec.push_back(x)` inside kernels | ✅ | ✅ | ✅ | ❌ | app 08, 085, 086 |
-| `atomics_int` | `InterlockedAdd` on `int`/`uint` | ✅ | ✅ | ❔ | ✅ | 041 |
+| `atomics_int` | `InterlockedAdd` on `int`/`uint` | ✅ | ✅ | ✅ | ✅ | 041 |
 | `atomics_float` | Float atomics (hardware `shaderBufferFloat32AtomicAdd`) | ✅ | ✅ | ✅ | 🟡¹³ | 042, 054, 045 |
 | `atomics_float_emul` | Float atomics emulated with CAS (`-atomicf_emul 1`) | ✅ | ✅ | ❔ | ❔ | 042, 054, 056 |
-| `hash_map` | `std::unordered_map` members; `clear()` in control functions (zero fill on GPU) | ✅ | ❌ | ❔ | ❔ | 055, 056 |
+| `hash_map` | `std::unordered_map` members; `clear()` in control functions (zero fill on GPU) | ✅ | ❌ | ❌ | ❔ | 055, 056 |
 | `nn_coop_vec` | Small neural networks with cooperative vectors (`LiteNN`): single layers `LinearForward`, `LinearForward_ReLU`, activations `ReLU`, `LeakyReLU`; local float arrays used only by these functions, element reads and helper functions become fp16 cooperative vectors (`-litenn_coopvec`, on by default), so a chain of layers is as fast as `MLPForward4LeakyReLU`; the whole MLP `MLPForward4LeakyReLU` (4 hidden layers), several networks in one table (`m_layers.data() + first`) | 🧪¹ | ❌ | ❌ | ❌ | 071, 072, 073, 104, 105, 112 |
-| `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`), without it an ordinary loop | 🧪 | ❌ | ❔ | 🧪 | 095 |
+| `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`), without it an ordinary loop | 🧪 | ❌ | ❌ | 🧪 | 095 |
 
 ¹ Needs `VK_NV_cooperative_vector` (NVIDIA). Not available on the GPU of the last full check; 071, 072, 073, 104, 105, 112 were checked
 separately on NVIDIA GeForce RTX 4090 (2026-12-20).
 ¹² ISPC: 026 works; 025 sorts `uint2` given by pointer from arguments of the control function, which has another layout in
 ISPC (see ¹⁰).
 ¹³ ISPC: 042 works; 054 (`InterlockedAdd3f` is not declared for ISPC) and 045 (`ReduceAdd`) fail to compile.
+¹⁶ CUDA: app 04 works; 003 (shared memory of a vector type initialized by a scalar) and 109 (locals of the control
+function) fail to compile, 102 (reduction to elements of member arrays) gives zeros.
 
 ### Data, memory and textures
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `ubo_layout` | POD members of any types and order in the UBO (padding); members of user struct types with `float3`/`float2` fields (`Camera m_cam;`): in Slang the UBO gets scalar layout | ✅ | ✅ | ❔ | 🟡¹⁴ | 009–015, 021, 111 |
-| `fp64` | `double` | ✅ | ✅ | ❔ | ✅ | 016, 017 |
-| `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ❔ | ❔ | 022, 053, 070 |
-| `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ❔ | 🟡¹⁴ | 060, 053 |
-| `buffer_reference` | Buffer device address (`-with_buffer_reference`) | ❌ | ✅ | ❔ | ❔ | 039 |
+| `ubo_layout` | POD members of any types and order in the UBO (padding); members of user struct types with `float3`/`float2` fields (`Camera m_cam;`): in Slang the UBO gets scalar layout | ✅ | ✅ | ✅ | 🟡¹⁴ | 009–015, 021, 111 |
+| `fp64` | `double` | ✅ | ✅ | ✅ | ✅ | 016, 017 |
+| `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ❌ | ❔ | 022, 053, 070 |
+| `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ✅ | 🟡¹⁴ | 060, 053 |
+| `buffer_reference` | Buffer device address (`-with_buffer_reference`) | ❌ | ✅ | ❌ | ❔ | 039 |
 | `textures` | Textures and samplers (`ITexture2D`, combined image sampler, `Image2D` + `Sampler` members); sampled `Image2D<uint32_t>` is RGBA8_UNORM on GPU; images read without sampler are sampled images (`Texture2D` / `texture2D` + `texelFetch`) | ✅ | ✅ | ❌ | 🟡⁸ | 006, 007, 008, app 14, app 15, app 20, app 31 |
 | `image_storage` | Writable images (`Image2D<T>` written by kernels) | ✅ | ✅ | ❌ | 🟡⁸ | 066, app 33 |
 | `half_textures` | Textures stored in half precision (`-halfTex 1`) | ❌ | ✅ | ❌ | ❔ | 066, app 14 |
@@ -156,7 +161,7 @@ rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS:
 | `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | ❌ | ❔ | 046, 035–038 |
 | `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ❌ | ✅ | app 16, app 17, app 36 |
 | `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ❌ | ❔ | 065 |
-| `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | ❔ | ❔ | 069, app 10, app 13 |
+| `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | ❌ | ❔ | 069, app 10, app 13 |
 | `callable_shaders` | Virtual functions as callable shaders (`-enable_callable_shaders 1`) | ❌ | ✅ | ❌ | ❌ | app 26, app 27 |
 
 ⁵ With Embree on the CPU: IPV kernels (app 18, app 36) and RTV kernels (app 07).
@@ -172,37 +177,43 @@ test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
 | `member_func` | Calling non-kernel member functions of the main class | ✅ | ✅ | ✅ | ✅ | 044, app 18 |
-| `free_func` | Free `static`/`inline` functions, forward declarations | ✅ | ✅ | ❔ | ❔ | 058 |
-| `struct_pod` | Structs of POD fields, aggregate initialization | ✅ | ✅ | ❔ | ❔ | 020 |
-| `struct_member_func` | Member functions of user structs (`const`, modifying, `static`), free functions called from them; methods not called from kernels (host-only code) are not copied to shaders | ✅ | ❌ | ❔ | ❔ | 061, 107, 108 |
-| `constructors` | Constructors of user structs, initializer lists, direct initialization `Ray ray(a, b, c);` | ✅ | ❌ | ❔ | ❔ | 040, 110 |
-| `class_access` | User types declared with `class` and access specifiers (`public:`, `private:`) | ✅ | ❔ | ❔ | ❔ | 110 |
-| `const_ref_locals` | Local constant references `const T& x = expr;` (a copy in Slang) | ✅ | ❔ | ❔ | ❔ | 110 |
-| `default_member_init` | Default member initializers of structs | ✅ | ✅ | ❔ | ❔ | 075 |
-| `ctor_params` | Constructor parameters of the main class of nested types (`Class::Mode`) passed to `Create..._Generated` | ✅ | ❔ | ❔ | ❔ | 111 |
-| `inheritance` | The main class derived from base classes (`baseClasses`) | ✅ | ✅ | ❔ | ✅ | 034, 052 |
+| `free_func` | Free `static`/`inline` functions, forward declarations | ✅ | ✅ | ✅ | ❔ | 058 |
+| `struct_pod` | Structs of POD fields, aggregate initialization | ✅ | ✅ | 🟡¹⁷ | ❔ | 020 |
+| `struct_member_func` | Member functions of user structs (`const`, modifying, `static`), free functions called from them; methods not called from kernels (host-only code) are not copied to shaders | ✅ | ❌ | 🟡¹⁸ | ❔ | 061, 107, 108 |
+| `constructors` | Constructors of user structs, initializer lists, direct initialization `Ray ray(a, b, c);` | ✅ | ❌ | ✅ | ❔ | 040, 110 |
+| `class_access` | User types declared with `class` and access specifiers (`public:`, `private:`) | ✅ | ❔ | ✅ | ❔ | 110 |
+| `const_ref_locals` | Local constant references `const T& x = expr;` (a copy in Slang) | ✅ | ❔ | ✅ | ❔ | 110 |
+| `default_member_init` | Default member initializers of structs | ✅ | ✅ | ✅ | ❔ | 075 |
+| `ctor_params` | Constructor parameters of the main class of nested types (`Class::Mode`) passed to `Create..._Generated` | ✅ | ❔ | ✅ | ❔ | 111 |
+| `inheritance` | The main class derived from base classes (`baseClasses`) | ✅ | ✅ | ✅ | ✅ | 034, 052 |
 | `kernels_in_headers` | Kernels and control functions defined in headers (inline in the class, also of base classes) | ✅ | ❔ | ❔ | ❔ | 109 |
 | `config_defines` | `defines` of the config are also defined in shaders: `#ifndef KERNEL_SLICER` blocks inside kernels (`assert`, debug code) are host-only | ✅ | ❔ | ❔ | ✅ | 109 |
-| `bool_members` | `bool` members of the class and implicit conversions to `bool` | ✅ | ✅ | ❔ | ❔ | 079 |
-| `cpp_constants` | `constexpr`, `static constexpr` locals, `INFINITY`, `std::nextafter`, C-style casts in constants | ✅ | ✅ | ❔ | ❔ | 079 |
-| `default_args` | Default arguments of functions | ✅ | ✅ | ❔ | ❔ | 079 |
-| `optional_out_ptr` | Optional output pointer parameters of functions: null arguments (`f(x, NULL)`, `float* oPdf = NULL`) and null checks in the body (`if(oPdf)`, `p != NULL`, `!p`) | ✅ | ❌ | ❔ | ❔ | 106 |
-| `enum` | `enum` constants, also nested in structs and used with qualified names (`Shape::kBoth`) | ✅ | ✅ | ❔ | ❔ | 018, 019, 110 |
-| `switch` | `switch` statements | ✅ | ✅ | ❔ | ❔ | 046, 050 |
-| `implicit_casts` | Implicit conversions between scalar types | ✅ | ✅ | ❔ | ❔ | 032 |
+| `bool_members` | `bool` members of the class and implicit conversions to `bool` | ✅ | ✅ | ✅ | ❔ | 079 |
+| `cpp_constants` | `constexpr`, `static constexpr` locals, `INFINITY`, `std::nextafter`, C-style casts in constants | ✅ | ✅ | ✅ | ❔ | 079 |
+| `default_args` | Default arguments of functions | ✅ | ✅ | ✅ | ❔ | 079 |
+| `optional_out_ptr` | Optional output pointer parameters of functions: null arguments (`f(x, NULL)`, `float* oPdf = NULL`) and null checks in the body (`if(oPdf)`, `p != NULL`, `!p`) | ✅ | ❌ | ✅ | ❔ | 106 |
+| `enum` | `enum` constants, also nested in structs and used with qualified names (`Shape::kBoth`) | ✅ | ✅ | ✅ | ❔ | 018, 019, 110 |
+| `switch` | `switch` statements | ✅ | ✅ | ✅ | ❔ | 046, 050 |
+| `implicit_casts` | Implicit conversions between scalar types | ✅ | ✅ | ✅ | ❔ | 032 |
 | `litemath` | LiteMath vectors and matrices (`float4`, `float4x4`, `dot`, ...) | ✅ | ✅ | ✅ | ✅ | 031, 043, 050 |
-| `complex` | `complex` numbers from LiteMath | ✅ | ✅ | ❔ | ❔ | 028 |
-| `std_math` | `std::min`, `std::max`, `std::abs`, `std::sqrt`, ... (as declared in `TINYSTL/`) | ✅ | ✅ | ✅ | ✅ | 061, 046 |
-| `loop_bounds` | Arbitrary start and end expressions of the thread loops | ✅ | ✅ | ❔ | ❔ | 001, 002 |
-| `loop_break` | `break` out of a loop over kernels in an RTV control function | ✅ | ✅ | ❔ | 🧪 | 067, app 03 |
-| `multi_loop` | Several consecutive thread loops in one IPV kernel | ✅ | ❌ | ❔ | ❔ | 063 |
-| `kernel_locals` | Locals declared before the thread loop, used inside it | ✅ | ❌ | ❔ | ❔ | 062 |
-| `threadlocal_array` | Local arrays, `[[threadlocal]]` for large ones | ✅ | ✅ | ❔ | ❔ | 033 |
-| `vec_data_ptr` | Passing `m_vec.data()` of member vectors to kernels | ✅ | ✅ | ❔ | ✅ | 027 |
-| `ptr_cast_args` | Pointer casts in arguments of kernel calls: `(T*)ptr`, `reinterpret_cast<const T*>(m_vec.data())`, `static_cast`; one buffer may be passed to a kernel several times with different element types (offsets are separate arguments) | ✅ | ✅ | ❔ | ✅ | 091 |
-| `local_global_ptr` | Local pointers to buffers (`const float* p = a_in + off`) | ✅ | ✅ | ❔ | 🟡 | 047, 077 |
-| `nested_global_ptr` | Pointers to buffers passed through several function calls | ✅ | ✅ | ❔ | ❔ | 074, 076 |
-| `global_ptr_copies` | Automatic copies of functions called with different buffers | ✅ | ✅ | ❔ | ❔ | 078 |
+| `complex` | `complex` numbers from LiteMath | ✅ | ✅ | ✅ | ❔ | 028 |
+| `std_math` | `std::min`, `std::max`, `std::abs`, `std::sqrt`, ... (as declared in `TINYSTL/`) | ✅ | ✅ | 🟡¹⁹ | ✅ | 061, 046 |
+| `loop_bounds` | Arbitrary start and end expressions of the thread loops | ✅ | ✅ | ✅ | ❔ | 001, 002 |
+| `loop_break` | `break` out of a loop over kernels in an RTV control function | ✅ | ✅ | ❌ | 🧪 | 067, app 03 |
+| `multi_loop` | Several consecutive thread loops in one IPV kernel | ✅ | ❌ | ❌ | ❔ | 063 |
+| `kernel_locals` | Locals declared before the thread loop, used inside it | ✅ | ❌ | ❌ | ❔ | 062 |
+| `threadlocal_array` | Local arrays, `[[threadlocal]]` for large ones | ✅ | ✅ | ✅ | ❔ | 033 |
+| `vec_data_ptr` | Passing `m_vec.data()` of member vectors to kernels | ✅ | ✅ | ✅ | ✅ | 027 |
+| `ptr_cast_args` | Pointer casts in arguments of kernel calls: `(T*)ptr`, `reinterpret_cast<const T*>(m_vec.data())`, `static_cast`; one buffer may be passed to a kernel several times with different element types (offsets are separate arguments) | ✅ | ✅ | ✅ | ✅ | 091 |
+| `local_global_ptr` | Local pointers to buffers (`const float* p = a_in + off`) | ✅ | ✅ | ✅ | 🟡 | 047, 077 |
+| `nested_global_ptr` | Pointers to buffers passed through several function calls | ✅ | ✅ | ✅ | ❔ | 074, 076 |
+| `global_ptr_copies` | Automatic copies of functions called with different buffers | ✅ | ✅ | ✅ | ❔ | 078 |
+
+¹⁷ CUDA: structs in buffers and in the UBO work (009–015, 021, 111); 020 fails to compile (`too many initializer values`
+in the copy of the struct for kernels).
+¹⁸ CUDA: 107 and 108 work; 061 fails to link: methods defined out of the struct are not copied to device code.
+¹⁹ CUDA: 043, 050 work; 061 fails (¹⁸), 046 needs ray tracing; in apps 27 and 30 `using LiteMath::floor` of the kernels
+header hides the scalar `floor(float)`.
 
 **Not supported in kernels** on any back end: recursion; calling kernels from kernels and control
 functions from control functions; `new`/`malloc`, local `std::vector` and `std::string`;
