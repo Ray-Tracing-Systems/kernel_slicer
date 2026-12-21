@@ -65,7 +65,10 @@ set(VKUTILS_SOURCE ../../vkutils/vk_utils.cpp
                    ../../vkutils/vk_descriptor_sets.cpp)
 
 if(USE_CUDA)
-  add_library(test_class_cuda STATIC test_class_generated.cu)
+  # host class: compiled by the host compiler; kernels and the runtime: by nvcc
+  list(APPEND SOURCE test_class_generated_cuda.cpp)
+  add_library(test_class_cuda STATIC test_class_generated_cuda.cu kslicer_cuda_rt.cu)
+  target_compile_options(test_class_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
   target_link_libraries(test_class_cuda PUBLIC CUDA::cudart)
   list(APPEND LIBS test_class_cuda)
 endif()

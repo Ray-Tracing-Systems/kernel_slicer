@@ -106,7 +106,10 @@ set(WKUTILS_SOURCE ../wkutils/wk_context.cpp)
 set(LIBS ${FREEIMAGE_LIBRARIES} OpenMP::OpenMP_CXX dl)
 
 if(USE_CUDA)
-  add_library(test_class_cuda STATIC test_class_cuda.cu)
+  # host class: compiled by the host compiler; kernels and the runtime: by nvcc
+  list(APPEND SOURCE test_class_cuda.cpp)
+  add_library(test_class_cuda STATIC test_class_cuda.cu kslicer_cuda_rt.cu)
+  target_compile_options(test_class_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
   target_link_libraries(test_class_cuda PUBLIC CUDA::cudart)
   list(APPEND LIBS test_class_cuda)
 elseif(USE_HIP)

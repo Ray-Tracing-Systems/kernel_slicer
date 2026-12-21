@@ -3,14 +3,10 @@
 
 #ifndef ISPC
 #include "LiteMath.h"
-#ifndef CUDA_MATH
 using namespace LiteMath;
 #endif
-#endif
 
-#if defined(USE_CUDA)
-#define _HostDevice_ __host__ __device__
-#elif defined(__HIPCC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define _HostDevice_ __host__ __device__
 #else
 #define _HostDevice_ 
