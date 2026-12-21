@@ -9,15 +9,19 @@ option(USE_CUDA   "Enable CUDA implementation" OFF)
 set(CMAKE_CXX_STANDARD 17)
 
 set(CMAKE_CUDA_STANDARD 17)
-set(CMAKE_CUDA_ARCHITECTURES all)
 
-# set(CMAKE_CUDA_FLAGS "-O")
-# if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-# set(CMAKE_CUDA_ARCHITECTURES 86)
-# endif()
 if(USE_CUDA)
+    # must be set before enable_language(CUDA); 'all' does not compile CCCL headers of CUDA 12.9;
+    # pass -DCMAKE_CUDA_ARCHITECTURES=... to build for other GPUs
+    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES native)
+    endif()
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    # every file of a CUDA build (host and device) must see the same LiteMath types: LiteMath.h switches to LiteMathCU.h
+    add_compile_definitions(CUDA_MATH USE_CUDA)
+    # LiteMath has constexpr host functions which are called from device code
+    add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
 endif()
 
 find_package(OpenMP REQUIRED)
@@ -234,17 +238,8 @@ function(add_kslicer_test exe_name)
             ${class}_generated_ds.cpp
         )
     elseif(USE_CUDA)
-        # set(CMAKE_CUDA_STANDARD 17)
-        # # set(CMAKE_CUDA_FLAGS "-O")
-
-        # if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-        # set(CMAKE_CUDA_ARCHITECTURES 86)
-        # endif()
-
-        # enable_language(CUDA)
-        # find_package(CUDAToolkit REQUIRED)
         add_library(${exe_name}_cuda STATIC)
-        target_compile_definitions(${exe_name}_cuda PUBLIC CUDA_MATH USE_CUDA CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
+        target_compile_definitions(${exe_name}_cuda PUBLIC CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
         target_sources(${exe_name}_cuda PRIVATE ${class}_generated.cu)
         target_link_libraries(${exe_name}_cuda PUBLIC CUDA::cudart)
         target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)

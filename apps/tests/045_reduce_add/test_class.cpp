@@ -1,11 +1,9 @@
 #include "test_class.h"
 #include <cmath>
 
-#ifndef CUDA_MATH
 using LiteMath::ReduceAddInit;
 using LiteMath::ReduceAddComplete;
 using LiteMath::ReduceAdd;
-#endif
 
 SimpleTest::SimpleTest() 
 {
