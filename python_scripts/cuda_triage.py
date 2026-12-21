@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """CUDA triage (temporary tool of doc/cuda_plan.md): for every folder with ktest.json run kslicer -shaderCC cuda
-(the 'cuda' variant if there is one, else the first kmake) and compile the generated .cu with nvcc -c.
+(the 'cuda' variant if there is one, else the first kmake) and compile the generated .cu with nvcc -c and the host class *_cuda.cpp with g++ -c.
 Usage: python3 python_scripts/cuda_triage.py <out dir> [prefix1,prefix2,...]; results in <out dir>/results.json and logs."""
 import os, sys, json, glob, time, re, subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -55,27 +55,37 @@ def run(folder):
         res['gen_msg'] += ' | ' + ' / '.join(tail)
       res['nvcc'] = '--'
       return res
-    cus = [f for f in glob.glob(folder + '/**/*.cu', recursive=True) if os.path.getmtime(f) >= t0 - 1 and '/build/' not in f]
+    # the newest generated kernels (*_cuda.cu) and host class (*_cuda.cpp) of this run
+    cus  = [f for f in glob.glob(folder + '/**/*_cuda.cu', recursive=True) if os.path.getmtime(f) >= t0 - 1 and '/build/' not in f]
+    cpps = [f for f in glob.glob(folder + '/**/*_cuda.cpp', recursive=True) if os.path.getmtime(f) >= t0 - 1 and '/build/' not in f]
     if not cus:
       res['nvcc'] = 'NOCU'
+      res['host'] = '--'
       return res
     cu = max(cus, key=os.path.getmtime)
     res['cu'] = os.path.relpath(cu, ROOT)
     inc = [os.path.dirname(cu), folder, ROOT + '/apps/LiteMath', ROOT + '/apps/LiteMath/external', ROOT + '/apps', ROOT + '/apps/utils',
            ROOT + '/apps/RayTracing', ROOT + '/apps/LiteScene', ROOT + '/apps/vkutils', folder + '/include']
-    ncmd = ['nvcc', '-std=c++17', '-arch=sm_89', '-c', cu, '-o', f'{OUT}/{name}.o', '-DCUDA_MATH', '-DUSE_CUDA',
-            '-DCCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING', '-Xcompiler', '-fopenmp', '--expt-relaxed-constexpr'] + sum([['-I', i] for i in inc], [])
-    log.write('\n$ ' + ' '.join(ncmd) + '\n')
-    try:
-      p = subprocess.run(ncmd, cwd=os.path.dirname(cu), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=900)
-      nout, nrc = p.stdout, p.returncode
-    except subprocess.TimeoutExpired:
-      nout, nrc = 'TIMEOUT', -1
-    log.write(nout)
-    nerrs = [l for l in nout.splitlines() if 'error' in l and 'warning' not in l]
-    res['nvcc'] = 'OK' if nrc == 0 else 'FAIL'
-    res['nvcc_errors'] = nerrs[:6]
-    res['nvcc_nerr'] = len(nerrs)
+    defs = ['-DCUDA_MATH', '-DUSE_CUDA']
+    def compile(cmd, key):
+      log.write('\n$ ' + ' '.join(cmd) + '\n')
+      try:
+        p = subprocess.run(cmd, cwd=os.path.dirname(cu), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=900)
+        out, rc = p.stdout, p.returncode
+      except subprocess.TimeoutExpired:
+        out, rc = 'TIMEOUT', -1
+      log.write(out)
+      errs = [l for l in out.splitlines() if 'error' in l and 'warning' not in l]
+      res[key] = 'OK' if rc == 0 else 'FAIL'
+      res[key + '_errors'] = errs[:6]
+      res[key + '_nerr'] = len(errs)
+    compile(['nvcc', '-std=c++17', '-arch=sm_89', '-rdc=true', '-c', cu, '-o', f'{OUT}/{name}.o', '-DCCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING',
+             '-Xcompiler', '-fopenmp', '--expt-relaxed-constexpr'] + defs + sum([['-I', i] for i in inc], []), 'nvcc')
+    if cpps:
+      cpp = max(cpps, key=os.path.getmtime)
+      compile(['g++', '-std=c++17', '-fopenmp', '-Wno-attributes', '-c', cpp, '-o', f'{OUT}/{name}_host.o'] + defs + sum([['-I', i] for i in inc], []), 'host')
+    else:
+      res['host'] = 'NOCPP'
   return res
 
 folders = sorted(set(os.path.dirname(p) for p in glob.glob(ROOT + '/apps/tests/*/ktest.json') + glob.glob(ROOT + '/apps/*/ktest.json')))
@@ -85,4 +95,5 @@ with ThreadPoolExecutor(12) as ex:
   results = list(ex.map(run, folders))
 json.dump(results, open(OUT + '/results.json', 'w'), indent=1)
 for r in results:
-  print(f"{r['gen']:4} {r['nvcc']:4} {r['name']:45} {r.get('gen_msg','')[:150]} {(r.get('nvcc_errors') or [''])[0][:200]}")
+  first = (r.get('nvcc_errors') or r.get('host_errors') or [''])[0]
+  print(f"{r['gen']:4} {r['nvcc']:4} {r.get('host', '--'):4} {r['name']:45} {r.get('gen_msg','')[:150]} {first[:200]}")

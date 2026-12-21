@@ -45,9 +45,15 @@ The same types in namespace `LiteMath` with the same constructors, methods and f
 | File | Compiler | Contents |
 |------|----------|----------|
 | `kslicer_cuda_rt.h/.cu` | host / nvcc | common for all classes (copied from `templates_cuda`): memory, copies, streams, graphs (stream capture), events with opaque handles, so the host code includes no CUDA headers |
-| `<name>_generated_kernels.h` | both | interface: copies of used structs and of the UBO in namespace `Sim_Generated_DEV` with `using LiteMath::float4; ...`; declarations of launch functions `Launch_<kernel>(stream, grid, args)` |
-| `<name>_generated.cu` | nvcc | kernels (code of `kernel*_` as it is: LiteMath constructors and functions work on device) and launch functions |
-| `<name>_generated.h/.cpp` | host | `Sim_Generated : Sim`: device buffers of members, `CommitDeviceData`, `UpdatePlainMembers` (UBO through pinned staging), control functions for CPU pointers and `<Func>Cmd(stream, ...)` for device pointers; `static_assert` that copies of structs have the layout of user structs |
+| `<name>_generated_cuda_kernels.h` | both | interface: copies of used structs, of free functions and of the UBO in namespace `Sim_Generated_DEV` with `using LiteMath::float4; ...`; declarations of launch functions `Launch_<kernel>(stream, sizeX, sizeY, sizeZ, args)` |
+| `<name>_generated_cuda.cu` | nvcc | kernels (code of `kernel*_` as it is: LiteMath constructors and functions work on device) and launch functions |
+| `<name>_generated_cuda.h/.cpp` | host | `Sim_Generated : Sim`: device buffers of members, `CommitDeviceData`, `UpdatePlainMembers` (UBO through pinned staging), control functions for CPU pointers and `<Func>Cmd(stream, ...)` for device pointers; `static_assert` that copies of structs have the layout of user structs |
+
+`_cuda` is not added if the suffix already ends with it (app 05: `-suffix _CUDA`). The UBO on device is a
+`__device__ UniformBufferObjectData* ubo` (a `__device__` global of a struct with LiteMath members is not allowed, they
+have constructors); the small kernel `kslicer_SetContext`, launched into the stream by `<Func>Cmd`, sets it to the UBO
+of the object, so stream capture records it too. Limitation: two objects of one class must not run at the same time in
+different streams.
 
 CUDA Graphs: `<Func>Cmd(stream, ...)` only puts copies and launches into the stream (as `<Func>Cmd(VkCommandBuffer)` in
 Vulkan), so `BeginCapture(stream); sim->StepCmd(stream, ...); graph = EndCapture(stream);` makes a graph of the control
@@ -73,9 +79,34 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (triage of 2026-12-21)
+## Current state (triage of 2026-12-22, after stage 2)
 
-The CUDA back end now: one template `templates_cuda/gen_class.cu` with the host class and the kernels in one `.cu`,
+All 142 folders checked with [python_scripts/cuda_triage.py](../python_scripts/cuda_triage.py) (kslicer `-shaderCC cuda`
+with the first config, then `nvcc -rdc=true -c` of the generated `.cu` and `g++ -c` of the generated host `.cpp`, both
+with `-DCUDA_MATH -DUSE_CUDA`): **66 compile completely** (before stage 2: 10 `.cu`); 33 stop in kslicer (32 with
+the error of stage 1 for graphics pipeline, textures and ray tracing; 095: block expansion with LiteNN); 35 fail in nvcc;
+8 fail only in the host `.cpp`. Causes of the remaining failures, by the first error:
+
+| # | Cause | Tests |
+|---|-------|-------|
+| C2 | RTV: thread index (`tid`, `tidX`) declared twice (the loop variable of the control function and of the kernel) | 051, 067, apps 01-03, 21 (stage 8 for megakernel) |
+| C3 | setters: `type name is not allowed`; 005: `m_out_product` undefined | 004, 005, 032, 057 |
+| C4 | locals of control functions used in kernels are lost (`invGamma`, `scale`) | 062, 063, 109 |
+| C5 | scan, sort: `std::exclusive_scan` is left in host code | 023, 024 |
+| C7 | composition, virtual functions: `m_pRayTraceImpl_*`, `Evaluate`, `IMaterial`, `IShape`, `AllBufferReferences` undefined | 018, 026, 039, 069, 099, 100, apps 10, 13, 26 |
+| C8 | fp16: `half_float::half` operators are host only | 053 |
+| C11 | hash map: `device_vector` has no `find` | 055, 056 |
+| C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h` | 071-073, 104, 105, 112 |
+| C14 | block expansion: kernel called without the launch of a block (`invalid use of member function`) | 030, 092-094, 096, 097 |
+| C15 | reductions: shared memory of a vector type initialized by a scalar (`float4 = FLT_MAX`, 003); `WarpReduceSum` for a type without overload (app 09) | 003, app 09 |
+| C16 | `using LiteMath::floor` hides the scalar `::floor(float)` (LiteMath has only vector overloads) | apps 27, 30 |
+| C13 | test-specific: `too many initializer values` | 020 |
+
+C1, C6, C9, C10 and F of the previous triage are fixed by the new generator.
+
+## Previous state (triage of 2026-12-21)
+
+The CUDA back end then: one template `templates_cuda/gen_class.cu` with the host class and the kernels in one `.cu`,
 old `LiteMathCU.h` on CUDA built-in types. CUDA builds of tests already define `CUDA_MATH` for the host files too
 (`add_kslicer_test` and the `CMakeLists.txt` of apps 04, 05, 08), so the layouts in the `.cu` and in the rest of the
 program were the same; the problem of the old header is that user code (constructors, namespace `LiteMath`,
@@ -136,6 +167,8 @@ Done (see Progress).
    them from `features.md`, where they are ❌ for CUDA.
 
 ### Stage 2. New generated code
+
+Done (see Progress).
 
 `templates_cuda/` and `tr_host_cuda.cpp`/`shaders_cuda.cpp` produce the files of the target design:
 
@@ -239,3 +272,17 @@ generator should keep `hip` working where it is cheap: the runtime wrapper maps 
   - 045: `#ifndef CUDA_MATH` workaround in `test_class.cpp` removed.
   - ktest `cuda`: 044, 045, apps 04, 08 pass; app 05 fails to build until stage 2 (`clamp` in the global namespace
     of the old `.cu`).
+- 2026-12-22: stage 2 done. New templates `templates_cuda/kslicer_cuda_rt.h/.cu`, `gen_kernels.h`, `gen_class.cu`
+  (kernels only), `gen_host.h/.cpp`; `tr_host_cuda.cpp` renders them.
+  - kslicer parses with `CUDA_MATH` for the CUDA back end (clang sees `LiteMathCU.h`: the host layout and the names);
+    `include/` is processed as for Slang (declarations are copied to the kernels header).
+  - Kernels header: early config and user macros before `LiteMath.h` (`HALFFLOAT`), using-declarations of the names of
+    namespace `LiteMath` taken from the AST (without names declared by the user or defined as macros), used structs
+    with `KSLICER_DEV` before methods and free functions in source order, UBO with `device_vector` of vector members.
+  - Host: control functions for CPU pointers (allocation, copies, `<Func>Cmd`, events), `<Func>Cmd(stream, ...)`,
+    `<Func>Body`, kernel methods as launches (no `override`: C1), `memcpy` and `ReduceAdd*` of control functions
+    rewritten to stream calls; `static_assert` of `sizeof`/`alignof`/`offsetof` of shared structs.
+  - Tests: `add_kslicer_test` and the `CMakeLists.txt` of 045, apps 04, 05, 08 build the new files; `BasicLogic.h` of
+    apps 05, 28: `_HostDevice_` by `__CUDACC__`/`__HIPCC__`.
+  - ktest `cuda`: 044, 045, apps 04, 05, 08 pass, `compute-sanitizer`: 0 errors. Triage: 66 of 142 compile (see
+    Current state).
