@@ -3,12 +3,19 @@
 
 #include "test_class.h"
 #include "ArgParser.h"
+#ifdef USE_VULKAN
 #include "vk_context.h"
+#endif
 #define JSON_LOG_IMPLEMENTATION
 #include "JSONLog.hpp"
 
+#ifdef USE_VULKAN
 std::shared_ptr<TestClass> CreateTestClass_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures TestClass_Generated_ListRequiredDeviceFeatures();
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -18,6 +25,12 @@ int main(int argc, const char** argv)
   std::vector<uint32_t> out(count);
 
   std::shared_ptr<TestClass> pImpl;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestClass_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     auto features = TestClass_Generated_ListRequiredDeviceFeatures();
@@ -25,13 +38,16 @@ int main(int argc, const char** argv)
     pImpl = CreateTestClass_Generated(ctx, count);
   }
   else
+  #endif
     pImpl = std::make_shared<TestClass>();
 
   pImpl->CommitDeviceData();
   pImpl->RunBlock(count, out.data());
   pImpl.reset();
+  #ifdef USE_VULKAN
   if(onGPU)
     vk_utils::globalContextDestroy();
+  #endif
 
   for(uint32_t i = 0; i < count; i++)
   {

@@ -1,6 +1,7 @@
 {
     "variants": [
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
-        {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json", "skip": "member functions of structs are not supported in GLSL (struct_member_func)"}
+        {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json", "skip": "member functions of structs are not supported in GLSL (struct_member_func)"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

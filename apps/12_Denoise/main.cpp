@@ -13,8 +13,13 @@
 bool LoadHDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<float>& a_data);   // defined in imageutils.cpp
 bool LoadLDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<int32_t>& a_data); // defined in imageutils.cpp
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<Denoise> CreateDenoise_Generated(const int w, const int h, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<Denoise> CreateDenoise_Generated(const int w, const int h);
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<Denoise> CreateDenoise_ISPC(const int w, const int h);
 #endif
@@ -96,12 +101,18 @@ int main(int argc, const char** argv)
   bool onGPU  = args.hasOption("--gpu");
   bool isISPC = args.hasOption("--ispc");
   std::shared_ptr<Denoise> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateDenoise_Generated(w, h);
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto ctx = vk_utils::globalContextGet(enableValidationLayers, a_preferredDeviceId);
     pImpl    = CreateDenoise_Generated(w, h, ctx, w*h);
   }
+  #endif
   #ifdef USE_ISPC
   else if(isISPC)
     pImpl = CreateDenoise_ISPC(w,h);

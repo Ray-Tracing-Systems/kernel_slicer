@@ -2,6 +2,8 @@
     "variants": [
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json",
-         "skip": "several thread loops in one kernel are supported only by Slang back-end (found 2026-11-05)"}
+         "skip": "several thread loops in one kernel are supported only by Slang back-end (found 2026-11-05)"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: locals of the control function used in the kernel are lost (identifier is undefined), see doc/cuda_plan.md (C4) (found 2026-12-22)"}
     ]
 }

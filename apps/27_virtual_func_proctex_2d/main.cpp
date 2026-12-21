@@ -11,9 +11,14 @@
 #include "render2d.h"
 #include "Image2d.h"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<ProcRender2D> CreateProcRender2D_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures ProcRender2D_Generated_ListRequiredDeviceFeatures();
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<ProcRender2D> CreateProcRender2D_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -31,6 +36,12 @@ int main(int argc, const char** argv)
 
   std::shared_ptr<ProcRender2D> pImpl = nullptr;
 
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateProcRender2D_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -39,6 +50,7 @@ int main(int argc, const char** argv)
     pImpl         = CreateProcRender2D_Generated(ctx, w*h);
   }
   else
+  #endif
     pImpl = std::make_shared<ProcRender2D>();
 
   pImpl->CommitDeviceData();
@@ -95,6 +107,8 @@ int main(int argc, const char** argv)
   } 
   
   pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();
+  #endif
   return 0;
 }

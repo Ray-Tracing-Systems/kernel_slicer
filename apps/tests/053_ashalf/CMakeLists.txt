@@ -2,6 +2,7 @@ cmake_minimum_required (VERSION 3.8)
 project (test)
 
 option(USE_VULKAN "Build with Vulkan" ON)
+option(USE_CUDA   "Enable CUDA implementation (instead of Vulkan)" OFF)
 
 # get rid of annoying MSVC warnings.
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
@@ -48,6 +49,10 @@ if(USE_VULKAN)
                  ../../vkutils/vk_descriptor_sets.cpp)
 else()
   add_executable(testapp main.cpp test_class.cpp)
+endif()
+if(USE_CUDA)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../../kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp test_class_generated_cuda)
 endif()
 
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

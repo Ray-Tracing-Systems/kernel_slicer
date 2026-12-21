@@ -13,6 +13,9 @@
 std::shared_ptr<InlineFuncs> CreateInlineFuncs_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures InlineFuncs_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<InlineFuncs> CreateInlineFuncs_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -29,6 +32,11 @@ int main(int argc, const char** argv)
   ArgParser args(argc, argv);
 
   bool onGPU = args.hasOption("--gpu");
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateInlineFuncs_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

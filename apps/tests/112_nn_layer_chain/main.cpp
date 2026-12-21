@@ -16,6 +16,9 @@
 std::shared_ptr<NNChain> CreateNNChain_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures NNChain_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<NNChain> CreateNNChain_Generated();
+#endif
 
 static std::vector<float> Flatten(const std::vector<float4>& a_data)
 {
@@ -52,6 +55,11 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
   if(args.hasOption("--validation"))
     enableValidationLayers = true;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateNNChain_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

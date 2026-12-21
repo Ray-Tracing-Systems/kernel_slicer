@@ -5,6 +5,8 @@
         {"name": "glsl",     "backend": "glsl",  "kmake": "kmake.json"},
         {"name": "ispc",     "backend": "ispc",  "kmake": "kmake.json"},
         {"name": "ispc_st",  "backend": "ispc",  "kmake": "kmake.json", "options": {"-ispc_threads": 1}},
-        {"name": "ispc_omp", "backend": "ispc",  "kmake": "kmake.json", "options": {"-ispc_threads": 2}}
+        {"name": "ispc_omp", "backend": "ispc",  "kmake": "kmake.json", "options": {"-ispc_threads": 2}},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: block expansion kernels are not supported (invalid use of member function), see doc/cuda_plan.md (C14) (found 2026-12-22)"}
     ]
 }

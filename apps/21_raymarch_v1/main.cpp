@@ -5,7 +5,9 @@
 #include "ArgParser.h"
 //#include "raymarch_ispc.h"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
+#endif
 
 std::vector<float> voxel_sphere(LiteMath::int3 resolution, float radius)
 {
@@ -26,7 +28,12 @@ std::vector<float> voxel_sphere(LiteMath::int3 resolution, float radius)
 
   return result;
 }
+#ifdef USE_VULKAN
 std::shared_ptr<RayMarcher> CreateRayMarcher_Generated(uint32_t a_width, uint32_t a_height, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<RayMarcher> CreateRayMarcher_Generated(uint32_t a_width, uint32_t a_height);
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -43,12 +50,19 @@ int main(int argc, const char** argv)
 #endif
   std::shared_ptr<RayMarcher> pMarcher = nullptr;
 
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pMarcher = CreateRayMarcher_Generated(WIDTH, HEIGHT);
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     auto ctx = vk_utils::globalContextGet(enableValidationLayers, deviceId);
     pMarcher = CreateRayMarcher_Generated( WIDTH, HEIGHT, ctx, WIDTH*HEIGHT);
   }
   else
+  #endif
     pMarcher = std::make_shared<RayMarcher>(WIDTH, HEIGHT);
 
 

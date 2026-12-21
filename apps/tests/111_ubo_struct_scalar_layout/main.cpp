@@ -13,6 +13,9 @@
 std::shared_ptr<UBOStructs> CreateUBOStructs_Generated(UBOStructs::Mode a_mode, float a_scale, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures UBOStructs_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<UBOStructs> CreateUBOStructs_Generated(UBOStructs::Mode a_mode, float a_scale);
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<UBOStructs> CreateUBOStructs_ISPC(UBOStructs::Mode a_mode, float a_scale);
 #endif
@@ -35,6 +38,11 @@ int main(int argc, const char** argv)
   bool onISPC = args.hasOption("--ispc");
   if(args.hasOption("--validation"))
     enableValidationLayers = true;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateUBOStructs_Generated(UBOStructs::kMul, 1.5f);
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

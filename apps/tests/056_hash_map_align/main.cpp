@@ -15,6 +15,9 @@
 std::shared_ptr<HashMapAlign> CreateHashMapAlign_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures HashMapAlign_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<HashMapAlign> CreateHashMapAlign_Generated();
+#endif
 
 static inline uint32_t PseudoRandom(uint32_t i) // LCG step from iteration number with high bits mixed into low ones
 {
@@ -52,6 +55,11 @@ int main(int argc, const char** argv)
     queries[i] = (i % 2 == 0) ? keys[PseudoRandom(i) % KEYS_NUM] : UniqueKey(KEYS_NUM + i);
 
   bool onGPU = args.hasOption("--gpu");
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateHashMapAlign_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

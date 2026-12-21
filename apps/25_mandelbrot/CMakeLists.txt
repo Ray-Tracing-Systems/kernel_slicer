@@ -7,6 +7,7 @@ set (CMAKE_CXX_STANDARD 17)
 
 option(USE_VULKAN "Enable Vulkan code" ON)
 option(USE_ISPC   "Enable ISPC code" OFF)
+option(USE_CUDA   "Enable CUDA implementation (instead of Vulkan)" OFF)
 option(USE_WGPU   "Enable WGPU code" OFF)
 
 include_directories(".")
@@ -96,6 +97,10 @@ if(USE_WGPU)
 endif()
 
 add_executable(testapp ${SOURCE})
+if(USE_CUDA)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp mandelbrot_generated_cuda)
+endif()
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC ${LINK} OpenMP::OpenMP_CXX dl)
 if(USE_WGPU)

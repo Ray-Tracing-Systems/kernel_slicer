@@ -13,6 +13,9 @@
 #include "vk_context.h"
 std::shared_ptr<Histogram> CreateHistogram_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Histogram> CreateHistogram_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<Histogram> CreateHistogram_ISPC();
 #endif
@@ -36,6 +39,11 @@ int main(int argc, const char** argv)
   const uint MAX_SIZE = 1u << 24;
 
   std::shared_ptr<Histogram> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateHistogram_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

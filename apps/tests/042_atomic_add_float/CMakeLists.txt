@@ -3,6 +3,7 @@ project (test_042)
 
 option(USE_VULKAN "Enable Vulkan implementation" ON)
 option(USE_ISPC   "Enable ISPC implementation (instead of Vulkan), run z_build_ispc.sh first" OFF)
+option(USE_CUDA   "Enable CUDA implementation (instead of Vulkan)" OFF)
 set(APPS "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
@@ -34,5 +35,9 @@ elseif(USE_VULKAN)
 endif()
 
 add_executable(testapp ${MAIN_SOURCE})
+if(USE_CUDA)
+  include(${APPS}/kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp test_class_generated_cuda)
+endif()
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC ${LIBS})

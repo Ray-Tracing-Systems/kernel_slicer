@@ -4,7 +4,9 @@ project (test)
 # get rid of annoying MSVC warnings.
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
 set (CMAKE_CXX_STANDARD 17)
+option(USE_VULKAN "Enable Vulkan code" ON)
 option(USE_ISPC "Enable ISPC code" OFF)
+option(USE_CUDA "Enable CUDA code (instead of Vulkan)" OFF)
 
 include_directories(".")
 if(WIN32)
@@ -48,9 +50,16 @@ set(VKUTILS_SOURCE ../vkutils/vk_utils.cpp
                    ../vkutils/vk_descriptor_sets.cpp
                    ../vkutils/ray_tracing/vk_rt_utils.cpp)     
 
-add_executable(testapp ${MAIN_SOURCE}
-                       ${VKGEN_SOURCE}
-                       ${VKUTILS_SOURCE})
+set(SOURCE ${MAIN_SOURCE})
+if(USE_VULKAN)
+  add_compile_definitions(USE_VULKAN)
+  list(APPEND SOURCE ${VKGEN_SOURCE} ${VKUTILS_SOURCE})
+endif()
+add_executable(testapp ${SOURCE})
+if(USE_CUDA)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp render2d_generated_cuda)
+endif()
 
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} ${FREEIMAGE_LIBRARIES} OpenMP::OpenMP_CXX volk dl)

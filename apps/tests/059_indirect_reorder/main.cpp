@@ -13,6 +13,9 @@
 std::shared_ptr<IndirectReorder> CreateIndirectReorder_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures IndirectReorder_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<IndirectReorder> CreateIndirectReorder_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<IndirectReorder> CreateIndirectReorder_ISPC();
 #endif
@@ -33,6 +36,11 @@ int main(int argc, const char** argv)
 
   bool onGPU = args.hasOption("--gpu");
   bool onISPC = args.hasOption("--ispc");
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateIndirectReorder_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

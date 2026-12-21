@@ -7,8 +7,13 @@
 #include "Image2d.h"
 #include "ArgParser.h"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<TestClass> CreateTestClass_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -23,6 +28,12 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
 
   std::shared_ptr<TestClass> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestClass_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -30,6 +41,7 @@ int main(int argc, const char** argv)
     pImpl = CreateTestClass_Generated(ctx, WIN_WIDTH*WIN_HEIGHT);
   }
   else
+  #endif
     pImpl = std::make_shared<TestClass>();
   
   pImpl->CommitDeviceData();
@@ -50,6 +62,8 @@ int main(int argc, const char** argv)
   
   pImpl = nullptr;
   
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();
+  #endif
   return 0;
 }

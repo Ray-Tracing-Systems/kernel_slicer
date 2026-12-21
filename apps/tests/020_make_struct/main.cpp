@@ -9,9 +9,14 @@
 #define JSON_LOG_IMPLEMENTATION
 #include "JSONLog.hpp"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<TestClass> CreateTestClass_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures TestClass_Generated_ListRequiredDeviceFeatures();
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -28,6 +33,12 @@ int main(int argc, const char** argv)
 
   bool onGPU = args.hasOption("--gpu");
   
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestClass_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -36,6 +47,7 @@ int main(int argc, const char** argv)
     pImpl = CreateTestClass_Generated(ctx, array.size());
   }
   else
+  #endif
     pImpl = std::make_shared<TestClass>();
 
   std::string backendName = onGPU ? "gpu" : "cpu";
@@ -59,6 +71,8 @@ int main(int argc, const char** argv)
   JSONLog::saveToFile("zout_"+backendName+".json");
   
   pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();  
+  #endif
   return 0;
 }

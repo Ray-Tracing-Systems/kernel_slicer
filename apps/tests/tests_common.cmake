@@ -11,17 +11,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CUDA_STANDARD 17)
 
 if(USE_CUDA)
-    # must be set before enable_language(CUDA); 'all' does not compile CCCL headers of CUDA 12.9;
-    # pass -DCMAKE_CUDA_ARCHITECTURES=... to build for other GPUs
-    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-        set(CMAKE_CUDA_ARCHITECTURES native)
-    endif()
-    enable_language(CUDA)
-    find_package(CUDAToolkit REQUIRED)
-    # every file of a CUDA build (host and device) must see the same LiteMath types: LiteMath.h switches to LiteMathCU.h
-    add_compile_definitions(CUDA_MATH USE_CUDA)
-    # LiteMath has constexpr host functions which are called from device code
-    add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
+    include(${CMAKE_CURRENT_LIST_DIR}/../kslicer_cuda.cmake)
 endif()
 
 find_package(OpenMP REQUIRED)
@@ -238,23 +228,9 @@ function(add_kslicer_test exe_name)
             ${class}_generated_ds.cpp
         )
     elseif(USE_CUDA)
-        add_library(${exe_name}_cuda STATIC)
-        target_compile_definitions(${exe_name}_cuda PUBLIC CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
-        # host class: compiled by the host compiler; kernels and the runtime: by nvcc (see templates_cuda/)
-        target_sources(${exe_name} PRIVATE ${class}_generated_cuda.cpp)
-        target_sources(${exe_name}_cuda PRIVATE ${class}_generated_cuda.cu kslicer_cuda_rt.cu)
-        target_link_libraries(${exe_name}_cuda PUBLIC CUDA::cudart)
+        # host class: compiled by the host compiler; kernels and the runtime: by nvcc (see apps/kslicer_cuda.cmake)
+        kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
         target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
-
-        if(MSVC)
-            target_compile_options(${exe_name}_cuda PRIVATE -Xcompiler="/Zc:preprocessor")
-        endif()
-
-        # set_target_properties(${exe_name}_cuda PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-        target_link_libraries(${exe_name} PRIVATE ${exe_name}_cuda)
-
-        # get_target_property(x CUDA::cudart MSVC_RUNTIME_LIBRARY)
-        # message(STATUS "x = ${x}")
     endif()
 
     target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external)

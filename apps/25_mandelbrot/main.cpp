@@ -23,6 +23,9 @@ std::shared_ptr<Mandelbrot> CreateMandelbrot_WGPU(wk_utils::WulkanContext a_ctx,
 #ifdef USE_ISPC
 std::shared_ptr<Mandelbrot> CreateMandelbrot_ISPC(); 
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Mandelbrot> CreateMandelbrot_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -50,6 +53,10 @@ int main(int argc, const char** argv)
     auto ctx      = wk_utils::globalContextInit(features);
     pImpl         = CreateMandelbrot_WGPU(ctx, w*h);
   }
+  #endif
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateMandelbrot_Generated();
   #endif
   #ifdef USE_ISPC
   if(isISPC)

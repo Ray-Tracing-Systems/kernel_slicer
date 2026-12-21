@@ -14,6 +14,9 @@
 std::shared_ptr<TestClass> CreateTestClass_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures TestClass_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -32,6 +35,11 @@ int main(int argc, const char** argv)
   
   if(args.hasOption("--validation"))
     enableValidationLayers = true;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestClass_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

@@ -2,6 +2,8 @@
     "variants": [
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json", "megakernel": true},
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true,
-         "skip": "virtual functions hierarchies are implemented only in GLSL back-end (undefined identifier IMaterial) (found 2026-11-05)"}
+         "skip": "virtual functions hierarchies are implemented only in GLSL back-end (undefined identifier IMaterial) (found 2026-11-05)"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: virtual functions are not supported (interface type is undefined in kernels), see doc/cuda_plan.md (C7) (found 2026-12-22)"}
     ]
 }

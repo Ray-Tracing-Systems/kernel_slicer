@@ -17,6 +17,9 @@
 std::shared_ptr<BatchMLP> CreateBatchMLP_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures BatchMLP_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<BatchMLP> CreateBatchMLP_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<BatchMLP> CreateBatchMLP_ISPC();
 #endif
@@ -49,6 +52,11 @@ int main(int argc, const char** argv)
   const uint MAX_SIZE = std::max(bench, 100003u);
 
   std::shared_ptr<BatchMLP> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateBatchMLP_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

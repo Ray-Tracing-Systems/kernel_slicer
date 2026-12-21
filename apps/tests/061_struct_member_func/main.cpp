@@ -14,6 +14,9 @@
 std::shared_ptr<StructMembers> CreateStructMembers_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures StructMembers_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<StructMembers> CreateStructMembers_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -36,6 +39,11 @@ int main(int argc, const char** argv)
   ArgParser args(argc, argv);
 
   bool onGPU = args.hasOption("--gpu");
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateStructMembers_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

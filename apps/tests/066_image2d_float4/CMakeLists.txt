@@ -4,6 +4,7 @@ project (test)
 # get rid of annoying MSVC warnings.
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
 option(USE_VULKAN "Enable Vulkan implementation" ON)
+option(USE_CUDA   "Enable CUDA implementation (instead of Vulkan)" OFF)
 
 set (CMAKE_CXX_STANDARD 17)
 
@@ -59,4 +60,9 @@ add_executable(testapp main.cpp
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} OpenMP::OpenMP_CXX)
 endif()                       
+
+if(USE_CUDA)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../../kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp test_class_generated_cuda)
+endif()
 

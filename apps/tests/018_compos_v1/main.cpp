@@ -16,6 +16,9 @@ vk_utils::VulkanDeviceFeatures TestClass_Generated_ListRequiredDeviceFeatures();
 #ifdef USE_ISPC
 std::shared_ptr<TestClass> CreateTestClass_ISPC(int w, int h);
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated(int w, int h);
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -43,6 +46,10 @@ int main(int argc, const char** argv)
   #ifdef USE_ISPC
   if(onISPC)
     pImpl = CreateTestClass_ISPC(WIN_WIDTH, WIN_HEIGHT);
+  #endif
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestClass_Generated(WIN_WIDTH, WIN_HEIGHT);
   #endif
   else
     pImpl = std::make_shared<TestClass>(WIN_WIDTH, WIN_HEIGHT);

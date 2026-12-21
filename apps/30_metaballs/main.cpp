@@ -17,6 +17,9 @@ vk_utils::VulkanDeviceFeatures Metaballs_Generated_ListRequiredDeviceFeatures();
 #ifdef USE_ISPC
 std::shared_ptr<Metaballs> CreateMetaballs_ISPC();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Metaballs> CreateMetaballs_Generated();
+#endif
 
 static std::shared_ptr<Metaballs> MakeImpl(bool onGPU, bool onISPC, int w, int h, bool enableValidationLayers, int deviceId)
 {
@@ -32,7 +35,9 @@ static std::shared_ptr<Metaballs> MakeImpl(bool onGPU, bool onISPC, int w, int h
   }
   else if(onGPU)
   {
-    #ifdef USE_VULKAN
+    #if defined(USE_CUDA)
+    pImpl = CreateMetaballs_Generated();
+    #elif defined(USE_VULKAN)
     auto features = Metaballs_Generated_ListRequiredDeviceFeatures();
     auto ctx      = vk_utils::globalContextInit(features, enableValidationLayers, deviceId);
     pImpl         = CreateMetaballs_Generated(ctx, size_t(w)*size_t(h));

@@ -13,6 +13,9 @@
 std::shared_ptr<ArrayReduction> CreateArrayReduction_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures ArrayReduction_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<ArrayReduction> CreateArrayReduction_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -33,7 +36,9 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
   if(onGPU)
   {
-    #ifdef USE_VULKAN
+    #if defined(USE_CUDA)
+    pImpl = CreateArrayReduction_Generated();
+    #elif defined(USE_VULKAN)
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto devFeatures = ArrayReduction_Generated_ListRequiredDeviceFeatures();
     auto ctx         = vk_utils::globalContextInit(devFeatures, enableValidationLayers, a_preferredDeviceId);

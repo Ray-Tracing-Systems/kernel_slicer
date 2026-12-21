@@ -11,8 +11,13 @@
 
 bool LoadHDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<float>& a_data); // defined in imageutils.cpp
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<ReinhardTM> CreateReinhardTM_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated); 
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<ReinhardTM> CreateReinhardTM_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<ReinhardTM> CreateReinhardTM_ISPC();
 #endif
@@ -35,11 +40,17 @@ int main(int argc, const char** argv)
   bool isISPC = args.hasOption("--ispc");
 
   std::shared_ptr<ReinhardTM> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateReinhardTM_Generated();
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     auto ctx   = vk_utils::globalContextGet(false, 0);
     pImpl = CreateReinhardTM_Generated(ctx, w*h);
   }
+  #endif
   #ifdef USE_ISPC
   else if(isISPC)
     pImpl = CreateReinhardTM_ISPC();

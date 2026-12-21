@@ -2,6 +2,8 @@
     "variants": [
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true},
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json", "options": {"-pattern": "rtv"}, "megakernel": true},
-        {"name": "ispc", "backend": "ispc", "kmake": "kmake.json", "options": {"-ispc_process_include": 1}, "megakernel": true}
+        {"name": "ispc", "backend": "ispc", "kmake": "kmake.json", "options": {"-ispc_process_include": 1}, "megakernel": true},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: ray tracing is not supported yet (stage 9 of doc/cuda_plan.md) (found 2026-12-22)"}
     ]
 }

@@ -25,6 +25,9 @@ static bool Has16BitStorageRequest(const vk_utils::VulkanDeviceFeatures& a_featu
   return false;
 }
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Storage16> CreateStorage16_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<Storage16> CreateStorage16_ISPC();
 #endif
@@ -55,6 +58,11 @@ int main(int argc, const char** argv)
   bool onISPC = args.hasOption("--ispc");
   if(args.hasOption("--validation"))
     enableValidationLayers = true;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateStorage16_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

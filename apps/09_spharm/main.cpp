@@ -12,8 +12,13 @@
 #define JSON_LOG_IMPLEMENTATION
 #include "JSONLog.hpp"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<SphHarm> CreateSphHarm_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated); 
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<SphHarm> CreateSphHarm_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<SphHarm> CreateSphHarm_ISPC();
 #endif
@@ -38,12 +43,18 @@ int main(int argc, const char** argv)
   bool onGPU  = args.hasOption("--gpu");
   bool onISPC = args.hasOption("--ispc");
   std::shared_ptr<SphHarm> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateSphHarm_Generated();
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto ctx = vk_utils::globalContextGet(enableValidationLayers, a_preferredDeviceId);
     pImpl = CreateSphHarm_Generated(ctx, inputImageData.size());
   }
+  #endif
   #ifdef USE_ISPC
   else if(onISPC)
     pImpl = CreateSphHarm_ISPC();

@@ -11,8 +11,13 @@
 
 bool LoadHDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<float>& a_data); // defined in imageutils.cpp
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<ToneMapping> CreateToneMapping_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated); 
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<ToneMapping> CreateToneMapping_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -38,6 +43,12 @@ int main(int argc, const char** argv)
 
   bool onGPU = args.hasOption("--gpu");
   std::shared_ptr<ToneMapping> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateToneMapping_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -45,6 +56,7 @@ int main(int argc, const char** argv)
     pImpl    = CreateToneMapping_Generated(ctx, w*h);
   }
   else
+  #endif
     pImpl = std::make_shared<ToneMapping>();
 
   std::vector<uint> ldrData(w*h);
@@ -65,6 +77,8 @@ int main(int argc, const char** argv)
   std::cout << "IPTcompress(ovrh) = " << timings[3]              << " ms " << std::endl;
   
   pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();  
+  #endif
   return 0;
 }

@@ -14,6 +14,9 @@
 #include "vk_context.h"
 std::shared_ptr<Base> CreateDerived_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated); 
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Base> CreateDerived_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<Derived> CreateDerived_ISPC();
 #endif
@@ -34,6 +37,11 @@ int main(int argc, const char** argv)
 
   std::shared_ptr<Base> pImpl = nullptr;
   
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateDerived_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

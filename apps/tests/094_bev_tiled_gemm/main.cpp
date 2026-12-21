@@ -14,6 +14,9 @@
 #include "vk_context.h"
 std::shared_ptr<TiledGemm> CreateTiledGemm_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<TiledGemm> CreateTiledGemm_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<TiledGemm> CreateTiledGemm_ISPC();
 #endif
@@ -48,6 +51,11 @@ int main(int argc, const char** argv)
   const uint bench  = args.getOptionValue<int>("--bench", 1024);
 
   std::shared_ptr<TiledGemm> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTiledGemm_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

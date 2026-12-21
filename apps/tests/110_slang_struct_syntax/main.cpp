@@ -13,6 +13,9 @@
 std::shared_ptr<StructSyntax> CreateStructSyntax_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures StructSyntax_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<StructSyntax> CreateStructSyntax_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<StructSyntax> CreateStructSyntax_ISPC();
 #endif
@@ -35,6 +38,11 @@ int main(int argc, const char** argv)
   bool onISPC = args.hasOption("--ispc");
   if(args.hasOption("--validation"))
     enableValidationLayers = true;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateStructSyntax_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

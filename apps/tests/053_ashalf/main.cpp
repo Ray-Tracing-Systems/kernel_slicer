@@ -16,6 +16,9 @@
 std::shared_ptr<Test2D> CreateTest2D_Generated(size_t a_size, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures Test2D_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Test2D> CreateTest2D_Generated(size_t a_size);
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -32,6 +35,11 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu"); 
 
   std::shared_ptr<Test2D> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTest2D_Generated(size);
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

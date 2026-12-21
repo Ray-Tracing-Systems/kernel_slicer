@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(raymarch_sample)
+option(USE_VULKAN "Enable Vulkan implementation" ON)
+option(USE_CUDA   "Enable CUDA implementation (instead of Vulkan)" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -53,11 +55,20 @@ set(UTILS_SRC   ../vkutils/geom/cmesh.cpp
 #        DATA_FILES ${DATA_FILES}
 #        )
 
-add_executable(testapp ${UTILS_SRC} main.cpp
-                               raymarch.cpp
-                               ../LiteMath/Image2d.cpp
-                               raymarch_generated.cpp
-                               raymarch_generated_ds.cpp
-                               raymarch_generated_init.cpp)
+set(SOURCE main.cpp
+           raymarch.cpp
+           ../LiteMath/Image2d.cpp)
+if(USE_VULKAN)
+  add_compile_definitions(USE_VULKAN)
+  list(APPEND SOURCE ${UTILS_SRC}
+                     raymarch_generated.cpp
+                     raymarch_generated_ds.cpp
+                     raymarch_generated_init.cpp)
+endif()
+add_executable(testapp ${SOURCE})
+if(USE_CUDA)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp raymarch_generated_cuda)
+endif()
 
 target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} volk dl)

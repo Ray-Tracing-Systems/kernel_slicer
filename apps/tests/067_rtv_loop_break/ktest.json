@@ -3,6 +3,8 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true},
         {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json", "megakernel": true},
         {"name": "ispc",  "backend": "ispc",  "kmake": "kmake.json", "megakernel": true},
-        {"name": "ispc_small_chunks", "backend": "ispc", "kmake": "kmake.json", "megakernel": true, "options": {"-ispc_wave_chunk": 64, "-ispc_mega_chunk": 7}}
+        {"name": "ispc_small_chunks", "backend": "ispc", "kmake": "kmake.json", "megakernel": true, "options": {"-ispc_wave_chunk": 64, "-ispc_mega_chunk": 7}},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: RTV kernel declares the thread index twice (\"tid\" has already been declared), see doc/cuda_plan.md (C2) (found 2026-12-22)"}
     ]
 }

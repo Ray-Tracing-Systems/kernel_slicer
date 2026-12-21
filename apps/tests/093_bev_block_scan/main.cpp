@@ -14,6 +14,9 @@
 #include "vk_context.h"
 std::shared_ptr<BlockScan> CreateBlockScan_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<BlockScan> CreateBlockScan_Generated();
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<BlockScan> CreateBlockScan_ISPC();
 #endif
@@ -35,6 +38,11 @@ int main(int argc, const char** argv)
   const int  runs   = args.getOptionValue<int>("--runs", 4);
 
   std::shared_ptr<BlockScan> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateBlockScan_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

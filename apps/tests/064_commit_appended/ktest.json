@@ -1,6 +1,8 @@
 {
     "variants": [
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
-        {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"}
+        {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: main.cpp uses hand-written Vulkan code (not converted), see doc/cuda_plan.md (stage 3) (found 2026-12-22)"}
     ]
 }

@@ -18,6 +18,9 @@ vk_utils::VulkanDeviceFeatures Convolution2D_Generated_ListRequiredDeviceFeature
 #ifdef USE_ISPC
 std::shared_ptr<Convolution2D> CreateConvolution2D_ISPC();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<Convolution2D> CreateConvolution2D_Generated();
+#endif
 
 bool LoadHDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<float>& a_data); // imageutils.cpp
 
@@ -108,7 +111,9 @@ static std::shared_ptr<Convolution2D> MakeImpl(bool onGPU, bool onISPC, int w, i
   }
   else if(onGPU)
   {
-    #ifdef USE_VULKAN
+    #if defined(USE_CUDA)
+    pImpl = CreateConvolution2D_Generated();
+    #elif defined(USE_VULKAN)
     auto features = Convolution2D_Generated_ListRequiredDeviceFeatures();
     auto ctx      = vk_utils::globalContextInit(features, enableValidationLayers, deviceId);
     pImpl         = CreateConvolution2D_Generated(ctx, size_t(w)*size_t(h));

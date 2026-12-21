@@ -16,6 +16,9 @@
 std::shared_ptr<TestVecDataAccessFromMember> CreateTestVecDataAccessFromMember_Generated(size_t a_size, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures TestVecDataAccessFromMember_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestVecDataAccessFromMember> CreateTestVecDataAccessFromMember_Generated(size_t a_size);
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<TestVecDataAccessFromMember> CreateTestVecDataAccessFromMember_ISPC(size_t a_size);
 #endif
@@ -36,6 +39,11 @@ int main(int argc, const char** argv)
   bool onISPC = args.hasOption("--ispc"); 
 
   std::shared_ptr<TestVecDataAccessFromMember> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestVecDataAccessFromMember_Generated(size);
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

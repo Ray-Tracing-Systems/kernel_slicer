@@ -1,6 +1,8 @@
 {
     "variants": [
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
-        {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json"}
+        {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: fp16 is not supported (half_float::half is host only, wrong results of f16 conversions), see doc/cuda_plan.md (C8) (found 2026-12-22)"}
     ]
 }

@@ -1,6 +1,8 @@
 {
     "variants": [
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
-        {"name": "slang", "backend": "slang", "kmake": "kmake.json"}
+        {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+         "skip": "CUDA: textures and images are not supported yet (stage 6 of doc/cuda_plan.md) (found 2026-12-22)"}
     ]
 }

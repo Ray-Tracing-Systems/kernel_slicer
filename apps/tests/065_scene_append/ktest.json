@@ -3,6 +3,8 @@
         {"name": "slang_sw", "backend": "slang", "kmake": "kmake_sw.json"},
         {"name": "slang_hw", "backend": "slang", "kmake": "kmake_hw.json"},
         {"name": "glsl_sw", "backend": "glsl", "kmake": "kmake_sw.json"},
-        {"name": "glsl_hw", "backend": "glsl", "kmake": "kmake_hw.json"}
+        {"name": "glsl_hw", "backend": "glsl", "kmake": "kmake_hw.json"},
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake_sw.json",
+         "skip": "CUDA: ray tracing is not supported yet (stage 9 of doc/cuda_plan.md) (found 2026-12-22)"}
     ]
 }

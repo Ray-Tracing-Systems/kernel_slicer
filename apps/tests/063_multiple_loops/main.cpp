@@ -13,6 +13,9 @@
 std::shared_ptr<MultiLoops> CreateMultiLoops_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures MultiLoops_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<MultiLoops> CreateMultiLoops_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -35,6 +38,11 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
   if(args.hasOption("--validation"))
     enableValidationLayers = true;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateMultiLoops_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

@@ -14,6 +14,9 @@
 std::shared_ptr<RandomAdd> CreateRandomAdd_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures RandomAdd_Generated_ListRequiredDeviceFeatures();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<RandomAdd> CreateRandomAdd_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -33,6 +36,11 @@ int main(int argc, const char** argv)
   std::vector<LiteMath::float4> outputArray(CELLS_NUM, LiteMath::float4(0.0f));
 
   bool onGPU = args.hasOption("--gpu");
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateRandomAdd_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

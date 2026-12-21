@@ -12,8 +12,13 @@
 #define JSON_LOG_IMPLEMENTATION
 #include <JSONLog.hpp>
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<BoxMinMax> CreateBoxMinMax_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<BoxMinMax> CreateBoxMinMax_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -39,6 +44,12 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
   std::shared_ptr<BoxMinMax> pImpl = nullptr;
   
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateBoxMinMax_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -46,6 +57,7 @@ int main(int argc, const char** argv)
     pImpl = CreateBoxMinMax_Generated(ctx, points.size());
   }
   else
+  #endif
     pImpl = std::make_shared<BoxMinMax>();
   
   std::string backendName = onGPU ? "gpu" : "cpu";
@@ -72,6 +84,8 @@ int main(int argc, const char** argv)
   std::cout << "ProcessPoints(copy) = " << timings[1] + timings[2] << " ms " << std::endl;
   std::cout << "ProcessPoints(ovrh) = " << timings[3]              << " ms " << std::endl;
   pImpl = nullptr;           // Vulkan objects of the class first, then the context
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();
+  #endif
   return 0;
 }
