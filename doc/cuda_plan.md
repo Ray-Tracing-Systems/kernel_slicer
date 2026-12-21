@@ -76,8 +76,10 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (triage of 2026-12-21)
 
 The CUDA back end now: one template `templates_cuda/gen_class.cu` with the host class and the kernels in one `.cu`,
-old `LiteMathCU.h` on CUDA built-in types, host code of tests compiled without `CUDA_MATH` (so structs with
-`float2/float4` have different layouts in the `.cu` and in the rest of the program). ktest knows the `cuda` back end
+old `LiteMathCU.h` on CUDA built-in types. CUDA builds of tests already define `CUDA_MATH` for the host files too
+(`add_kslicer_test` and the `CMakeLists.txt` of apps 04, 05, 08), so the layouts in the `.cu` and in the rest of the
+program were the same; the problem of the old header is that user code (constructors, namespace `LiteMath`,
+`float4x4`) does not compile with it. ktest knows the `cuda` back end
 (`-DUSE_VULKAN=OFF -DUSE_CUDA=ON`, `--gpu`, outputs `zout_gpu*`). 5 folders have a `cuda` variant: 045, app 04, app 05,
 app 08 pass; 044 fails to build (`CMAKE_CUDA_ARCHITECTURES all`). The host part of CUDA exists in 6 `main.cpp` and in
 `add_kslicer_test` of `tests_common.cmake`.
@@ -124,11 +126,14 @@ The triage is repeated after stage 2.
 
 ### Stage 1. Infrastructure
 
+Done (see Progress).
+
 1. `tests_common.cmake`: `CUDA_MATH` for all files of a CUDA build, `CMAKE_CUDA_ARCHITECTURES native` before
-   `enable_language(CUDA)` if not set, `--expt-relaxed-constexpr` (`std::min/max` in device code); sources of the new
-   generated files in `add_kslicer_test`.
+   `enable_language(CUDA)` if not set, `--expt-relaxed-constexpr` (`std::min/max` in device code). Sources of the new
+   generated files in `add_kslicer_test` are added in stage 2.
 2. kslicer: a clear error for features the CUDA back end does not have (graphics pipeline, textures until stage 6,
-   ray tracing until stage 9) instead of a crash in the template (G); `requireFeatures` reports them.
+   ray tracing until stage 9) instead of a crash in the template (G) or a failure of nvcc; `requireFeatures` reports
+   them from `features.md`, where they are ❌ for CUDA.
 
 ### Stage 2. New generated code
 
@@ -221,3 +226,16 @@ generator should keep `hip` working where it is cheap: the runtime wrapper maps 
   ktest with Slang, GLSL, ISPC (547 runs, tests and apps) gives the same statuses as before. The `cuda` variants of
   ktest: apps 04, 08 pass, 045 and app 05 fail to build until stage 2 (the old CUDA back end needs the old
   `LiteMathCU.h`: `clamp` and `ReduceAddInit` in the global namespace), 044 failed before (`CMAKE_CUDA_ARCHITECTURES`).
+- 2026-12-21: stage 1 done.
+  - kslicer stops with `error, graphics pipeline (kernel 'kernelVS_Color') is not supported by CUDA back end yet`
+    (also textures as members or kernel arguments, ray tracing): 32 folders of the triage (G: 080, 081, 083-087, 103,
+    apps 31-36; textures: 006-008, 066, apps 14, 15; ray tracing: 019, 035-038, 046, 065, apps 07, 16-18, 20).
+    Still crash in kslicer: F (002, 005, apps 06, 19); 095 stops with the block expansion error of LiteNN.
+  - `tests_common.cmake`: `native` architectures, `CUDA_MATH`/`USE_CUDA` for all files, `--expt-relaxed-constexpr`.
+  - Found on the way: `InterlockedAdd` of the new `LiteMathCU.h` was not atomic in device code (the host body) —
+    LiteMath `dev` c1b3e2a, `main` 7ae5344: `atomicAdd` in device code, `atomicCAS` loop for `double` before sm_60
+    (checked on 2^20 threads for sm_89 and for PTX of sm_52). The old CUDA back end needs `InterlockedAdd` in the
+    global namespace, so 041 and 042 stop compiling until stage 2.
+  - 045: `#ifndef CUDA_MATH` workaround in `test_class.cpp` removed.
+  - ktest `cuda`: 044, 045, apps 04, 08 pass; app 05 fails to build until stage 2 (`clamp` in the global namespace
+    of the old `.cu`).
