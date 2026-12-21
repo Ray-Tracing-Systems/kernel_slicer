@@ -1830,7 +1830,43 @@ int main(int argc, const char **argv)
     newRawname = atoi(params["-new_rawname"].c_str()) != 0;
 
   const std::string rawname = newRawname ? (std::filesystem::path(allFiles[0]).parent_path() / mainClassName).string() : kslicer::CutOffFileExt(allFiles[0]);
-   
+
+  // CUDA back end: report features it does not support yet instead of failing later in templates (see doc/cuda_plan.md)
+  //
+  if(inputCodeInfo.pShaderCC->IsCUDA())
+  {
+    std::string unsupported;
+    for(const auto& k : inputCodeInfo.kernels)
+    {
+      if(k.second.gpStage != kslicer::GP_STAGE::NONE)
+      {
+        unsupported = "graphics pipeline (kernel '" + k.first + "')";
+        break;
+      }
+      for(const auto& arg : k.second.args)
+      {
+        if(arg.IsTexture() && unsupported.empty())
+          unsupported = "textures (argument '" + arg.name + "' of kernel '" + k.first + "')";
+      }
+    }
+    for(const auto& member : inputCodeInfo.dataMembers)
+    {
+      if(!unsupported.empty())
+        break;
+      if(member.kind == kslicer::DATA_KIND::KIND_ACCEL_STRUCT)
+        unsupported = "ray tracing (member '" + member.name + "')";
+      else if(member.kind == kslicer::DATA_KIND::KIND_TEXTURE || member.kind == kslicer::DATA_KIND::KIND_SAMPLER ||
+              member.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED ||
+              member.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED_ARRAY || member.IsUsedTexture())
+        unsupported = "textures (member '" + member.name + "')";
+    }
+    if(!unsupported.empty())
+    {
+      std::cout << "[kslicer]: error, " << unsupported.c_str() << " is not supported by CUDA back end yet" << std::endl;
+      return 1;
+    }
+  }
+
   auto jsonCPP = PrepareJsonForAllCPP(inputCodeInfo, compiler, inputCodeInfo.mainFunc, generalDecls,
                                       rawname + ToLowerCase(suffix) + ".h", threadsOrder,
                                       composeImplName, jsonUBO, textGenSettings, foundIntersectionShader);
