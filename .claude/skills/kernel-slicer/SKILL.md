@@ -384,11 +384,10 @@ Files with `_generated`, `_gpu`, `_ispc` suffixes and `shaders_*` folders are tr
 | Textures (`Image2D`, sampler) | `apps/14_filter_bloom_textures`, `apps/tests/006_combined_image_sampler` |
 | RTV path tracer | `apps/02_spheresStupidPt`, `apps/03_spheresStupidPt_loopBreak`, `apps/07_simple_pt` |
 | Same algorithm in IPV and RTV side by side | `apps/tests/051_saxpy_ipv_rtv` |
-| Reductions (min/max/sum), bounding box | `apps/tests/003_reduction`, `apps/tests/004_setter` |
+| Reductions (min/max/sum), bounding box | `apps/tests/003_reduction` |
 | Atomics, `ReduceAdd`, float atomics emulation (`kmake_hw/emul/emul2.json`) | `apps/tests/041_atomic_add_int`, `042_atomic_add_float`, `045_reduce_add`, `054_random_add` |
 | Scan and sort service calls | `apps/tests/023_prefix_summ`, `apps/tests/025_sort_v1` |
 | `[[threadlocal]]` arrays | `apps/tests/033_threadlocal_array_v1` |
-| `[[kslicer::setter]]` | `apps/tests/004_setter` |
 | BEV: block reduction and scan of millions of elements | `apps/tests/092_bev_block_reduce`, `apps/tests/093_bev_block_scan` |
 | BEV: tiled GEMM, 1D and 2D blocks (with naive IPV GEMM for comparison) | `apps/tests/094_bev_tiled_gemm`, `apps/tests/096_bev_tiled_gemm_2d` |
 | BEV: MLP for a batch of vectors, `LiteNN::LinearForwardBlock`, `-coop_matrix 1` | `apps/tests/095_bev_mlp_batch` |

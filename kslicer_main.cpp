@@ -1035,6 +1035,8 @@ int main(int argc, const char **argv)
   inputCodeInfo.allDataMembers       = firstPassData.rv.mci.dataMembers;
   inputCodeInfo.ctors                = firstPassData.rv.mci.ctors;
   inputCodeInfo.allMemberFunctions   = firstPassData.rv.mci.funMembers;
+  for(const auto& kv : firstPassData.rv.mci.m_setters)
+    std::cout << "[kslicer]: warning, setter '" << kv.first << "' ([[kslicer::setter]]) is deprecated and will be removed" << std::endl;
   inputCodeInfo.ProcessAllSetters(firstPassData.rv.mci.m_setters, compiler);
   kslicer::ProcessGraphicsPipelines(inputCodeInfo, compiler); // render targets of LiteRS::Pipeline members
 

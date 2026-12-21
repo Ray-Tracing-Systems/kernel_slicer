@@ -245,7 +245,6 @@ with `int2`; keep images as members of type `Image2D<float4>`. For filtered samp
 ## Other features
 
 - `[[threadlocal]] float tmp[16];` for per-thread scratch arrays inside kernels or helpers.
-- `[[kslicer::setter]] void SetOutput(MyInOut a_out);` lets the host hand over a struct of
-  pointers that kernels use (see `apps/tests/004_setter`).
+- Do not use `[[kslicer::setter]]`: setters are deprecated and will be removed.
 - Per-kernel options (work-group size, loop reorder) go into `kmake.json`, see
   [host_and_build.md](host_and_build.md).
