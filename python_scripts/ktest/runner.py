@@ -222,6 +222,14 @@ def build(run, ctx, log, state):
         run.messages.append(f'{os.path.relpath(exe, ctx.root)} is older than {newest[1]} written by kslicer: '
                             f'the generated code is not built, check CMakeLists.txt')
         return FAIL
+    # the CPU class would be compared with itself if CMakeLists.txt builds the executable without the generated class
+    if run.backend == 'cuda':
+        with open(exe, 'rb') as f:
+            linked = b'[kslicer_cuda]' in f.read()
+        if not linked:
+            run.messages.append(f'{os.path.relpath(exe, ctx.root)} does not contain the CUDA runtime of kslicer: '
+                                f'the generated class is not linked, check CMakeLists.txt')
+            return FAIL
     state['exe'] = exe
     return OK
 
