@@ -109,6 +109,18 @@ is C2, 004 and 005 are setters (deprecated, see below).
 **Setters are deprecated** (decision of 2026-12-22): `[[kslicer::setter]]` is not supported on any back end, Vulkan
 included; kslicer prints a warning, the code and the tests 004, 005 will be removed.
 
+## Next steps (where to continue)
+
+1. Stage 4 in the order of its list: first C2 (RTV kernels of `templates_cuda/gen_class.cu` declare the thread index
+   once more: 051, 057, 067, apps 01-03, 21), then C4, C13, C16, C17; after them C5 (CUB), C15, C14, H, then C7, C11,
+   C8, C12 by demand. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
+2. Check: `python3 ktest.py -b cuda -s all` (now 57 OK, 69 SKIP); `--no-skip` shows the current first error of the
+   skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
+   `ktest_logs/20261221_224835`).
+3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
+4. App 05 has untracked `test_class_cuda_cuda.*` from a generation before the fix of the `_cuda` suffix: stale, not
+   built, can be deleted.
+
 ## Triage after stage 2 (2026-12-22)
 
 66 of 142 folders compiled completely (kslicer, nvcc of the `.cu`, g++ of the host `.cpp`), 33 stopped in kslicer.
