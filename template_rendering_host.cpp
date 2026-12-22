@@ -1170,6 +1170,8 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
     kernelJson["Name"]           = kernName;
     kernelJson["OriginalName"]   = k.name;
     kernelJson["IsIndirect"]     = k.isIndirect;
+    kernelJson["PartIndex"]      = k.partIndex;                                // kernel with several top level loops:
+    kernelJson["PartOf"]         = (k.partIndex > 0) ? k.funcName : std::string(""); // part #N > 0 is launched after part #0
     kernelJson["IndirectOffset"] = k.indirectBlockOffset;
     kernelJson["IsMega"]         = k.isMega;
     kernelJson["ArgCount"]       = k.args.size();

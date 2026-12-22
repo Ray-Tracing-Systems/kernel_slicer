@@ -1248,33 +1248,8 @@ bool kslicer::SlangRewriter::VisitImplicitCastExpr_Impl(clang::ImplicitCastExpr*
 
 bool kslicer::SlangRewriter::VisitDeclStmt_Impl(clang::DeclStmt* decl)             
 { 
-  // variables declared before the loop of IPV kernel are placed to UBO: 'float x = val;' ==> 'ubo[0].Kernel_x = val;' 
-  //
-  if(m_kernelMode && m_pCurrKernel != nullptr && m_pCurrKernel->localVarsInUBO.size() != 0 && WasNotRewrittenYet(decl))
-  {
-    std::stringstream strOut;
-    bool found = false;
-    for(auto it = decl->decl_begin(); it != decl->decl_end(); ++it)
-    {
-      const clang::VarDecl* vdecl = clang::dyn_cast<clang::VarDecl>(*it);
-      for(const auto& var : m_pCurrKernel->localVarsInUBO)
-      {
-        if(vdecl == nullptr || var.declLoc != vdecl->getLocation())
-          continue;
-        found = true;
-        const clang::Expr* pInit = vdecl->getInit();
-        if(pInit != nullptr)
-          strOut << m_codeInfo->pShaderCC->UBOAccess(var.uboName) << " = " << RecursiveRewrite(pInit) << "; ";
-      }
-    }
-    if(found)
-    {
-      std::string text = strOut.str();
-      ReplaceText(decl->getSourceRange(), (text == "") ? std::string(";") : text);
-      MarkRewritten(decl);
-      return true;
-    }
-  }
+  if(RewriteLocalVarsInUBO(decl)) // variables declared before the loop of IPV kernel are placed to UBO
+    return true;
 
   if(!WasNotRewrittenYet(decl))
     return true;

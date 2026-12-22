@@ -951,6 +951,8 @@ namespace kslicer
     //
     virtual bool NeedToRewriteMemberExpr(const clang::MemberExpr* expr, std::string& out_text);
     virtual bool NeedToRewriteDeclRefExpr(const clang::DeclRefExpr* expr, std::string& out_text);
+    bool RewriteLocalVarsInUBO(clang::DeclStmt* decl);        ///<! IPV: 'float x = val;' before the loop ==> 'UBO.Kernel_x = val;'
+    bool LocalVarInUBOAccess(const clang::DeclRefExpr* expr, std::string& out_text) const; ///<! 'x' ==> 'UBO.Kernel_x'
     
     virtual bool CheckIfExprHasArgumentThatNeedFakeOffset(const std::string& exprStr);
     virtual bool NameNeedsFakeOffset(const std::string& a_name) const;
@@ -1165,6 +1167,8 @@ namespace kslicer
     //
     //
     std::string RecursiveRewrite(const clang::Stmt* expr) override;
+    // arguments of CUDA kernels are arguments of '__global__' functions (no 'kgenArgs'): only locals placed to UBO
+    bool NeedToRewriteDeclRefExpr(const clang::DeclRefExpr* expr, std::string& out_text) override { return LocalVarInUBOAccess(expr, out_text); }
     std::string RewriteFuncDecl(clang::FunctionDecl* fDecl) override;
 
     std::string VectorTypeContructorReplace(const std::string& fname, const std::string& callText) override;

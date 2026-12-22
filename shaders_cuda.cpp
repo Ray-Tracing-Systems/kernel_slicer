@@ -286,11 +286,7 @@ bool kslicer::CudaRewriter::VisitImplicitCastExpr_Impl(clang::ImplicitCastExpr* 
 
 bool kslicer::CudaRewriter::VisitDeclStmt_Impl(clang::DeclStmt* decl)             
 { 
-  if(m_kernelMode)
-  {
-    // ...
-  }
-
+  RewriteLocalVarsInUBO(decl); // variables declared before the loop of IPV kernel are placed to UBO
   return true; 
 }
 
@@ -344,11 +340,12 @@ bool kslicer::CudaRewriter::VisitBinaryOperator_Impl(clang::BinaryOperator* expr
 
 bool  kslicer::CudaRewriter::VisitDeclRefExpr_Impl(clang::DeclRefExpr* expr) 
 {
-  if(m_kernelMode)
-  { 
-
+  std::string text;
+  if(LocalVarInUBOAccess(expr, text) && WasNotRewrittenYet(expr)) // 'x' ==> 'ubo->Kernel_x'
+  {
+    ReplaceText(expr->getSourceRange(), text);
+    MarkRewritten(expr);
   }
-
   return true;
 }
 

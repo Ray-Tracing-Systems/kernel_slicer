@@ -49,12 +49,20 @@ public:
 
   kslicer_cuda::Stream GetStream() const { return m_stream; }
 
-  // kernels: launch into the stream of the current control function
+  // kernels: launch into the stream of the current control function; a kernel with several top level loops is
+  // launched as several kernels, one for each loop ('_PartN')
   {% for Kernel in Kernels %}
+  {% if Kernel.PartIndex == 0 %}
   void {{Kernel.OriginalDecl}}
   {
     {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
+    {% for Part in Kernels %}
+    {% if Part.PartOf == Kernel.OriginalName %}
+    {{DevNamespace}}::Launch_{{Part.OriginalName}}(m_currStream, uint32_t({{Part.tidX}}), uint32_t({{Part.tidY}}), uint32_t({{Part.tidZ}}){% for Arg in Part.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
+    {% endif %}
+    {% endfor %}
   }
+  {% endif %}
   {% endfor %}
 
 protected:

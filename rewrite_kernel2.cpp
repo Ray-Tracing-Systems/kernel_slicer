@@ -329,23 +329,60 @@ bool kslicer::FunctionRewriter2::NeedToRewriteMemberExpr(const clang::MemberExpr
   return false;
 }
 
+bool kslicer::FunctionRewriter2::LocalVarInUBOAccess(const clang::DeclRefExpr* expr, std::string& out_text) const
+{
+  if(!m_kernelMode || m_pCurrKernel == nullptr)
+    return false;
+  const clang::ValueDecl* pDecl = expr->getDecl();
+  for(const auto& var : m_pCurrKernel->localVarsInUBO)
+  {
+    if(var.declLoc == pDecl->getLocation())
+    {
+      out_text = m_codeInfo->pShaderCC->UBOAccess(var.uboName);
+      return true;
+    }
+  }
+  return false;
+}
+
+// variables declared before the loop of IPV kernel are placed to UBO: 'float x = val;' ==> 'ubo[0].Kernel_x = val;'
+//
+bool kslicer::FunctionRewriter2::RewriteLocalVarsInUBO(clang::DeclStmt* decl)
+{
+  if(!m_kernelMode || m_pCurrKernel == nullptr || m_pCurrKernel->localVarsInUBO.size() == 0 || !WasNotRewrittenYet(decl))
+    return false;
+
+  std::stringstream strOut;
+  bool found = false;
+  for(auto it = decl->decl_begin(); it != decl->decl_end(); ++it)
+  {
+    const clang::VarDecl* vdecl = clang::dyn_cast<clang::VarDecl>(*it);
+    for(const auto& var : m_pCurrKernel->localVarsInUBO)
+    {
+      if(vdecl == nullptr || var.declLoc != vdecl->getLocation())
+        continue;
+      found = true;
+      const clang::Expr* pInit = vdecl->getInit();
+      if(pInit != nullptr)
+        strOut << m_codeInfo->pShaderCC->UBOAccess(var.uboName) << " = " << RecursiveRewrite(pInit) << "; ";
+    }
+  }
+  if(!found)
+    return false;
+  const std::string text = strOut.str();
+  ReplaceText(decl->getSourceRange(), (text == "") ? std::string(";") : text);
+  MarkRewritten(decl);
+  return true;
+}
+
 bool kslicer::FunctionRewriter2::NeedToRewriteDeclRefExpr(const clang::DeclRefExpr* expr, std::string& out_text)
 {
   if(!m_kernelMode)
     return false;
 
   const clang::ValueDecl* pDecl = expr->getDecl();
-  if(m_pCurrKernel != nullptr)                     // local variable which is declared before the loop and placed to UBO
-  {
-    for(const auto& var : m_pCurrKernel->localVarsInUBO)
-    {
-      if(var.declLoc == pDecl->getLocation())
-      {
-        out_text = m_codeInfo->pShaderCC->UBOAccess(var.uboName);
-        return true;
-      }
-    }
-  }
+  if(LocalVarInUBOAccess(expr, out_text))          // local variable which is declared before the loop and placed to UBO
+    return true;
 
   if(!clang::isa<clang::ParmVarDecl>(pDecl))
     return false;
