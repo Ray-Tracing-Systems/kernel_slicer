@@ -1,5 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+{% if UBO.UBOScalarLayout %}
+#extension GL_EXT_scalar_block_layout : require
+{% endif %}
 #extension GL_EXT_samplerless_texture_functions : require
 {% if Kernel.UseSubGroups %}
 #extension GL_KHR_shader_subgroup_arithmetic: enable
@@ -16,7 +19,7 @@ layout(binding = {{loop.index}}, set = 0) buffer data{{loop.index}} { {{Arg.Type
 {% endif %} {# /* Arg.IsImage */ #}
 {% endif %} {# /* not Arg.IsUBO */ #}
 ## endfor
-layout(binding = {{length(Kernel.Args)}}, set = 0) buffer dataUBO { {{MainClassName}}{{MainClassSuffix}}_UBO_Data ubo; };
+layout(binding = {{length(Kernel.Args)}}, set = 0{% if UBO.UBOScalarLayout %}, scalar{% endif %}) buffer dataUBO { {{MainClassName}}{{MainClassSuffix}}_UBO_Data ubo; };
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

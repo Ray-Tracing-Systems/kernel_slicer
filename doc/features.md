@@ -115,7 +115,8 @@ ISPC (see ¹⁰).
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `ubo_layout` | POD members of any types and order in the UBO (padding); members of user struct types with `float3`/`float2` fields (`Camera m_cam;`): in Slang the UBO gets scalar layout | ✅ | ✅ | ✅ | 🟡¹⁴ | 009–015, 021, 111 |
+| `ubo_layout` | POD members of any types and order in the UBO (padding); members of user struct types with `float3`/`float2` fields (`Camera m_cam;`): the UBO gets scalar layout | ✅ | ✅ | ✅ | 🟡¹⁴ | 009–015, 021, 111 |
+| `struct_host_layout` | Structs whose C++ layout is neither std430 nor scalar layout (with `CUDA_MATH` `float2` is aligned by 8 bytes, `float4` and `float4x4` by 16, `float3` by 4): copies of structs in shaders get padding fields `kslicerPadN`, buffers and the UBO with them get scalar layout, aggregate initialization (`S s = {...}`, `{}`) gets zeros for padding fields; the generated Vulkan host code checks `sizeof`/`offsetof` of structs (`static_assert`), so kslicer must be run with the defines of the build | ✅ | ✅ | ✅ | ❔ | 114 |
 | `fp64` | `double` | ✅ | ✅ | ✅ | ✅ | 016, 017 |
 | `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ✅ | ❔ | 022, 053, 070 |
 | `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ✅ | 🟡¹⁴ | 060, 053 |

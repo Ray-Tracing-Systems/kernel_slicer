@@ -7,6 +7,7 @@
 #include <utility> // for std::pair
 {% endif %}
 #include <cassert>
+#include <cstddef>
 #include "vk_copy.h"
 #include "vk_context.h"
 {% if UseRayGen or HasAllRefs %}
@@ -64,6 +65,13 @@ vk_utils::VulkanDeviceFeatures {{MainClassName}}{{MainClassSuffix}}_ListRequired
 
 void {{MainClassName}}{{MainClassSuffix}}::InitVulkanObjects(VkDevice a_device, VkPhysicalDevice a_physicalDevice, size_t a_maxThreadsCount)
 {
+  {% if length(StructChecks) > 0 %}
+  // structs are copied to buffers as bytes and shaders were generated for the layout kslicer saw: run kslicer with the defines of this build
+  // (for example 'CUDA_MATH', which changes alignment of LiteMath types)
+  {% for Check in StructChecks %}
+  static_assert(sizeof({{Check.HostType}}) == {{Check.Size}}{% for Field in Check.Fields %}{{ " && " }}offsetof({{Check.HostType}}, {{Field.Name}}) == {{Field.Offset}}{% endfor %}, "layout of '{{Check.HostType}}' differs from the one shaders were generated for");
+  {% endfor %}
+  {% endif %}
   m_physicalDevice = a_physicalDevice;
   m_device         = a_device;
   m_allCreatedPipelineLayouts.reserve(256);

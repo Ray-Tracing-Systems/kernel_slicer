@@ -1,9 +1,12 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+{% if UBO.UBOScalarLayout %}
+#extension GL_EXT_scalar_block_layout : require
+{% endif %}
 
 {% include "inc_ubo.glsl" %}
 
-layout(binding = 0, set = 0) buffer dataUBO { {{MainClassName}}{{MainClassSuffix}}_UBO_Data ubo; };
+layout(binding = 0, set = 0{% if UBO.UBOScalarLayout %}, scalar{% endif %}) buffer dataUBO { {{MainClassName}}{{MainClassSuffix}}_UBO_Data ubo; };
 layout(binding = 1, set = 0) buffer dataInd { uvec4 indirectBuffer[]; };
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;

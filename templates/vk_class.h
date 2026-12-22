@@ -46,8 +46,7 @@ using {{Decl.Type}} = {{MainClassName}}::{{Decl.Type}}; // for passing this data
 /////////////////////////////////////////////////////////////////////////////////////////// UBO
 
 #include "LiteMath.h"
-#ifndef CUDA_MATH
-using   LiteMath::uint;
+using   LiteMath::uint; // LiteMathCU.h ('CUDA_MATH') has the same names in namespace LiteMath
 typedef LiteMath::float4x4 mat4;
 typedef LiteMath::float2   vec2;
 typedef LiteMath::float3   vec3;
@@ -58,18 +57,6 @@ typedef LiteMath::int4     ivec4;
 typedef LiteMath::uint2    uvec2;
 typedef LiteMath::uint3    uvec3;
 typedef LiteMath::uint4    uvec4;
-#else
-//typedef float4x4 mat4;
-typedef float2   vec2;
-typedef float3   vec3;
-typedef float4   vec4;
-typedef int2     ivec2;
-typedef int3     ivec3;
-typedef int4     ivec4;
-typedef uint2    uvec2;
-typedef uint3    uvec3;
-typedef uint4    uvec4;
-#endif
 {% if HasHashMaps %}
 
 // std::unordered_map<Key,X> ==> buffer of slots {X val; Key key;}, open addressing with linear probing, capacity is power of 2;

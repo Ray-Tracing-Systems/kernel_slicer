@@ -166,9 +166,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 5 is the next. Stages 4 and 4b are done (4: except the pointer to the main class in virtual functions of C7,
-   apps 13, 26, with stage 9; 4b: not checked on CUDA 11 and with HIP, neither is installed here). C2 is not cheap (RTV is
-   not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
+1. Stage 6 is the next. Stages 4, 4b and 5 are done (4: except the pointer to the main class in virtual functions of C7,
+   apps 13, 26, with stage 9; 4b: not checked on CUDA 11 and with HIP, neither is installed here; 5: item 3 only by
+   demand). C2 is not cheap (RTV is not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
    CUDA column of `features.md`.
 2. Check: `python3 ktest.py -b cuda -s all` (now 118 OK, 31 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
@@ -325,12 +325,20 @@ struct are declared with std430 or scalar layout, whichever is the same as the h
 is made by kslicer with dummy padding fields. With CUDA alignment many structs match neither layout, for example
 `{float; float4; float2; float3}`: host 0/16/32/40 (size 64), std430 0/16/32/48, scalar 0/4/20/28 (size 32).
 
-1. Copies of user structs in shaders (Slang and GLSL) with scalar layout and explicit padding fields where the host
+1. Done. Copies of user structs in shaders (Slang and GLSL) with scalar layout and explicit padding fields where the host
    layout needs them (any host layout with 4-byte aligned offsets); also useful without CUDA. A test with such structs
-   with and without `CUDA_MATH`.
-2. `static_assert` of `sizeof`/`offsetof` of every struct used in shaders in the generated Vulkan host code: if a class
-   generated without `CUDA_MATH` is built with it (or the other way), the build fails with a message to run kslicer with
-   the same defines, instead of wrong results.
+   with and without `CUDA_MATH`: 114.
+   - `GetStructPadding` (`hashmap.cpp`): a struct gets `uint kslicerPadN[k];` fields when its scalar layout (with padded
+     nested structs) is not the C++ one; without `CUDA_MATH` all LiteMath types are 4-byte aligned and nothing changes.
+     `NeedScalarLayout` declares buffers and UBO members with such structs with scalar layout; the GLSL UBO got scalar
+     layout too (test 111 had a skip for GLSL because of it).
+   - Aggregate initialization in shader code (`S s = {a, b};`, GLSL `S s = {};`) gets zeros for padding fields; designated
+     initializers and brace elision are left as they are.
+   - ktest: `"cmake": [...]` of a variant (own build folder), used for `-DUSE_CUDA_MATH=ON` of 114.
+2. Done. `static_assert` of `sizeof`/`offsetof` of every struct used in shaders in the generated Vulkan host code
+   (`InitVulkanObjects`): if a class generated without `CUDA_MATH` is built with it (or the other way), the build fails
+   with a message instead of wrong results (checked by hand on 114). The Vulkan host header lost its old `CUDA_MATH`
+   branch with global `int2`, ... (LiteMathCU.h has the names in namespace `LiteMath`).
 3. Optional, by demand: shaders for both layouts in one generation (two sets of SPIR-V, chosen by `CUDA_MATH`).
 4. Done (moved here from "after the merge" by the user, 2026-12-22): `LiteRS::Pipeline::polygonMode` in the Vulkan
    graphics pipeline. The pipeline state and its recreation in `ResizeGraphicsTargets()` after a change of the mode came
@@ -473,3 +481,7 @@ the runtime wrapper maps to `hip*` calls).
   the point size; test 113 (lines with back face culling and points into two targets, then a change of the mode to fill
   and back): Slang, GLSL (all `_dr`/`_ol`/mega variants) and ISPC pass, 0 messages of the validation layers. Vulkan lines
   are not the DDA of LiteRS (285 against 250 pixels of one triangle): the test compares them within one pixel.
+- 2026-12-22: stage 5 items 1 and 2 done: padding fields of struct copies for the host layout, scalar layout of buffers and
+  the UBO (also GLSL), zeros for padding in aggregate initialization, `static_assert` of the layout in the Vulkan host code;
+  test 114 (slang, glsl, both with `CUDA_MATH`, cuda; ispc skipped: pointer arguments of structs with `float2`/`float3`),
+  111 glsl works now.

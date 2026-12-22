@@ -87,7 +87,7 @@ layout(binding = {{loop.index}}, set = {% if Kernel.IsGraphics %}{{Kernel.DSetId
 {% endif %} {# /* Arg.IsImage */ #}
 {% endif %} {# /* not Arg.IsUBO */ #}
 {% endfor %}
-layout(binding = {{length(Kernel.Args)}}, set = {% if Kernel.IsGraphics %}{{Kernel.DSetId}}{% else %}0{% endif %}) {%if Kernel.UniformUBO%} uniform {% else %} {%if Kernel.ContantUBO or Kernel.IsGraphics%} readonly {% endif %} buffer {% endif %} dataUBO { {{MainClassName}}{{MainClassSuffix}}_UBO_Data ubo; };
+layout(binding = {{length(Kernel.Args)}}, set = {% if Kernel.IsGraphics %}{{Kernel.DSetId}}{% else %}0{% endif %}{% if UBO.UBOScalarLayout %}, scalar{% endif %}) {%if Kernel.UniformUBO%} uniform {% else %} {%if Kernel.ContantUBO or Kernel.IsGraphics%} readonly {% endif %} buffer {% endif %} dataUBO { {{MainClassName}}{{MainClassSuffix}}_UBO_Data ubo; };
 
 {% for Array in Kernel.ThreadLocalArrays %}
 {{Array.Type}} {{Array.Name}}[{{Array.Size}}];

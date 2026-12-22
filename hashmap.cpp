@@ -6,6 +6,8 @@
 #include "clang/AST/ExprCXX.h"
 
 #include <iostream>
+#include <sstream>
+#include <functional>
 
 // std::unordered_map<Key,X> as class member becomes single GPU buffer of slots:
 //
@@ -161,46 +163,59 @@ struct ShaderLayout
   bool   same  = true;  ///<! size and offsets of all fields are the same as in C++
 };
 
+enum class LayoutMode { STD430, SCALAR, SCALAR_PADDED }; ///<! SCALAR_PADDED: scalar block layout of struct copies with padding fields (see GetStructPadding)
+
 static inline size_t RoundUp(size_t a_size, size_t a_align) { return ((a_size + a_align - 1)/a_align)*a_align; }
 
+static const kslicer::umap<std::string, int>& ShaderVectors()
+{
+  static const kslicer::umap<std::string, int> vectors = { {"float2", 2}, {"float3", 3}, {"float4", 4}, {"int2",  2}, {"int3",  3}, {"int4",  4},
+                                                           {"uint2",  2}, {"uint3",  3}, {"uint4",  4}, {"vec2",  2}, {"vec3",  3}, {"vec4",  4},
+                                                           {"ivec2",  2}, {"ivec3",  3}, {"ivec4",  4}, {"uvec2", 2}, {"uvec3", 3}, {"uvec4", 4} };
+  return vectors;
+}
+
+static const kslicer::umap<std::string, int>& ShaderMatrices()
+{
+  static const kslicer::umap<std::string, int> matrices = { {"float2x2", 2}, {"float3x3", 3}, {"float4x4", 4}, {"mat2", 2}, {"mat3", 3}, {"mat4", 4} };
+  return matrices;
+}
+
 /**
-\brief layout of a type inside of a storage buffer in shaders: std430 (a_scalar == false) or scalar block layout (a_scalar == true);
-       it is compared with the layout of the same type in C++
+\brief layout of a type inside of a storage buffer in shaders: std430, scalar block layout, or scalar block layout of struct copies with
+       padding fields; it is compared with the layout of the same type in C++. With a_pads != nullptr padding fields of the struct a_qt
+       itself (not of nested ones) are written there in LayoutMode::SCALAR_PADDED.
 */
-static ShaderLayout GetShaderLayout(clang::QualType a_qt, const clang::ASTContext& a_astContext, bool a_scalar)
+static ShaderLayout GetShaderLayout(clang::QualType a_qt, const clang::ASTContext& a_astContext, LayoutMode a_mode, std::vector<kslicer::StructPad>* a_pads = nullptr)
 {
   ShaderLayout res;
   const clang::QualType qt   = a_qt.getCanonicalType();
   const size_t   hostSize    = a_astContext.getTypeSizeInChars(qt).getQuantity();
   const std::string typeName = kslicer::CleanTypeName(qt.getAsString());
+  const bool     scalar      = (a_mode != LayoutMode::STD430);
 
   // vectors and matrices
   //
-  static const kslicer::umap<std::string, int> vectors = { {"float2", 2}, {"float3", 3}, {"float4", 4}, {"int2",  2}, {"int3",  3}, {"int4",  4},
-                                                           {"uint2",  2}, {"uint3",  3}, {"uint4",  4}, {"vec2",  2}, {"vec3",  3}, {"vec4",  4},
-                                                           {"ivec2",  2}, {"ivec3",  3}, {"ivec4",  4}, {"uvec2", 2}, {"uvec3", 3}, {"uvec4", 4} };
-  static const kslicer::umap<std::string, int> matrices = { {"float2x2", 2}, {"float3x3", 3}, {"float4x4", 4}, {"mat2", 2}, {"mat3", 3}, {"mat4", 4} };
-
-  auto pVec = vectors.find(typeName);
-  auto pMat = matrices.find(typeName);
-  if(pVec != vectors.end())
+  auto pVec = ShaderVectors().find(typeName);
+  auto pMat = ShaderMatrices().find(typeName);
+  if(pVec != ShaderVectors().end())
   {
     const size_t n = size_t(pVec->second);
     res.size  = 4*n;
-    res.align = a_scalar ? 4 : ((n == 2) ? 8 : 16);
+    res.align = scalar ? 4 : ((n == 2) ? 8 : 16);
   }
-  else if(pMat != matrices.end()) // columns are vectors: std430 aligns them, scalar layout does not
+  else if(pMat != ShaderMatrices().end()) // columns are vectors: std430 aligns them, scalar layout does not
   {
     const size_t n = size_t(pMat->second);
-    res.align = a_scalar ? 4 : ((n == 2) ? 8 : 16);
-    res.size  = n*(a_scalar ? 4*n : RoundUp(4*n, res.align));
+    res.align = scalar ? 4 : ((n == 2) ? 8 : 16);
+    res.size  = n*(scalar ? 4*n : RoundUp(4*n, res.align));
   }
   else if(auto arrayType = clang::dyn_cast<clang::ConstantArrayType>(qt.getTypePtr()))
   {
     const clang::QualType elemType = arrayType->getElementType();
-    const ShaderLayout    elem     = GetShaderLayout(elemType, a_astContext, a_scalar);
+    const ShaderLayout    elem     = GetShaderLayout(elemType, a_astContext, a_mode);
     const size_t   hostStride      = a_astContext.getTypeSizeInChars(elemType).getQuantity();
-    const size_t   stride          = a_scalar ? elem.size : RoundUp(elem.size, elem.align);
+    const size_t   stride          = scalar ? elem.size : RoundUp(elem.size, elem.align);
     res.known = elem.known;
     res.same  = elem.same && (stride == hostStride);
     res.align = elem.align;
@@ -228,14 +243,27 @@ static ShaderLayout GetShaderLayout(clang::QualType a_qt, const clang::ASTContex
         res.known = false;
         return res;
       }
-      const ShaderLayout fieldLayout = GetShaderLayout(field->getType(), a_astContext, a_scalar);
+      const ShaderLayout fieldLayout = GetShaderLayout(field->getType(), a_astContext, a_mode);
+      const size_t       hostOffset  = hostLayout.getFieldOffset(field->getFieldIndex())/8;
       offset = RoundUp(offset, fieldLayout.align);
+      if(a_mode == LayoutMode::SCALAR_PADDED && hostOffset > offset && (hostOffset - offset) % 4 == 0) // padding field before 'field'
+      {
+        if(a_pads != nullptr)
+          a_pads->push_back({field, hostOffset - offset});
+        offset = hostOffset;
+      }
       res.known = res.known && fieldLayout.known;
-      res.same  = res.same  && fieldLayout.same && (offset == hostLayout.getFieldOffset(field->getFieldIndex())/8);
+      res.same  = res.same  && fieldLayout.same && (offset == hostOffset);
       res.align = std::max(res.align, fieldLayout.align);
       offset   += fieldLayout.size;
     }
     res.size = RoundUp(offset, res.align);
+    if(a_mode == LayoutMode::SCALAR_PADDED && hostSize > res.size && (hostSize - res.size) % 4 == 0 && hostSize % res.align == 0) // padding at the end
+    {
+      if(a_pads != nullptr)
+        a_pads->push_back({nullptr, hostSize - res.size});
+      res.size = hostSize;
+    }
   }
   else
   {
@@ -247,17 +275,167 @@ static ShaderLayout GetShaderLayout(clang::QualType a_qt, const clang::ASTContex
   return res;
 }
 
+std::vector<kslicer::StructPad> kslicer::GetStructPadding(const clang::RecordDecl* a_record, const clang::ASTContext& a_astContext)
+{
+  std::vector<kslicer::StructPad> pads;
+  if(a_record == nullptr || a_record->getDefinition() == nullptr || a_record->isDependentType() || a_record->isInvalidDecl())
+    return pads;
+  const clang::QualType qt = a_astContext.getRecordType(a_record->getDefinition());
+  if(ShaderVectors().count(kslicer::CleanTypeName(qt.getCanonicalType().getAsString())) != 0 ||
+     ShaderMatrices().count(kslicer::CleanTypeName(qt.getCanonicalType().getAsString())) != 0)
+    return pads;
+  const ShaderLayout padded = GetShaderLayout(qt, a_astContext, LayoutMode::SCALAR_PADDED, &pads);
+  if(!padded.known || !padded.same)
+    pads.clear(); // the host layout can't be repeated in shaders
+  return pads;
+}
+
+/// true if 'a_qt' is or contains (as a field or an array element, at any depth) a struct with padding fields in shaders
+static bool HasPaddedStruct(clang::QualType a_qt, const clang::ASTContext& a_astContext)
+{
+  const clang::QualType qt = a_qt.getCanonicalType();
+  if(auto arrayType = clang::dyn_cast<clang::ConstantArrayType>(qt.getTypePtr()))
+    return HasPaddedStruct(arrayType->getElementType(), a_astContext);
+  auto recordDecl = qt->getAsRecordDecl();
+  if(recordDecl == nullptr || recordDecl->getDefinition() == nullptr || recordDecl->isUnion())
+    return false;
+  const std::string typeName = kslicer::CleanTypeName(qt.getAsString());
+  if(ShaderVectors().count(typeName) != 0 || ShaderMatrices().count(typeName) != 0)
+    return false;
+  if(!kslicer::GetStructPadding(recordDecl, a_astContext).empty())
+    return true;
+  for(auto field : recordDecl->getDefinition()->fields())
+    if(HasPaddedStruct(field->getType(), a_astContext))
+      return true;
+  return false;
+}
+
 bool kslicer::NeedScalarLayout(clang::QualType a_qt, const clang::ASTContext& a_astContext)
 {
   const clang::QualType qt = a_qt.getNonReferenceType().getCanonicalType();
   if(qt.isNull() || qt->isIncompleteType() || qt->isDependentType())
     return false;
   const size_t       hostStride = a_astContext.getTypeSizeInChars(qt).getQuantity();
-  const ShaderLayout std430     = GetShaderLayout(qt, a_astContext, false);
-  const ShaderLayout scalar     = GetShaderLayout(qt, a_astContext, true);
+  const ShaderLayout std430     = GetShaderLayout(qt, a_astContext, LayoutMode::STD430);
+  const ShaderLayout scalar     = GetShaderLayout(qt, a_astContext, LayoutMode::SCALAR);
   const bool std430IsSame = std430.same && (RoundUp(std430.size, std430.align) == hostStride); // array stride in buffer
   const bool scalarIsSame = scalar.same && (scalar.size == hostStride);
-  return std430.known && scalar.known && !std430IsSame && scalarIsSame;
+  if(std430.known && scalar.known && !std430IsSame && scalarIsSame)
+    return true;
+
+  // structs with padding fields repeat the host layout only in scalar layout (for example with 'CUDA_MATH': 'float2' is 8 bytes aligned, 'float3' is 4)
+  const ShaderLayout padded = GetShaderLayout(qt, a_astContext, LayoutMode::SCALAR_PADDED);
+  return padded.known && padded.same && (padded.size == hostStride) && HasPaddedStruct(qt, a_astContext);
+}
+
+bool kslicer::InsertStructPadding(clang::Rewriter& a_rewriter, const clang::RecordDecl* a_record, const clang::ASTContext& a_astContext)
+{
+  const auto pads = GetStructPadding(a_record, a_astContext);
+  if(pads.empty())
+    return true;
+  const clang::RecordDecl* pDef = a_record->getDefinition();
+
+  int counter = 0;
+  for(const auto& pad : pads)
+  {
+    std::stringstream text;
+    if(pad.before == nullptr)
+      text << "  ";
+    text << "uint kslicerPad" << counter++;
+    if(pad.bytes > 4)
+      text << "[" << pad.bytes/4 << "]";
+    text << ((pad.before == nullptr) ? ";\n" : "; "); // before the closing brace or on the line of the next field
+
+    clang::SourceLocation loc = (pad.before != nullptr) ? pad.before->getBeginLoc() : pDef->getBraceRange().getEnd();
+    if(pad.before != nullptr) // 'float a, b;': padding can't be put between declarators of one declaration
+    {
+      for(auto field : pDef->fields())
+      {
+        if(field == pad.before)
+          break;
+        if(field->getBeginLoc() == loc)
+          return false;
+      }
+    }
+    if(loc.isInvalid() || loc.isMacroID() || a_rewriter.InsertTextBefore(loc, text.str()))
+      return false;
+  }
+  return true;
+}
+
+std::string kslicer::GetStructTextWithPadding(const clang::RecordDecl* a_record, const clang::SourceRange a_range, const clang::CompilerInstance& a_compiler,
+                                              const std::string& a_shaderCC)
+{
+  if(a_record == nullptr || GetStructPadding(a_record, a_compiler.getASTContext()).empty())
+    return kslicer::GetRangeSourceCode(a_range, a_compiler);
+  clang::Rewriter rewriter;
+  rewriter.setSourceMgr(a_compiler.getSourceManager(), a_compiler.getLangOpts());
+  if(!InsertStructPadding(rewriter, a_record, a_compiler.getASTContext()))
+  {
+    std::cout << "  [" << a_shaderCC << "]: WARNING! padding fields can't be inserted into struct '" << a_record->getNameAsString()
+              << "' (several fields in one declaration?): its layout in shaders differs from C++" << std::endl;
+    return kslicer::GetRangeSourceCode(a_range, a_compiler);
+  }
+  return kslicer::GetRewrittenText(rewriter, a_range);
+}
+
+std::string kslicer::PaddingZeroValue(size_t a_bytes, bool a_constructorSyntax)
+{
+  if(a_bytes <= 4)
+    return "0u";
+  std::stringstream text;
+  text << (a_constructorSyntax ? "uint[" + std::to_string(a_bytes/4) + "](" : std::string("{"));
+  for(size_t i = 0; i < a_bytes/4; i++)
+    text << ((i == 0) ? "" : ", ") << "0u";
+  text << (a_constructorSyntax ? ")" : "}");
+  return text.str();
+}
+
+std::string kslicer::RewriteInitListWithPadding(const clang::InitListExpr* a_list, const clang::ASTContext& a_astContext,
+                                                const std::function<std::string(const clang::Stmt*)>& a_rewrite)
+{
+  const clang::InitListExpr* pSyntactic = a_list->isSyntacticForm() ? a_list : a_list->getSyntacticForm();
+  if(pSyntactic == nullptr)
+    pSyntactic = a_list;
+  const auto* pRecord = a_list->getType().getCanonicalType()->getAsRecordDecl();
+  if(pRecord == nullptr || pRecord->getDefinition() == nullptr)
+    return "";
+  const auto pads = GetStructPadding(pRecord, a_astContext);
+  if(pads.empty())
+    return "";
+
+  // only positional initialization of fields: no designators and no brace elision ('{1, 2, 3}' for '{float2 a; float b;}')
+  std::vector<const clang::FieldDecl*> fields;
+  for(const auto* pField : pRecord->getDefinition()->fields())
+    fields.push_back(pField);
+  if(pSyntactic->getNumInits() > fields.size())
+    return "";
+  for(unsigned i = 0; i < pSyntactic->getNumInits(); i++)
+  {
+    const clang::Expr* pInit = pSyntactic->getInit(i);
+    if(llvm::isa<clang::DesignatedInitExpr>(pInit))
+      return "";
+    const clang::QualType fieldType = fields[i]->getType().getCanonicalType().getUnqualifiedType();
+    const clang::QualType initType  = pInit->IgnoreImplicit()->getType().getCanonicalType().getUnqualifiedType();
+    if((fieldType->isRecordType() || fieldType->isArrayType()) && !llvm::isa<clang::InitListExpr>(pInit->IgnoreImplicit()) && fieldType != initType)
+      return "";
+  }
+
+  std::string text = "{";
+  bool first = true;
+  auto append = [&](const std::string& a_value) { text += (first ? "" : ", ") + a_value; first = false; };
+  for(unsigned i = 0; i < pSyntactic->getNumInits(); i++)
+  {
+    for(const auto& pad : pads)
+      if(pad.before == fields[i])
+        append(PaddingZeroValue(pad.bytes, false));
+    append(a_rewrite(pSyntactic->getInit(i)));
+  }
+  if(pSyntactic->getNumInits() == fields.size()) // all fields are written ('{}' and partial lists give default values to the rest)
+    for(const auto& pad : pads)
+      if(pad.before == nullptr)
+        append(PaddingZeroValue(pad.bytes, false));
+  return text + "}";
 }
 
 void kslicer::MainClassInfo::ProcessHashMaps(const clang::ASTContext& a_astContext)

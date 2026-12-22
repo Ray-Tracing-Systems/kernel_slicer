@@ -152,6 +152,20 @@ bool kslicer::FunctionRewriter::VisitCXXConstructExpr_Impl(clang::CXXConstructEx
 }
 
 
+bool kslicer::FunctionRewriter::VisitInitListExpr_Impl(clang::InitListExpr* expr)
+{
+  const clang::InitListExpr* pSyntactic = (expr->isSyntacticForm() || expr->getSyntacticForm() == nullptr) ? expr : expr->getSyntacticForm();
+  if(!m_codeInfo->pShaderCC->UsesStructPadding() || !WasNotRewrittenYet(pSyntactic))
+    return true;
+  const std::string text = kslicer::RewriteInitListWithPadding(expr, m_compiler.getASTContext(), [this](const clang::Stmt* a_node) { return RecursiveRewrite(a_node); });
+  if(text != "")
+  {
+    ReplaceText(pSyntactic->getSourceRange(), text);
+    MarkRewritten(pSyntactic);
+  }
+  return true;
+}
+
 bool kslicer::FunctionRewriter::VisitCXXOperatorCallExpr_Impl(clang::CXXOperatorCallExpr* expr)
 {
   std::string op        = kslicer::GetRangeSourceCode(clang::SourceRange(expr->getOperatorLoc()), m_compiler); 

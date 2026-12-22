@@ -1,0 +1,10 @@
+{
+    "variants": [
+        {"name": "slang",           "backend": "slang", "kmake": "kmake.json"},
+        {"name": "glsl",            "backend": "glsl",  "kmake": "kmake.json"},
+        {"name": "slang_cuda_math", "backend": "slang", "kmake": "kmake_cuda_math.json", "cmake": ["-DUSE_CUDA_MATH=ON"]},
+        {"name": "glsl_cuda_math",  "backend": "glsl",  "kmake": "kmake_cuda_math.json", "cmake": ["-DUSE_CUDA_MATH=ON"]},
+        {"name": "ispc",            "backend": "ispc",  "kmake": "kmake.json", "skip": "ISPC: buffers of structs with float2/float3 are converted only for members of the class, not for pointer arguments"},
+        {"name": "cuda",            "backend": "cuda",  "kmake": "kmake.json"}
+    ]
+}

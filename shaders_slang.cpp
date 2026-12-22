@@ -2116,6 +2116,11 @@ std::string kslicer::SlangRewriter::RewriteStructWithMethods(const clang::CXXRec
   if(pRecord->isClass())
     kslicer::ReplaceTextSafe(rewrite2, clang::SourceRange(pRecord->getBeginLoc(), pRecord->getBeginLoc()), "struct");
 
+  // (6) padding fields for the host layout (see GetStructPadding)
+  if(m_codeInfo->pShaderCC->UsesStructPadding() && !kslicer::InsertStructPadding(rewrite2, pRecord, m_compiler.getASTContext()))
+    std::cout << "  [Slang]: WARNING! padding fields can't be inserted into struct '" << pRecord->getNameAsString()
+              << "' (several fields in one declaration?): its layout in shaders differs from C++" << std::endl;
+
   return kslicer::GetRewrittenText(rewrite2, pRecord->getSourceRange());
 }
 
@@ -2144,6 +2149,8 @@ std::string kslicer::SlangCompiler::PrintHeaderDecl(const DeclInClass& a_decl, c
       auto pSlangRewriter = std::dynamic_pointer_cast<kslicer::SlangRewriter>(a_pRewriter);
       if(pRecord != nullptr && pSlangRewriter != nullptr && (kslicer::HasUserMethods(pRecord) || pRecord->isClass() || HasAccessSpecifiers(pRecord)))
         result = pSlangRewriter->RewriteStructWithMethods(pRecord) + ";";
+      else if(pRecord != nullptr && UsesStructPadding())
+        result = kslicer::GetStructTextWithPadding(pRecord, a_decl.srcRange, a_compiler, "Slang") + ";"; // the host layout: see GetStructPadding
       else
         result = originalText + ";";
     }

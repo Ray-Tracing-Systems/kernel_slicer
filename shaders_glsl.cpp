@@ -767,8 +767,10 @@ std::string kslicer::GLSLRewriter::ZeroValue(clang::QualType a_type) const
   if(pRecord->getNumBases() != 0 || pRecord->hasUserDeclaredConstructor()) // '{}' calls constructor
     return "";
 
+  const auto pads = kslicer::GetStructPadding(pRecord, m_compiler.getASTContext()); // the constructor takes padding fields too
   std::string res = name + "(";
   bool first = true;
+  auto append = [&](const std::string& a_value) { res += (first ? "" : ", ") + a_value; first = false; };
   for(const clang::FieldDecl* field : pRecord->fields())
   {
     if(field->hasInClassInitializer())                   // '{}' takes default member initializer
@@ -776,9 +778,14 @@ std::string kslicer::GLSLRewriter::ZeroValue(clang::QualType a_type) const
     const std::string fieldZero = ZeroValue(field->getType());
     if(fieldZero == "")
       return "";
-    res += (first ? "" : ", ") + fieldZero;
-    first = false;
+    for(const auto& pad : pads)
+      if(pad.before == field)
+        append(kslicer::PaddingZeroValue(pad.bytes, true));
+    append(fieldZero);
   }
+  for(const auto& pad : pads)
+    if(pad.before == nullptr)
+      append(kslicer::PaddingZeroValue(pad.bytes, true));
   return res + ")";
 }
 
@@ -1809,7 +1816,8 @@ std::string kslicer::GLSLCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
     case kslicer::DECL_IN_CLASS::DECL_STRUCT:
     {
       bool removed = false;
-      result = RemoveDefaultMemberInitializers(kslicer::GetRangeSourceCode(a_decl.srcRange, a_compiler), &removed) + ";";
+      const clang::RecordDecl* pRecord = (a_decl.astNode != nullptr) ? llvm::dyn_cast<clang::RecordDecl>(a_decl.astNode) : nullptr;
+      result = RemoveDefaultMemberInitializers(kslicer::GetStructTextWithPadding(pRecord, a_decl.srcRange, a_compiler, "GLSL"), &removed) + ";"; // host layout: see GetStructPadding
       if(removed)
         std::cout << "  [GLSL]: WARNING! default member initializers of struct '" << a_decl.name << "' are not supported in GLSL and were removed" << std::endl;
     }

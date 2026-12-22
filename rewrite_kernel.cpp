@@ -313,6 +313,20 @@ std::string kslicer::KernelRewriter::VectorTypeContructorReplace(const std::stri
   return std::string("make_") + fname + callText;
 }
 
+bool kslicer::KernelRewriter::VisitInitListExpr_Impl(clang::InitListExpr* expr)
+{
+  const clang::InitListExpr* pSyntactic = (expr->isSyntacticForm() || expr->getSyntacticForm() == nullptr) ? expr : expr->getSyntacticForm();
+  if(!m_codeInfo->pShaderCC->UsesStructPadding() || !WasNotRewrittenYet(pSyntactic))
+    return true;
+  const std::string text = kslicer::RewriteInitListWithPadding(expr, m_compiler.getASTContext(), [this](const clang::Stmt* a_node) { return RecursiveRewrite(a_node); });
+  if(text != "")
+  {
+    ReplaceText(pSyntactic->getSourceRange(), text);
+    MarkRewritten(pSyntactic);
+  }
+  return true;
+}
+
 bool kslicer::KernelRewriter::VisitCXXConstructExpr_Impl(CXXConstructExpr* call) // #TODO: seems it forks only for clspv, refactor this function please
 {
   CXXConstructorDecl* ctorDecl = call->getConstructor();

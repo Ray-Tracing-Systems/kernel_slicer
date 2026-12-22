@@ -1,6 +1,7 @@
 #ifndef KSLICER_H
 #define KSLICER_H
 
+#include <functional>
 #include <string>
 #include <vector>
 #include <map>
@@ -800,6 +801,7 @@ namespace kslicer
     bool VisitCompoundAssignOperator(clang::CompoundAssignOperator* expr) { return VisitCompoundAssignOperator_Impl(expr); }
     bool VisitBinaryOperator(clang::BinaryOperator* expr)                 { return VisitBinaryOperator_Impl(expr); }
     bool VisitDeclRefExpr(clang::DeclRefExpr* expr)                       { return VisitDeclRefExpr_Impl(expr); }
+    bool VisitInitListExpr(clang::InitListExpr* expr)                     { return VisitInitListExpr_Impl(expr); }
     bool VisitFloatingLiteral(clang::FloatingLiteral* expr)               
     { 
       return VisitFloatingLiteral_Impl(expr);
@@ -882,6 +884,7 @@ namespace kslicer
     virtual bool VisitCompoundAssignOperator_Impl(clang::CompoundAssignOperator* expr) { return true; }
     virtual bool VisitBinaryOperator_Impl(clang::BinaryOperator* expr) { return true; }
     virtual bool VisitDeclRefExpr_Impl(clang::DeclRefExpr* expr) { return true; }
+    virtual bool VisitInitListExpr_Impl(clang::InitListExpr* expr); ///<! padding fields of structs, see GetStructPadding
     virtual bool VisitFloatingLiteral_Impl(clang::FloatingLiteral* expr) { return true; }
     virtual bool VisitReturnStmt_Impl(clang::ReturnStmt* ret) { return true; }
     
@@ -1314,6 +1317,7 @@ namespace kslicer
     bool VisitDeclStmt(clang::DeclStmt* stmt)                             { if(WasRewritten(stmt)) return true; else return VisitDeclStmt_Impl(stmt); }
     bool VisitArraySubscriptExpr(clang::ArraySubscriptExpr* arrayExpr)    { if(WasRewritten(arrayExpr))        return true; else return VisitArraySubscriptExpr_Impl(arrayExpr);  }
     bool VisitUnaryExprOrTypeTraitExpr(clang::UnaryExprOrTypeTraitExpr* szOfExpr) { if(WasRewritten(szOfExpr)) return true; else return VisitUnaryExprOrTypeTraitExpr_Impl(szOfExpr); }
+    bool VisitInitListExpr(clang::InitListExpr* expr)                     { if(WasRewritten(expr)) return true; else return VisitInitListExpr_Impl(expr); }
 
     std::shared_ptr<kslicer::uset<uint64_t> > m_pRewrittenNodes = nullptr;
     virtual std::string RecursiveRewrite (const clang::Stmt* expr);
@@ -1399,6 +1403,7 @@ namespace kslicer
     virtual bool VisitDeclRefExpr_Impl(clang::DeclRefExpr* expr);
     virtual bool VisitDeclStmt_Impl(clang::DeclStmt* decl)                 { return true; } // override this in Derived class
     virtual bool VisitArraySubscriptExpr_Impl(clang::ArraySubscriptExpr* arrayExpr)  { return true; } // override this in Derived class
+    virtual bool VisitInitListExpr_Impl(clang::InitListExpr* expr); ///<! padding fields of structs, see GetStructPadding
     virtual bool VisitUnaryExprOrTypeTraitExpr_Impl(clang::UnaryExprOrTypeTraitExpr* szOfExpr) { return true; }
     virtual bool VisitFloatingLiteral_Impl(clang::FloatingLiteral* f);
     virtual bool NeedToRewriteMemberExpr(const clang::MemberExpr* expr, std::string& out_text);
@@ -1495,6 +1500,7 @@ namespace kslicer
     virtual bool        MemberFunctionsAreSupported() const { return false; }
     virtual bool        BuffersAsPointersInShaders()  const { return false; }
     virtual bool        IsGLSL() const { return !IsSingleShader(); }
+    virtual bool        UsesStructPadding() const { return IsGLSL() || (Name() == "Slang" && !IsWGPU()); } ///<! struct copies get padding fields for the host layout, see GetStructPadding
     virtual bool        IsISPC() const { return false; }
     virtual bool        IsCUDA() const { return false; }
     virtual bool        IsWGPU() const { return false; }
@@ -2140,7 +2146,26 @@ namespace kslicer
   std::string HashMapSlotTypeName(const std::string& a_mapName);
   std::string HashMapFuncName(const std::string& a_mapName, const std::string& a_func); ///<! 'hmap_m_items_insert' and e.t.c.
   size_t      GetStd430Alignment(clang::QualType a_qt, const clang::ASTContext& a_astContext);
-  bool        NeedScalarLayout(clang::QualType a_qt, const clang::ASTContext& a_astContext); ///<! buffer of 'T': std430 differs from C++, scalar layout is the same
+  bool        NeedScalarLayout(clang::QualType a_qt, const clang::ASTContext& a_astContext); ///<! buffer of 'T': std430 differs from C++, scalar layout (of struct copies with padding fields) is the same
+
+  struct StructPad
+  {
+    const clang::FieldDecl* before = nullptr; ///<! padding is put before this field; nullptr: at the end of the struct
+    size_t                  bytes  = 0;       ///<! multiple of 4
+  };
+
+  /**
+  \brief padding fields of a struct copy in shaders so that its scalar block layout is the same as the C++ layout (with 'CUDA_MATH' 'float2' and
+          'float4' are aligned by 8 and 16 bytes, 'float3' by 4, so many structs match neither std430 nor scalar layout); buffers and the UBO
+          with such structs are declared with scalar layout (NeedScalarLayout). Empty if no padding is needed or if it can't repeat the C++ layout.
+  */
+  std::vector<StructPad> GetStructPadding(const clang::RecordDecl* a_record, const clang::ASTContext& a_astContext);
+  bool InsertStructPadding(clang::Rewriter& a_rewriter, const clang::RecordDecl* a_record, const clang::ASTContext& a_astContext); ///<! 'uint kslicerPad0[N];' fields, false if they can't be inserted
+  std::string GetStructTextWithPadding(const clang::RecordDecl* a_record, const clang::SourceRange a_range, const clang::CompilerInstance& a_compiler,
+                                       const std::string& a_shaderCC); ///<! source code of the struct with padding fields, see GetStructPadding
+  std::string PaddingZeroValue(size_t a_bytes, bool a_constructorSyntax);  ///<! '0u', '{0u, 0u}' or 'uint[2](0u, 0u)' for a padding field
+  std::string RewriteInitListWithPadding(const clang::InitListExpr* a_list, const clang::ASTContext& a_astContext,
+                                         const std::function<std::string(const clang::Stmt*)>& a_rewrite); ///<! '{a, b}' ==> '{a, 0u, b}' for structs with padding fields, "" if not needed
   const clang::Expr* GetMemberPathOffset(const clang::Expr* a_expr, const clang::ASTContext& a_astContext, uint64_t& a_offsetInBytes, bool& a_ok); ///<! 'x[i].vel.x' ==> 'x[i]', offset of '.vel.x' in bytes
   std::string GetHashMapNameFromExpr(const clang::Expr* a_expr);         ///<! 'this->m_items' or 'it' declared as 'auto it = m_items.find(...)' ==> "m_items"; "" if not a hash map
   const clang::CXXOperatorCallExpr* GetHashMapSubscript(const clang::Expr* a_expr); ///<! 'm_items[key]' or 'm_items[key].val.x' ==> 'm_items[key]', nullptr if not a hash map

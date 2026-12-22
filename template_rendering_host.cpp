@@ -2,6 +2,7 @@
 #include "template_rendering.h"
 #include "class_gen.h"
 
+#include "clang/AST/RecordLayout.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/Rewrite/Frontend/Rewriters.h"
 #include "clang/Rewrite/Core/Rewriter.h"
@@ -489,6 +490,26 @@ static bool IgnoreArgForDS(size_t j, const std::vector<kslicer::ArgReferenceOnCa
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/// the generated host code includes the header of the main class: types declared in source files or in headers included only from them are not visible there
+static bool IsVisibleFromMainClassHeader(const clang::Decl* a_decl, const kslicer::MainClassInfo& a_classInfo, const clang::CompilerInstance& a_compiler)
+{
+  if(a_classInfo.mainClassASTNode == nullptr)
+    return false;
+  const clang::SourceManager& sm = a_compiler.getSourceManager();
+  const clang::FileID mainFile   = sm.getFileID(sm.getExpansionLoc(a_classInfo.mainClassASTNode->getLocation()));
+  clang::FileID file = sm.getFileID(sm.getExpansionLoc(a_decl->getLocation()));
+  while(file.isValid())
+  {
+    if(file == mainFile)
+      return true;
+    const clang::SourceLocation includeLoc = sm.getIncludeLoc(file);
+    if(includeLoc.isInvalid())
+      return false;
+    file = sm.getFileID(includeLoc);
+  }
+  return false;
+}
 
 nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, const clang::CompilerInstance& compiler,
                                              const std::vector<MainFuncInfo>& a_methodsToGenerate,
@@ -1963,7 +1984,8 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
   // declarations of struct, constants and typedefs inside class
   //
   auto excludedNames = a_classInfo.GetExcludedNames();
-  data["ClassDecls"] = std::vector<json>();
+  data["ClassDecls"]   = std::vector<json>();
+  data["StructChecks"] = std::vector<json>();
   for(const auto decl : usedDecl)
   {
     if(!decl.extracted)
@@ -1980,6 +2002,34 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
     c_decl["Type"]    = kslicer::CleanTypeName(decl.type);
 
     data["ClassDecls"].push_back(c_decl);
+
+    // layout of the struct as kslicer saw it: the generated host code checks it, because shaders were made for this layout
+    // (it depends on defines, for example 'CUDA_MATH')
+    const auto* pRecord = (decl.kind == DECL_IN_CLASS::DECL_STRUCT) ? llvm::dyn_cast_or_null<clang::RecordDecl>(decl.astNode) : nullptr;
+    const auto* pDef    = (pRecord != nullptr) ? pRecord->getDefinition() : nullptr;
+    if(pDef != nullptr && pDef->getIdentifier() != nullptr && !pDef->isDependentType() && !pDef->isInvalidDecl() && IsVisibleFromMainClassHeader(pDef, a_classInfo, compiler))
+    {
+      const clang::ASTContext&      astContext = compiler.getASTContext();
+      const clang::ASTRecordLayout& layout     = astContext.getASTRecordLayout(pDef);
+      const auto* pCXX = llvm::dyn_cast<clang::CXXRecordDecl>(pDef);
+      json check;
+      check["HostType"] = pDef->getQualifiedNameAsString(); // 'Class::Type' for types nested in classes
+      check["Size"]     = layout.getSize().getQuantity();
+      check["Fields"]   = std::vector<json>();
+      if(pCXX == nullptr || pCXX->isStandardLayout()) // 'offsetof' is defined for standard layout types only
+      {
+        for(const auto* pField : pDef->fields())
+        {
+          if(pField->isBitField() || pField->getName().empty() || pField->getAccess() != clang::AS_public) // offsetof of private fields can't be taken
+            continue;
+          json field;
+          field["Name"]   = pField->getNameAsString();
+          field["Offset"] = layout.getFieldOffset(pField->getFieldIndex())/8;
+          check["Fields"].push_back(field);
+        }
+      }
+      data["StructChecks"].push_back(check);
+    }
   }
 
     // check for CommitDeviceData and GetExecutionTime and other specific functions
@@ -2098,15 +2148,16 @@ nlohmann::json kslicer::PrepareUBOJson(MainClassInfo& a_classInfo,
   data["UseRayGen"]       = a_settings.enableRayGen;
   data["UseMotionBlur"]   = a_settings.enableMotionBlur;
  
-  // UBO with struct members which have the same layout in C++ and in scalar layout (but not in std430), like 'Camera m_cam;' with 'float3' fields:
-  // UBO is declared with scalar layout in Slang shaders; members are ordered by their C++ alignment, so C++ struct does not have padding
-  // between them (size of a type is a multiple of its alignment) and offsets of both layouts are the same
+  // UBO with struct members which have the same layout in C++ and in scalar layout (but not in std430), like 'Camera m_cam;' with 'float3' fields,
+  // or with structs which get padding fields (see GetStructPadding): UBO is declared with scalar layout in Slang and GLSL shaders; members are
+  // ordered by their C++ alignment, so C++ struct does not have padding between them (size of a type is a multiple of its alignment) and
+  // offsets of both layouts are the same
   //
   const bool slangCompute = (a_classInfo.pShaderCC->Name() == "Slang") && !a_classInfo.pShaderCC->IsWGPU();
   bool uboScalarLayout = false;
   for(const auto& member : podMembers)
     uboScalarLayout = uboScalarLayout || (member.scalarLayout && !member.isHostOnly);
-  uboScalarLayout = uboScalarLayout && slangCompute;
+  uboScalarLayout = uboScalarLayout && (slangCompute || a_classInfo.pShaderCC->IsGLSL());
   data["UBOScalarLayout"] = uboScalarLayout;
   a_classInfo.uboScalarLayout = uboScalarLayout;
   if(uboScalarLayout)
