@@ -34,6 +34,13 @@ add_compile_definitions(USE_VOLK)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fopenmp -fPIC -Wno-attributes")
 
+option(USE_CUDA "Enable CUDA implementation (instead of Vulkan)" OFF)
+if(USE_CUDA)
+  add_executable(testapp main.cpp test_class.cpp)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../../kslicer_cuda.cmake)
+  kslicer_add_cuda(testapp test_class_generated_cuda)
+  target_link_libraries(testapp LINK_PUBLIC OpenMP::OpenMP_CXX)
+else()
 add_executable(testapp main.cpp 
                        test_class.cpp
                        test_class_generated.cpp 
@@ -47,6 +54,7 @@ add_executable(testapp main.cpp
                        ../../vkutils/vk_alloc_simple.cpp
                        ../../vkutils/vk_pipeline.cpp
                        ../../vkutils/vk_descriptor_sets.cpp)
+target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} OpenMP::OpenMP_CXX volk dl)
+endif()
 
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} OpenMP::OpenMP_CXX volk dl)

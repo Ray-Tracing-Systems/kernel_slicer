@@ -17,6 +17,12 @@ static_assert(offsetof({{Check.HostType}}, {{Field}}) == offsetof({{DevNamespace
 {% endfor %}
 {% endfor %}
 
+{% if length(Constructors) == 0 %}
+std::shared_ptr<{{MainClassMakerInterface}}> Create{{MainClassName}}{{MainClassSuffix}}()
+{
+  return std::make_shared<{{MainClassName}}{{MainClassSuffix}}>();
+}
+{% endif %}
 {% for ctorDecl in Constructors %}
 {% if ctorDecl.NumParams == 0 %}
 std::shared_ptr<{{MainClassMakerInterface}}> Create{{ctorDecl.ClassName}}{{MainClassSuffix}}()
@@ -115,9 +121,111 @@ void {{MainClassName}}{{MainClassSuffix}}::CommitDeviceData()
 {
   UpdateDeviceVectors();
   UpdatePlainMembers();
+  {% if HasCommitAppendedFunc %}
+  {% for Vec in AppendVectors %}
+  m_appendVectors[{{Vec.AppendId}}] = AppendVectorState{ {{Vec.Name}}.size(), size_t(-1) };
+  {% endfor %}
+  m_appendCommitted = true;
+  {% endif %}
   kslicer_cuda::Sync(m_stream);
   kslicer_cuda::CheckLastError("{{MainClassName}}{{MainClassSuffix}}::CommitDeviceData");
 }
+{% if HasCommitAppendedFunc %}
+
+void {{MainClassName}}{{MainClassSuffix}}::CommitAppendedData()
+{
+  if(!m_appendCommitted) // nothing is on the device yet
+  {
+    CommitDeviceData();
+    return;
+  }
+
+  // (1) re-allocate groups in which data of at least one vector does not fit its device memory anymore
+  //
+  std::array<bool, {{length(AppendGroups)}}> reallocated;
+  reallocated.fill(false);
+  {% for Vec in AppendVectors %}
+  if({{Vec.Name}}.capacity() > {{Vec.Name}}_dev.m_capacity)
+    reallocated[{{Vec.AppendGroup}}] = true;
+  {% endfor %}
+  bool streamIsIdle = false;
+  {% for Vec in AppendVectors %}
+  if(reallocated[{{Vec.AppendGroup}}])
+  {
+    if(!streamIsIdle) // memory of the group may still be used by kernels
+    {
+      kslicer_cuda::Sync(m_stream);
+      streamIsIdle = true;
+    }
+    const size_t capacity = std::max<size_t>({{Vec.Name}}.capacity(), size_t({{Vec.Name}}_dev.m_capacity*m_appendGrowFactor));
+    kslicer_cuda::Free({{Vec.Name}}_dev.m_data);
+    {{Vec.Name}}_dev.m_data     = ({{Vec.TypeOfData}}*)kslicer_cuda::Malloc(capacity*sizeof({{Vec.TypeOfData}}));
+    {{Vec.Name}}_dev.m_capacity = uint32_t(capacity);
+  }
+  {% endfor %}
+  for(size_t groupId = 0; groupId < reallocated.size(); groupId++)
+    if(reallocated[groupId])
+      m_appendReallocCount[groupId]++;
+
+  // (2) copy whole vectors of re-allocated groups and of 'appendRewriteGroups', changed (InvalidateAppendedData) and appended elements of other vectors
+  //
+  {% for Vec in AppendVectors %}
+  {
+    auto& state       = m_appendVectors[{{Vec.AppendId}}];
+    const size_t size = {{Vec.Name}}.size();
+    {% if Vec.AppendRewrite %}
+    const size_t first = 0; // group '{{Vec.AppendGroupName}}' is in 'appendRewriteGroups'
+    {% else %}
+    const size_t first = reallocated[{{Vec.AppendGroup}}] ? 0 : std::min(std::min(state.size, size), state.dirtyFrom);
+    {% endif %}
+    if(size > first)
+      kslicer_cuda::CopyToDevice({{Vec.Name}}_dev.m_data + first, {{Vec.Name}}.data() + first, (size - first)*sizeof({{Vec.TypeOfData}}), m_stream);
+    {{Vec.Name}}_dev.m_size = uint32_t(size);
+    state.size      = size;
+    state.dirtyFrom = size_t(-1);
+  }
+  {% endfor %}
+
+  // (3) sizes of vectors and other plain members
+  //
+  UpdatePlainMembers();
+  kslicer_cuda::Sync(m_stream);
+  kslicer_cuda::CheckLastError("{{MainClassName}}{{MainClassSuffix}}::CommitAppendedData");
+}
+
+uint32_t {{MainClassName}}{{MainClassSuffix}}::GetAppendGroupReallocCount(const char* a_groupName) const
+{
+  const std::string name(a_groupName);
+  {% for Group in AppendGroups %}
+  if(name == "{{Group.Name}}")
+    return m_appendReallocCount[{{Group.Id}}];
+  {% endfor %}
+  return 0;
+}
+
+size_t {{MainClassName}}{{MainClassSuffix}}::GetAppendGpuCapacity(const char* a_vectorName) const
+{
+  const std::string name(a_vectorName);
+  {% for Vec in AppendVectors %}
+  if(name == "{{Vec.Name}}")
+    return {{Vec.Name}}_dev.m_capacity;
+  {% endfor %}
+  return 0;
+}
+
+bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_vectorName, size_t a_first)
+{
+  const std::string name(a_vectorName);
+  {% for Vec in AppendVectors %}
+  if(name == "{{Vec.Name}}")
+  {
+    m_appendVectors[{{Vec.AppendId}}].dirtyFrom = std::min(m_appendVectors[{{Vec.AppendId}}].dirtyFrom, a_first);
+    return true;
+  }
+  {% endfor %}
+  return false;
+}
+{% endif %}
 {% for MainFunc in MainFunctions %}
 
 {{MainFunc.ReturnType}} {{MainClassName}}{{MainClassSuffix}}::{{MainFunc.Name}}Body({%for Arg in MainFunc.InOutVarsAll %}{%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %})

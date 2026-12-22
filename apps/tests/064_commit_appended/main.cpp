@@ -10,12 +10,17 @@
 #define JSON_LOG_IMPLEMENTATION
 #include "JSONLog.hpp"
 
+#if defined(USE_CUDA)
+#include "test_class_generated_cuda.h"
+std::shared_ptr<AppendTest> CreateAppendTest_Generated();
+#else
 #include "vk_context.h"
 #include "vk_utils.h"
 #include "vk_buffers.h"
 #include "test_class_generated.h"
 std::shared_ptr<AppendTest> CreateAppendTest_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures AppendTest_Generated_ListRequiredDeviceFeatures();
+#endif
 
 static constexpr uint32_t MAX_SIZE = 1u << 16; // max size of each vector in this test
 
@@ -25,6 +30,18 @@ struct DumpResult
   std::vector<uint2>    b;
 };
 
+static DumpResult RunOnCPU(AppendTest& a_impl);
+
+#if defined(USE_CUDA)
+// CUDA: Dump() of the generated class for CPU memory copies the results itself
+//
+struct GPUDumper
+{
+  GPUDumper(std::shared_ptr<AppendTest> a_pImpl) : m_pImpl(a_pImpl) {}
+  DumpResult Run(const AppendTest&) { return RunOnCPU(*m_pImpl); }
+  std::shared_ptr<AppendTest> m_pImpl;
+};
+#else
 // Calls Dump() via generated 'DumpCmd' in a command buffer with output buffers that are bound only once
 // (SetVulkanInOutFor_Dump), so the bindings of member vectors are updated only by CommitAppendedData().
 //
@@ -79,6 +96,7 @@ struct GPUDumper
   VkBuffer                m_bufA   = VK_NULL_HANDLE, m_bufB = VK_NULL_HANDLE, m_bufC = VK_NULL_HANDLE, m_bufS = VK_NULL_HANDLE;
   VkDeviceMemory          m_memory = VK_NULL_HANDLE;
 };
+#endif
 
 template<typename T>
 static uint32_t Hash(const std::vector<T>& a_data) // FNV-1a over bytes
@@ -142,6 +160,10 @@ int main(int argc, const char** argv)
     enableValidationLayers = true;
 
   std::shared_ptr<AppendTest> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateAppendTest_Generated();
+  #else
   vk_utils::VulkanContext     ctx;
   if(onGPU)
   {
@@ -150,6 +172,7 @@ int main(int argc, const char** argv)
     ctx           = vk_utils::globalContextInit(features, enableValidationLayers, a_preferredDeviceId);
     pImpl         = CreateAppendTest_Generated(ctx, MAX_SIZE);
   }
+  #endif
   else
     pImpl = std::make_shared<AppendTest>();
 
@@ -185,8 +208,13 @@ int main(int argc, const char** argv)
     pImpl->m_b.reserve(64);  Append(*pImpl, 1, 40,  gen);
     pImpl->m_c.reserve(16);  Append(*pImpl, 2, 10,  gen);
     pImpl->CommitDeviceData();
+    #if defined(USE_CUDA)
+    if(onGPU)
+      pDumper = std::make_unique<GPUDumper>(pImpl);
+    #else
     if(onGPU)
       pDumper = std::make_unique<GPUDumper>(pImpl, ctx);
+    #endif
     Step("s1_commit");
 
     // (2) append within capacity: no re-allocation, only appended elements are copied
@@ -254,8 +282,10 @@ int main(int argc, const char** argv)
     // (8) full commit and appends after it; CommitDeviceData() re-creates all device data, so bindings
     //     must be set again (unlike CommitAppendedData(), which updates them itself)
     pImpl->CommitDeviceData();
+    #if !defined(USE_CUDA)
     if(onGPU)
       pDumper->m_pGen->SetVulkanInOutFor_Dump(pDumper->m_bufA, 0, pDumper->m_bufB, 0, pDumper->m_bufC, 0, pDumper->m_bufS, 0);
+    #endif
     Append(*pImpl, 0, 3000, gen);
     pImpl->CommitAppendedData();
     Step("s8_after_full_commit");
@@ -300,8 +330,10 @@ int main(int argc, const char** argv)
   JSONLog::saveToFile("zout_"+backendName+".json");
 
   pImpl = nullptr;
+  #if !defined(USE_CUDA)
   ctx   = vk_utils::VulkanContext{}; // release copy helper before the device is destroyed
   if(onGPU)
     vk_utils::globalContextDestroy();
+  #endif
   return allOk ? 0 : 1;
 }

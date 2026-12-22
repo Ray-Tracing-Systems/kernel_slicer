@@ -3,6 +3,9 @@
 // Kernels are in {{MainClassFile}}{{CudaExt}}, their interface is {{KernelsHeader}}.
 #include <memory>
 #include <cstdint>
+{% if HasCommitAppendedFunc %}
+#include <array>
+{% endif %}
 #include "{{MainInclude}}"
 {% for Include in AdditionalIncludes %}
 #include "{{Include}}"
@@ -13,6 +16,9 @@ class {{MainClassName}}{{MainClassSuffix}} : public {{MainClassName}}
 {
 public:
 
+  {% if length(Constructors) == 0 %}
+  {{MainClassName}}{{MainClassSuffix}}() { InitCUDA(); } // the input class has only the implicit constructor
+  {% endif %}
   {% for ctorDecl in Constructors %}
   {% if ctorDecl.NumParams == 0 %}
   {{ctorDecl.ClassName}}{{MainClassSuffix}}() { InitCUDA(); }
@@ -30,6 +36,22 @@ public:
   {% endif %}
   {% if HasGetTimeFunc %}
   void GetExecutionTime(const char* a_funcName, float a_out[4]) override;
+  {% endif %}
+  {% if HasCommitAppendedFunc %}
+
+  /// Copies to the device only elements appended to member vectors since the last CommitDeviceData() / CommitAppendedData()
+  /// and updates sizes of vectors together with all other plain members. If data of a vector does not fit its device memory
+  /// anymore, all vectors of its group ("appendGroups" in config, 'otherGroup' for the rest) are re-allocated with reserve
+  /// (see SetAppendGrowFactor) and copied again. Changes of already committed elements are not detected: use
+  /// InvalidateAppendedData() or CommitDeviceData() for them.
+  void     CommitAppendedData() override;
+  void     SetAppendGrowFactor(float a_factor) { m_appendGrowFactor = std::max(a_factor, 1.0f); } ///< device capacity of re-allocated vector is max(capacity(), oldCapacity*factor)
+  float    GetAppendGrowFactor() const         { return m_appendGrowFactor; }
+  uint32_t GetAppendGroupReallocCount(const char* a_groupName) const; ///< how many times CommitAppendedData() re-allocated the group
+  size_t   GetAppendGpuCapacity(const char* a_vectorName) const;      ///< how many elements of the vector fit its current device memory
+  /// Marks elements [a_first, size()) of a tracked member vector as changed, the next CommitAppendedData() copies them together with
+  /// appended elements. Returns false for unknown name.
+  bool     InvalidateAppendedData(const char* a_vectorName, size_t a_first);
   {% endif %}
 
   // plain members (and sizes of vectors) to the device / from the device (through pinned staging)
@@ -80,6 +102,19 @@ protected:
   float m_exTime{{MainFunc.Name}}[4] = {0,0,0,0};
   {% endfor %}
 
+  {% if HasCommitAppendedFunc %}
+  // CommitAppendedData(): state of tracked member vectors at the last commit, re-allocations of groups
+  struct AppendVectorState
+  {
+    size_t size      = 0;          ///<! size() at the last commit
+    size_t dirtyFrom = size_t(-1); ///<! first element changed after the last commit (InvalidateAppendedData), size_t(-1) if none
+  };
+  std::array<AppendVectorState, {{length(AppendVectors)}}> m_appendVectors = {};
+  std::array<uint32_t, {{length(AppendGroups)}}> m_appendReallocCount = {};
+  float m_appendGrowFactor = 2.0f;
+  bool  m_appendCommitted  = false; // CommitAppendedData() before CommitDeviceData() does the full commit
+
+  {% endif %}
   kslicer_cuda::Stream m_stream     = nullptr; // stream of the control functions for CPU memory
   kslicer_cuda::Stream m_currStream = nullptr; // stream of the current control function
   kslicer_cuda::Event  m_events[5]  = {};
