@@ -165,14 +165,22 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17, H are
-   done; the rest of stage 4 (the pointer to the main class in virtual functions of C7) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
-   all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
+1. Stage 4b (simple synchronous code, default; see its section) is in progress (started 2026-12-22). Stage 4 is done,
+   except the pointer to the main class in virtual functions of C7 (apps 13, 26; with stage 9). C2 is not cheap (RTV is
+   not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
+   CUDA column of `features.md`.
 2. Check: `python3 ktest.py -b cuda -s all` (now 95 OK, 31 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
-4. App 05 has untracked `test_class_cuda_cuda.*` from a generation before the fix of the `_cuda` suffix: stale, not
+4. After the merge of `cuda` into `master` (decision of the user, 2026-12-22):
+   - a test of composition (`composClasses`) with IPV kernels, so that composition is checked on CUDA without RTV (all
+     its tests 018, 019, 099, 100 use RTV now); composition must work on every back end;
+   - `LiteRS::Pipeline::polygonMode` (line and point modes of `raster.h`, LiteMath 2362a12 of another author) in the
+     Vulkan graphics pipeline: `templates/inc_gp_vulkan.cpp` always sets `VK_POLYGON_MODE_FILL`, so Slang/GLSL draw
+     filled triangles where the C++ `LiteRS` draws lines or points (needs `fillModeNonSolid`; the point size of
+     `raster.h`); no test uses these modes yet. ISPC already gives such draws to the C++ `LiteRS` (dae2cd22).
+5. App 05 has untracked `test_class_cuda_cuda.*` from a generation before the fix of the `_cuda` suffix: stale, not
    built, can be deleted.
 
 ## Triage after stage 2 (2026-12-22)
