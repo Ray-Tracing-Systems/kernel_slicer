@@ -354,7 +354,7 @@ of this stage and is done first (051, 057, 067, apps 01-03, 21).
 ### Stage 9. Ray tracing through OptiX
 
 `ISceneObject` (CrossRT) for CUDA: software BVH first (`rt_bvh_sw`, the C++ BVH traversal through composition, a
-reference), then OptiX 7+ (`libnvoptix.so` is in the driver; headers: OptiX SDK, a copy is in `pbrt-v4`): GAS/IAS from
+reference), then OptiX 7+ (`libnvoptix.so` is in the driver; the headers of the OptiX SDK are not on this machine: `pbrt-v4/src/pbrt/gpu/optix/optix.h` is a file of pbrt, not of the SDK; the headers are needed, e.g. from the OptiX SDK or the public repository NVIDIA/optix-dev): GAS/IAS from
 `AddGeom_Triangles3f`/`AddInstance`, `RayQuery_NearestHit`/`AnyHit` in kernels become `optixTrace` from raygen programs
 launched with `optixLaunch`, custom primitives as intersection programs, instances, scene append. OptiX programs are
 device code too, so they fit the split of host and device files. Tests 019, 035-038, 046, 065, apps 01, 16-18, 20,
