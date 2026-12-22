@@ -525,6 +525,8 @@ struct {{Draw.Name}}_Tri
   int64  B[3];
   int64  C[3];
   int64  bias[3];
+  int64  X[3];
+  int64  Y[3];
   float  invArea;
   float  z[3];
   float  invW[3];

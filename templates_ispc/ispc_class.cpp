@@ -262,6 +262,8 @@ protected:
 
   bool Draw(LiteRS::Pipeline& a_pipe, const LiteRS::ShaderKey& a_vs, const LiteRS::ShaderKey& a_ps, const uint32_t* a_indices, uint32_t a_num, const void* a_args) override
   {
+    if(a_pipe.polygonMode != LiteRS::PolygonMode::FILL) // lines and points: C++ implementation of LiteRS
+      return false;
     {% for Draw in GPDrawsISPC %}
     {% if not Draw.Instanced %}
     if(&a_pipe == &{{Draw.Pipeline}} && (a_indices != nullptr) == {{Draw.Indexed}} && a_vs == LiteRS::MakeShaderKey(&{{MainClassName}}_ISPC::{{Draw.VSOriginal}}) &&
@@ -278,6 +280,8 @@ protected:
   bool DrawInstanced(LiteRS::Pipeline& a_pipe, const LiteRS::ShaderKey& a_vs, const LiteRS::ShaderKey& a_ps, const uint32_t* a_indices, uint32_t a_num, uint32_t a_instNum,
                      const void* a_args) override
   {
+    if(a_pipe.polygonMode != LiteRS::PolygonMode::FILL) // lines and points: C++ implementation of LiteRS
+      return false;
     {% for Draw in GPDrawsISPC %}
     {% if Draw.Instanced %}
     if(&a_pipe == &{{Draw.Pipeline}} && (a_indices != nullptr) == {{Draw.Indexed}} && a_vs == LiteRS::MakeShaderKey(&{{MainClassName}}_ISPC::{{Draw.VSOriginal}}) &&
