@@ -138,7 +138,8 @@ Fixed in stage 4 (2026-12-22):
   HIP, a software version on the host. All 2^32 floats: bit-exact with `half.hpp` and between host and device; 4M
   random `+ - * /`: the same as `half.hpp` (LiteMath dev 59ad5d2, main c21a1ef; 022, 053, 070).
 - C7 (all but the pointer to the main class in virtual functions):
-  - virtual functions hierarchies: kernels get copies of the interface and of the implementations with `virtual` (so the
+  - virtual functions hierarchies (**experimental**, decision of the user of 2026-12-22: `virtual_func` is 🧪 for CUDA in
+    `features.md`): kernels get copies of the interface and of the implementations with `virtual` (so the
     layout is the layout of the host, with the pointer to the table of virtual functions); `p->Func(x)` becomes
     `<Interface>_Func(p, x)` of the kernels header, which selects the implementation by `m_tag` (as GLSL) and calls it
     directly (`static_cast<const Circle*>(p)->Circle::Func(x)`), since the table of the host can not be used on the

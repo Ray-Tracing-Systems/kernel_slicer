@@ -164,13 +164,13 @@ rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS:
 | `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | ❌ | ❔ | 046, 035–038 |
 | `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ❌ | ✅ | app 16, app 17, app 36 |
 | `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ❌ | ❔ | 065 |
-| `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | 🟡¹⁷ | ❔ | 069, app 10, app 13, app 27 |
+| `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | 🧪¹⁷ | ❔ | 069, app 10, app 13, app 27 |
 | `callable_shaders` | Virtual functions as callable shaders (`-enable_callable_shaders 1`) | ❌ | ✅ | ❌ | ❌ | app 26, app 27 |
 
 ⁵ With Embree on the CPU: IPV kernels (app 18, app 36) and RTV kernels (app 07).
 ⁶ The current interface (046) works; the older `-intersectionShader` configs (035–038) fail to compile.
 ⁷ app 16 and app 36 work, app 17 needs `rt_pipeline`.
-¹⁷ CUDA: 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
+¹⁷ CUDA: experimental support (the dispatch by `m_tag` and the copying of objects may change). 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
 use RTV kernels, not implemented for CUDA yet (stage 8 of `doc/cuda_plan.md`), app 13 also passes the main class to
 virtual functions.
 
