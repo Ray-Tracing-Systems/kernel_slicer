@@ -569,9 +569,9 @@ void {{MainClassName}}{{MainClassSuffix}}::BarriersForSeveralBuffers(VkBuffer* a
 
   // (2) create GPU objects
   //
-  auto outFlags = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+  auto outFlags = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT; // output buffers
   if({{MainFunc.Name}}_local.needToClearOutput)
-    outFlags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    outFlags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
   std::vector<VkBuffer> buffers;
   std::vector<VkImage>  images2;
   std::vector<vk_utils::VulkanImageMem*> images;
@@ -589,7 +589,7 @@ void {{MainClassName}}{{MainClassSuffix}}::BarriersForSeveralBuffers(VkBuffer* a
   {% endfor %}
   {% for var in MainFunc.FullImpl.OutputData %}
   {% if var.IsTexture %}
-  auto {{var.Name}}Img = vk_utils::createImg(device, {{var.Name}}.width(), {{var.Name}}.height(), {{var.Format}}, outFlags);
+  auto {{var.Name}}Img = vk_utils::createImg(device, {{var.Name}}.width(), {{var.Name}}.height(), {{var.Format}}, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT); // written by kernels, read back
   size_t {{var.Name}}ImgId = images.size();
   images.push_back(&{{var.Name}}Img);
   images2.push_back({{var.Name}}Img.image);
@@ -785,8 +785,7 @@ void {{MainClassName}}{{MainClassSuffix}}::BarriersForSeveralBuffers(VkBuffer* a
   auto beforeCopy2 = std::chrono::high_resolution_clock::now();
   {% for var in MainFunc.FullImpl.OutputData %}
   {% if var.IsTexture %}
-  //todo: change image layout before transfer?
-  pCopyHelper->ReadImage({{var.Name}}Img.image, {{var.Name}}.data(), {{var.Name}}.width(), {{var.Name}}.height(), {{var.Name}}.bpp());
+  pCopyHelper->ReadImage({{var.Name}}Img.image, {{var.Name}}.data(), {{var.Name}}.width(), {{var.Name}}.height(), {{var.Name}}.bpp(), VK_IMAGE_LAYOUT_GENERAL);
   {% else %}
   pCopyHelper->ReadBuffer({{var.Name}}GPU, 0, {{var.Name}}, {{var.DataSize}}*sizeof({{var.DataType}}));
   {# /* pCopyHelper->ReadBuffer(tempBuffer, {{var.Name}}Offset, {{var.Name}}, {{var.DataSize}}*sizeof({{var.DataType}})); */ #}
