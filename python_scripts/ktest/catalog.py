@@ -40,6 +40,7 @@ class Run:
         self.backend    = variant['backend']
         self.kmake      = os.path.normpath(os.path.join(test.folder, variant['kmake']))
         self.options    = variant.get('options', {})
+        self.cmake_args = variant.get('cmake', [])  # cmake arguments of the variant: it is built in its own folder
         self.skip       = variant.get('skip')  # reason of a known problem or None
         self.status     = ['--', '--', '--']  # GEN | BUILD | CMP
         self.messages   = []

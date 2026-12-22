@@ -191,6 +191,8 @@ def build(run, ctx, log, state):
             return FAIL
 
     build_dir = os.path.join(test.cmake_dir, 'build', 'ktest_' + run.backend)
+    if run.cmake_args:  # cmake is configured once per folder: variants with own cmake arguments need their own folder
+        build_dir += '_' + run.variant['name']
     if (ctx.clean and build_dir not in state['cleaned']) or not os.path.isfile(os.path.join(build_dir, 'CMakeCache.txt')):
         if ctx.clean and os.path.isdir(build_dir):
             shutil.rmtree(build_dir, ignore_errors=True)
@@ -199,7 +201,7 @@ def build(run, ctx, log, state):
         cmd = ['cmake', '-S', test.cmake_dir, '-B', build_dir, f'-DCMAKE_BUILD_TYPE={ctx.build_type}']
         if ctx.generator:
             cmd += ['-G', ctx.generator]
-        cmd += CMAKE_FLAGS[run.backend] + ctx.cmake_args
+        cmd += CMAKE_FLAGS[run.backend] + run.cmake_args + ctx.cmake_args
         rc, out = _execute(cmd, test.cmake_dir, log, ctx.timeout)
         if rc != 0:
             run.messages.append('cmake: ' + _cmake_error(out, rc))

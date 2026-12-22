@@ -66,6 +66,8 @@ Each folder contains `ktest.json` with the list of variants:
   are written in configs; several configs are used when variants differ substantially;
 * `backend`: `slang`, `glsl`, `ispc` or `cuda`, passed to kslicer as `-shaderCC`;
 * `options`: optional kslicer options added to the command line (they override options of the config);
+* `cmake`: optional list of cmake arguments of the variant, for example `["-DUSE_CUDA_MATH=ON"]`; such a
+  variant is built in its own folder `build/ktest_<backend>_<variant>`;
 * `megakernel: true`: the variant is tested twice, with `-megakernel 0` and `-megakernel 1`;
 * `skip`: reason why the variant is known not to work yet (for example a feature missing in one
   back-end). Such a variant is reported as `SKIP` with the reason; `--no-skip` runs it anyway. Remove
