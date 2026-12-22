@@ -18,6 +18,30 @@ static_assert(offsetof({{Check.HostType}}, {{Field}}) == offsetof({{DevNamespace
 {% endfor %}
 {% endfor %}
 
+{% for H in CudaHierarchies %}
+static_assert(sizeof({{H.Name}}) == sizeof({{DevNamespace}}::{{H.Name}}) && alignof({{H.Name}}) == alignof({{DevNamespace}}::{{H.Name}}), "layout of {{H.Name}}");
+{% if H.HasPointerVector %}
+{% for I in H.AllImpls %}
+static_assert(sizeof({{I.ClassName}}) == sizeof({{DevNamespace}}::{{I.ClassName}}) && alignof({{I.ClassName}}) == alignof({{DevNamespace}}::{{I.ClassName}}), "layout of {{I.ClassName}}");
+{% endfor %}
+
+static size_t SizeOfByTag_{{H.Name}}(uint32_t a_tag) // objects of '{{H.Name}}' are copied to the device by their size
+{
+  switch(a_tag)
+  {
+    {% for I in H.Impls %}
+    case {{I.TagId}}: return sizeof({{I.ClassName}}); // {{I.TagName}}
+    {% endfor %}
+    {% if H.EmptyImpl != "" %}
+    default: return sizeof({{H.EmptyImpl}});
+    {% else %}
+    default: return sizeof({{H.Name}});
+    {% endif %}
+  }
+}
+{% endif %}
+{% endfor %}
+
 {% if length(Constructors) == 0 %}
 std::shared_ptr<{{MainClassMakerInterface}}> Create{{MainClassName}}{{MainClassSuffix}}()
 {
@@ -59,6 +83,9 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
   {% for Vector in VectorMembers %}
   {% if Vector.IsHashMap %}
   kslicer_cuda::Free({{Vector.Name}}_dev.m_slots);
+  {% else if Vector.VFHInterface != "" %}
+  kslicer_cuda::Free({{Vector.Name}}_dev.m_data);
+  kslicer_cuda::Free({{Vector.Name}}_objects);
   {% else %}
   kslicer_cuda::Free({{Vector.Name}}_dev.m_data);
   {% endif %}
@@ -75,10 +102,10 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
   {% for Vector in VectorMembers %}
   {% if Vector.IsHashMap %}
   {
-    // capacity is a power of 2 with load factor <= 0.5 for the reserved size: use {{Vector.Name}}.reserve(...) before CommitDeviceData(),
+    // capacity is a power of 2 with load factor <= 0.5 for the reserved size: use {{Vector.HostName}}.reserve(...) before CommitDeviceData(),
     // kernels can not allocate memory
     typedef decltype({{Vector.Name}}_dev)::slot_type Slot;
-    const uint32_t capacity = kslicer_cuda::hmap_capacity({{Vector.Name}}.bucket_count(), {{Vector.Name}}.size());
+    const uint32_t capacity = kslicer_cuda::hmap_capacity({{Vector.HostName}}.bucket_count(), {{Vector.HostName}}.size());
     if({{Vector.Name}}_dev.m_capacity != capacity)
     {
       kslicer_cuda::Sync(m_stream);
@@ -90,7 +117,7 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
     const uint32_t mask = capacity - 1;
     std::vector<Slot> slots(size_t(capacity) + 1);
     memset((void*)slots.data(), 0, slots.size()*sizeof(Slot));
-    for(const auto& keyVal : {{Vector.Name}})
+    for(const auto& keyVal : {{Vector.HostName}})
     {
       const {{Vector.KeyType}} key = {{Vector.KeyType}}(keyVal.first);
       assert(key != kslicer_cuda::hmap_sentinel<{{Vector.KeyType}}>()); // this key value is reserved for empty slots
@@ -102,19 +129,55 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
     }
     kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_slots, slots.data(), slots.size()*sizeof(Slot), m_stream);
     kslicer_cuda::Sync(m_stream); // 'slots' is released at the end of this block
-    {{Vector.Name}}_dev.m_size     = uint32_t({{Vector.Name}}.size());
+    {{Vector.Name}}_dev.m_size     = uint32_t({{Vector.HostName}}.size());
     {{Vector.Name}}_dev.m_overflow = 0;
   }
+  {% else if Vector.VFHInterface != "" %}
+  {
+    // objects of '{{Vector.DataType}}' are of different implementations and sizes: they are copied as bytes (with the pointer to
+    // the table of virtual functions of the host, which kernels do not use) to one buffer, 16 bytes aligned, the vector on
+    // the device gets their device pointers
+    const auto& objects = {{Vector.HostName}};
+    std::vector<size_t> offsets(objects.size());
+    size_t total = 0;
+    for(size_t i = 0; i < objects.size(); i++)
+    {
+      offsets[i] = total;
+      total     += (SizeOfByTag_{{Vector.DataType}}(objects[i]->GetTag()) + 15)/16*16;
+    }
+    if({{Vector.Name}}_objectsSize < total || {{Vector.Name}}_dev.m_capacity < objects.capacity())
+    {
+      kslicer_cuda::Sync(m_stream);
+      kslicer_cuda::Free({{Vector.Name}}_objects);
+      kslicer_cuda::Free({{Vector.Name}}_dev.m_data);
+      {{Vector.Name}}_objects        = kslicer_cuda::Malloc(std::max<size_t>(total, 16));
+      {{Vector.Name}}_objectsSize    = total;
+      {{Vector.Name}}_dev.m_data     = ({{Vector.DataType}}**)kslicer_cuda::Malloc(std::max<size_t>(objects.capacity(), 1)*sizeof({{Vector.DataType}}*));
+      {{Vector.Name}}_dev.m_capacity = uint32_t(objects.capacity());
+    }
+    std::vector<char> staging(total, 0);
+    std::vector<{{Vector.DataType}}*> pointers(objects.size());
+    for(size_t i = 0; i < objects.size(); i++)
+    {
+      memcpy(staging.data() + offsets[i], (const void*)objects[i], SizeOfByTag_{{Vector.DataType}}(objects[i]->GetTag()));
+      reinterpret_cast<{{Vector.DataType}}*>(staging.data() + offsets[i])->m_tag = objects[i]->GetTag(); // kernels select the implementation by 'm_tag'
+      pointers[i] = reinterpret_cast<{{Vector.DataType}}*>((char*){{Vector.Name}}_objects + offsets[i]);
+    }
+    kslicer_cuda::CopyToDevice({{Vector.Name}}_objects, staging.data(), total, m_stream);
+    kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, pointers.data(), pointers.size()*sizeof({{Vector.DataType}}*), m_stream);
+    kslicer_cuda::Sync(m_stream); // 'staging' and 'pointers' are released at the end of this block
+    {{Vector.Name}}_dev.m_size = uint32_t(objects.size());
+  }
   {% else %}
-  if({{Vector.Name}}_dev.m_capacity < {{Vector.Name}}.capacity())
+  if({{Vector.Name}}_dev.m_capacity < {{Vector.HostName}}.capacity())
   {
     kslicer_cuda::Sync(m_stream);
     kslicer_cuda::Free({{Vector.Name}}_dev.m_data);
-    {{Vector.Name}}_dev.m_data     = ({{Vector.DataType}}*)kslicer_cuda::Malloc({{Vector.Name}}.capacity()*sizeof({{Vector.DataType}}));
-    {{Vector.Name}}_dev.m_capacity = uint32_t({{Vector.Name}}.capacity());
+    {{Vector.Name}}_dev.m_data     = ({{Vector.DataType}}*)kslicer_cuda::Malloc({{Vector.HostName}}.capacity()*sizeof({{Vector.DataType}}));
+    {{Vector.Name}}_dev.m_capacity = uint32_t({{Vector.HostName}}.capacity());
   }
-  {{Vector.Name}}_dev.m_size = uint32_t({{Vector.Name}}.size());
-  kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, {{Vector.Name}}.data(), {{Vector.Name}}.size()*sizeof({{Vector.DataType}}), m_stream);
+  {{Vector.Name}}_dev.m_size = uint32_t({{Vector.HostName}}.size());
+  kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, {{Vector.HostName}}.data(), {{Vector.HostName}}.size()*sizeof({{Vector.DataType}}), m_stream);
   {% endif %}
   {% endfor %}
 }
@@ -135,7 +198,7 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdatePlainMembers()
   {% if Vector.IsHashMap %}
   kslicer_cuda::AssignHashMap(m_uboHost->{{Vector.Name}}, {{Vector.Name}}_dev); // size of the device table: kernels insert into it
   {% else %}
-  kslicer_cuda::AssignVector(m_uboHost->{{Vector.Name}}, {{Vector.Name}}_dev, {{Vector.Name}}.size());
+  kslicer_cuda::AssignVector(m_uboHost->{{Vector.Name}}, {{Vector.Name}}_dev, {{Vector.HostName}}.size());
   {% endif %}
   {% endfor %}
   kslicer_cuda::CopyToDevice(m_uboDev, m_uboHost, sizeof(*m_uboHost), m_stream);
@@ -155,25 +218,38 @@ void {{MainClassName}}{{MainClassSuffix}}::ReadPlainMembers() // m_uboHost is al
   {{Vector.Name}}_dev.m_size = m_uboHost->{{Vector.Name}}.m_size; // the CPU table is not read back
   if(m_uboHost->{{Vector.Name}}.m_overflow != 0)
     std::cout << "[{{MainClassName}}{{MainClassSuffix}}]: warning, GPU hash table '{{Vector.Name}}' is full, " << m_uboHost->{{Vector.Name}}.m_overflow
-              << " insertions were lost; capacity = " << {{Vector.Name}}_dev.m_capacity << ", use {{Vector.Name}}.reserve(...) before CommitDeviceData()" << std::endl;
+              << " insertions were lost; capacity = " << {{Vector.Name}}_dev.m_capacity << ", use {{Vector.HostName}}.reserve(...) before CommitDeviceData()" << std::endl;
   {% else %}
   {
     const size_t newSize = std::min<size_t>(m_uboHost->{{Vector.Name}}.size(), {{Vector.Name}}_dev.capacity()); // push_back in kernels
-    if({{Vector.Name}}.size() != newSize)
-      {{Vector.Name}}.resize(newSize);
+    if({{Vector.HostName}}.size() != newSize)
+      {{Vector.HostName}}.resize(newSize);
     {{Vector.Name}}_dev.m_size = uint32_t(newSize);
   }
   {% endif %}
   {% endfor %}
 }
 
+{% if HasPrefixData %}
+void {{MainClassName}}{{MainClassSuffix}}::UpdatePrefixPointers()
+{
+  pUnderlyingImpl = dynamic_cast<{{PrefixDataClass}}*>({{PrefixDataName}}->UnderlyingImpl(0));
+  if(pUnderlyingImpl == nullptr)
+    std::cout << "[{{MainClassName}}{{MainClassSuffix}}]: error, '{{PrefixDataName}}' is not '{{PrefixDataClass}}', its data can not be copied to the device" << std::endl;
+  assert(pUnderlyingImpl != nullptr);
+}
+
+{% endif %}
 void {{MainClassName}}{{MainClassSuffix}}::CommitDeviceData()
 {
+  {% if HasPrefixData %}
+  UpdatePrefixPointers();
+  {% endif %}
   UpdateDeviceVectors();
   UpdatePlainMembers();
   {% if HasCommitAppendedFunc %}
   {% for Vec in AppendVectors %}
-  m_appendVectors[{{Vec.AppendId}}] = AppendVectorState{ {{Vec.Name}}.size(), size_t(-1) };
+  m_appendVectors[{{Vec.AppendId}}] = AppendVectorState{ {{Vec.HostName}}.size(), size_t(-1) };
   {% endfor %}
   m_appendCommitted = true;
   {% endif %}
@@ -195,7 +271,7 @@ void {{MainClassName}}{{MainClassSuffix}}::CommitAppendedData()
   std::array<bool, {{length(AppendGroups)}}> reallocated;
   reallocated.fill(false);
   {% for Vec in AppendVectors %}
-  if({{Vec.Name}}.capacity() > {{Vec.Name}}_dev.m_capacity)
+  if({{Vec.HostName}}.capacity() > {{Vec.Name}}_dev.m_capacity)
     reallocated[{{Vec.AppendGroup}}] = true;
   {% endfor %}
   bool streamIsIdle = false;
@@ -207,7 +283,7 @@ void {{MainClassName}}{{MainClassSuffix}}::CommitAppendedData()
       kslicer_cuda::Sync(m_stream);
       streamIsIdle = true;
     }
-    const size_t capacity = std::max<size_t>({{Vec.Name}}.capacity(), size_t({{Vec.Name}}_dev.m_capacity*m_appendGrowFactor));
+    const size_t capacity = std::max<size_t>({{Vec.HostName}}.capacity(), size_t({{Vec.Name}}_dev.m_capacity*m_appendGrowFactor));
     kslicer_cuda::Free({{Vec.Name}}_dev.m_data);
     {{Vec.Name}}_dev.m_data     = ({{Vec.TypeOfData}}*)kslicer_cuda::Malloc(capacity*sizeof({{Vec.TypeOfData}}));
     {{Vec.Name}}_dev.m_capacity = uint32_t(capacity);
@@ -222,14 +298,14 @@ void {{MainClassName}}{{MainClassSuffix}}::CommitAppendedData()
   {% for Vec in AppendVectors %}
   {
     auto& state       = m_appendVectors[{{Vec.AppendId}}];
-    const size_t size = {{Vec.Name}}.size();
+    const size_t size = {{Vec.HostName}}.size();
     {% if Vec.AppendRewrite %}
     const size_t first = 0; // group '{{Vec.AppendGroupName}}' is in 'appendRewriteGroups'
     {% else %}
     const size_t first = reallocated[{{Vec.AppendGroup}}] ? 0 : std::min(std::min(state.size, size), state.dirtyFrom);
     {% endif %}
     if(size > first)
-      kslicer_cuda::CopyToDevice({{Vec.Name}}_dev.m_data + first, {{Vec.Name}}.data() + first, (size - first)*sizeof({{Vec.TypeOfData}}), m_stream);
+      kslicer_cuda::CopyToDevice({{Vec.Name}}_dev.m_data + first, {{Vec.HostName}}.data() + first, (size - first)*sizeof({{Vec.TypeOfData}}), m_stream);
     {{Vec.Name}}_dev.m_size = uint32_t(size);
     state.size      = size;
     state.dirtyFrom = size_t(-1);

@@ -11,12 +11,12 @@
 
 #ifdef USE_VULKAN
 #include "vk_context.h"
+#include "test_class_generated.h"
 std::shared_ptr<VectorTest> CreateVectorTest_Generated(size_t a_size, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 #endif
 #if defined(USE_CUDA)
 std::shared_ptr<VectorTest> CreateVectorTest_Generated(size_t a_size);
 #endif
-#include "test_class_generated.h"
 
 int main(int argc, const char** argv)
 {

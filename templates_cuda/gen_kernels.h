@@ -49,6 +49,32 @@ namespace {{DevNamespace}}
   {% endif %}
 
   {% endfor %}
+  {% for H in CudaHierarchies %}
+
+  // virtual functions of '{{H.Name}}': objects are copied from the host together with the pointer to its table of virtual
+  // functions, which the device can not use, so 'p->Func(...)' of kernels is '{{H.Name}}_Func(p, ...)': the implementation is
+  // selected by the tag of the object and called directly
+  {% for F in H.Funcs %}
+  KSLICER_DEV inline {{F.RetType}} {{H.Name}}_{{F.Name}}({% if F.IsConst %}const {% endif %}{{H.Name}}* a_self{% for P in F.Params %}, {{P.Type}} {{P.Name}}{% endfor %})
+  {
+    switch(a_self->m_tag)
+    {
+      {% for I in H.Impls %}
+      case {{I.TagId}}: return static_cast<{% if F.IsConst %}const {% endif %}{{I.ClassName}}*>(a_self)->{{I.ClassName}}::{{F.Name}}({% for P in F.Params %}{{P.Name}}{% if not loop.is_last %}, {% endif %}{% endfor %}); // {{I.TagName}}
+      {% endfor %}
+      {% if H.EmptyImpl != "" %}
+      default: return static_cast<{% if F.IsConst %}const {% endif %}{{H.EmptyImpl}}*>(a_self)->{{H.EmptyImpl}}::{{F.Name}}({% for P in F.Params %}{{P.Name}}{% if not loop.is_last %}, {% endif %}{% endfor %});
+      {% else if not F.IsPure %}
+      default: return a_self->{{H.Name}}::{{F.Name}}({% for P in F.Params %}{{P.Name}}{% if not loop.is_last %}, {% endif %}{% endfor %});
+      {% else if F.RetType == "void" %}
+      default: break;
+      {% else %}
+      default: return {{F.RetType}}{};
+      {% endif %}
+    }
+  }
+  {% endfor %}
+  {% endfor %}
 
   // plain data members and vectors of the class, as the UBO in Vulkan
   struct UniformBufferObjectData
@@ -56,6 +82,8 @@ namespace {{DevNamespace}}
     {% for Vector in VectorMembers %}
     {% if Vector.IsHashMap %}
     kslicer_cuda::device_hash_map<{{Vector.KeyType}}, {{Vector.DataType}}> {{Vector.Name}};
+    {% else if Vector.VFHInterface != "" %}
+    kslicer_cuda::device_vector<{{Vector.DataType}}*> {{Vector.Name}}; // objects of different implementations of '{{Vector.DataType}}'
     {% else %}
     kslicer_cuda::device_vector<{{Vector.DataType}}> {{Vector.Name}};
     {% endif %}

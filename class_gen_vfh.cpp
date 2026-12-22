@@ -703,6 +703,9 @@ bool kslicer::MainClassInfo::IsVFHBuffer(const std::string& a_name, VFH_LEVEL* p
 
 void kslicer::MainClassInfo::AppendAllRefsBufferIfNeeded(std::vector<DataMemberInfo>& a_vector)
 {
+  if(pShaderCC != nullptr && pShaderCC->IsCUDA()) // buffer references of Vulkan: CUDA has pointers
+    return;
+
   bool exitFromThisFunction = true;
   bool usedWithVBR = false; // used with vector buffer reference
   for(const auto& h : m_vhierarchy) 

@@ -166,6 +166,7 @@ namespace kslicer
   std::vector<std::string> GetLiteMathNamesCUDA(const clang::ASTContext& a_ctx, const kslicer::uset<std::string>& a_userNames);
   std::vector<std::string> GetStdMathNamesCUDA(const clang::ASTContext& a_ctx, const std::vector<std::string>& a_liteMathNames);
   std::vector<nlohmann::json> ExtractUserDefinesCUDA(const clang::CompilerInstance& a_compiler, kslicer::MainClassInfo& a_codeInfo);
+  nlohmann::json GetHierarchiesCUDA(const clang::CompilerInstance& a_compiler, const kslicer::MainClassInfo& a_codeInfo); ///<! virtual functions: dispatch by tag
 
   std::vector<InOutVarInfo> ListParamsOfMainFunc(const CXXMethodDecl* a_node, const clang::CompilerInstance& compiler);
   void ObtainKernelsDecl(kslicer::umap<std::string, KernelInfo>& a_kernelsData, const clang::CompilerInstance& compiler, const std::string& a_mainClassName, const MainClassInfo& a_codeInfo);

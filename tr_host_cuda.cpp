@@ -47,6 +47,46 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   }
   jsonHost["HasScanInit"] = hasScanInit;
 
+  // vectors of the class on the host: vectors of the implementation of composition ('m_pImpl_vec') are members of that object
+  //
+  auto setHostName = [&](nlohmann::json& a_vectors)
+  {
+    for(auto& vec : a_vectors)
+    {
+      std::string name = vec["Name"].get<std::string>();
+      if(vec.contains("HasPrefix") && vec["HasPrefix"].get<bool>() && jsonHost.contains("PrefixDataName"))
+      {
+        ReplaceFirst(name, jsonHost["PrefixDataName"].get<std::string>() + "_", "");
+        name = "pUnderlyingImpl->" + name;
+      }
+      vec["HostName"] = name;
+    }
+  };
+  setHostName(jsonHost["VectorMembers"]);
+  if(jsonHost.contains("AppendVectors"))
+    setHostName(jsonHost["AppendVectors"]);
+
+  // 'std::vector<IShape*>' of objects of a virtual functions hierarchy (level 2): the host copies the objects to the device
+  //
+  if(!jsonHost.contains("CudaHierarchies"))
+    jsonHost["CudaHierarchies"] = std::vector<nlohmann::json>();
+  for(auto& vec : jsonHost["VectorMembers"])
+  {
+    vec["VFHInterface"] = "";
+    const std::string type = vec.contains("Type") ? vec["Type"].get<std::string>() : std::string("");
+    for(auto& h : jsonHost["CudaHierarchies"])
+    {
+      if(h["Name"] == vec["DataType"] && type.find('*') != std::string::npos)
+      {
+        vec["VFHInterface"]    = h["Name"];
+        h["HasPointerVector"]  = true;
+      }
+    }
+  }
+  for(auto& h : jsonHost["CudaHierarchies"])
+    if(!h.contains("HasPointerVector"))
+      h["HasPointerVector"] = false;
+
   // arguments of launch functions: pointers are passed as 'void*', the kernel gets them with the type of its copies of structs
   //
   // structs passed by value: the host passes its struct as the copy of the struct for kernels (the same layout)
@@ -146,6 +186,81 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_class.cu",       basePath.string() + ext,                    jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_host.h",         basePath.string() + ".h",                   jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_host.cpp",       basePath.string() + ".cpp",                 jsonHost);
+}
+
+// virtual functions hierarchies (VFH): kernels get copies of the interface and of the implementations with 'virtual', so their
+// layout is the layout of the host (with the pointer to the table of virtual functions). Objects are copied from the host and
+// that table can not be used on the device: 'p->Func(x)' of kernels calls '<Interface>_Func(p, x)', which goes to the
+// implementation by the tag of the object ('m_tag', as in GLSL) with a qualified (not virtual) call. Level 1: a vector of
+// objects of the interface type; level 2: a vector of pointers to objects of different size, the host copies the objects
+// to one buffer (templates_cuda/gen_host.cpp).
+//
+nlohmann::json kslicer::GetHierarchiesCUDA(const clang::CompilerInstance& a_compiler, const kslicer::MainClassInfo& a_codeInfo)
+{
+  clang::PrintingPolicy policy(a_compiler.getLangOpts());
+  policy.SuppressTagKeyword = true;
+  nlohmann::json result = std::vector<nlohmann::json>();
+  for(const auto& p : a_codeInfo.m_vhierarchy)
+  {
+    const auto& h = p.second;
+    if(h.interfaceDecl == nullptr)
+      continue;
+    nlohmann::json hj;
+    hj["Name"]          = h.interfaceName;
+    hj["Level"]         = int(h.level);
+    hj["ObjBufferName"] = h.objBufferName;
+    hj["EmptyImpl"]     = "";
+    hj["Impls"]         = std::vector<nlohmann::json>();
+    for(const auto& impl : h.implementations)
+    {
+      nlohmann::json ij;
+      ij["ClassName"] = impl.name;
+      ij["TagName"]   = impl.tagName;
+      ij["TagId"]     = impl.tagId;
+      if(impl.isEmpty)
+        hj["EmptyImpl"] = impl.name;
+      else
+        hj["Impls"].push_back(ij);
+    }
+    hj["AllImpls"] = hj["Impls"];
+    if(hj["EmptyImpl"].get<std::string>() != "")
+    {
+      nlohmann::json ij;
+      ij["ClassName"] = hj["EmptyImpl"];
+      ij["TagId"]     = 0;
+      hj["AllImpls"].push_back(ij);
+    }
+
+    bool hasTag = false;
+    for(const auto* pField : h.interfaceDecl->fields())
+      hasTag = hasTag || (pField->getNameAsString() == "m_tag");
+    if(!hasTag)
+      std::cout << "  [kslicer]: error, CUDA: interface '" << h.interfaceName.c_str() << "' of virtual functions must have the field 'uint32_t m_tag' (the tag of the object)" << std::endl;
+
+    hj["Funcs"] = std::vector<nlohmann::json>();
+    for(const auto& vf : h.virtualFunctions)
+    {
+      const auto* pMethod = clang::dyn_cast_or_null<clang::CXXMethodDecl>(vf.second.astNode);
+      if(pMethod == nullptr)
+        continue;
+      nlohmann::json fj;
+      fj["Name"]    = vf.second.name;
+      fj["RetType"] = pMethod->getReturnType().getAsString(policy);
+      fj["IsConst"] = pMethod->isConst();
+      fj["IsPure"]  = pMethod->isPure();
+      fj["Params"]  = std::vector<nlohmann::json>();
+      for(const auto* pParam : pMethod->parameters())
+      {
+        nlohmann::json pj;
+        pj["Type"] = pParam->getType().getAsString(policy);
+        pj["Name"] = pParam->getNameAsString();
+        fj["Params"].push_back(pj);
+      }
+      hj["Funcs"].push_back(fj);
+    }
+    result.push_back(hj);
+  }
+  return result;
 }
 
 // names of namespace 'LiteMath' for using-declarations in the code for nvcc: there they hide CUDA types and functions of the

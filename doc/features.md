@@ -63,9 +63,9 @@ pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C
 | `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | ✅ | ❔ | app 04, 055 |
 | `timestamps` | GPU time of kernels, `GetExecutionTime` (`-timestamps 1`) | ✅ | ✅ | ✅ | ❔ | app 05, app 28 |
 | `setters` | Setter functions that pass GPU objects to the class (`[[kslicer::setter]]`). **Deprecated** (2026-12-22): not supported on any back end and will be removed together with its tests; until then Slang and GLSL still generate it | ❌ | ❌ | ❌ | ❌ | 004, 005 |
-| `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ❌ | ✅ | 018, 019 |
-| `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | ❌ | ✅ | 099 |
-| `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | ❌ | ❔ | 100 |
+| `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | 🟡¹⁵ | ✅ | 018, 019 |
+| `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | 🟡¹⁵ | ✅ | 099 |
+| `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | 🟡¹⁵ | ❔ | 100 |
 | `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ✅ | ✅ | 068 |
 | `commit_appended` | `CommitAppendedData()`: upload only appended elements (`appendGroups`) | ✅ | ✅ | ✅ | ❔ | 064, 065 |
 
@@ -78,6 +78,9 @@ Persistent rays are not supported. ISPC `float2`, `float3`, `int2`, ... take 16 
 of structures with such fields (also nested) are passed as copies in ISPC layout, POD members of such structures are converted
 too (021); buffers of them passed by pointer from arguments of control functions are reported as an error (025): use scalars
 or `float4`.
+
+¹⁵ CUDA: data members and calls of the composed classes are translated, but 018, 019, 099 and 100 use RTV kernels, which
+are not implemented for CUDA yet (stage 8 of `doc/cuda_plan.md`).
 Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
 ### Algorithms and service functions
@@ -111,13 +114,14 @@ ISPC (see ¹⁰).
 | `fp64` | `double` | ✅ | ✅ | ✅ | ✅ | 016, 017 |
 | `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ✅ | ❔ | 022, 053, 070 |
 | `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ✅ | 🟡¹⁴ | 060, 053 |
-| `buffer_reference` | Buffer device address (`-with_buffer_reference`) | ❌ | ✅ | ❌ | ❔ | 039 |
+| `buffer_reference` | Buffer device address (`-with_buffer_reference`) | ❌ | ✅ | ✅¹⁶ | ❔ | 039 |
 | `textures` | Textures and samplers (`ITexture2D`, combined image sampler, `Image2D` + `Sampler` members); sampled `Image2D<uint32_t>` is RGBA8_UNORM on GPU; images read without sampler are sampled images (`Texture2D` / `texture2D` + `texelFetch`) | ✅ | ✅ | ❌ | 🟡⁸ | 006, 007, 008, app 14, app 15, app 20, app 31 |
 | `image_storage` | Writable images (`Image2D<T>` written by kernels) | ✅ | ✅ | ❌ | 🟡⁸ | 066, app 33 |
 | `half_textures` | Textures stored in half precision (`-halfTex 1`) | ❌ | ✅ | ❌ | ❔ | 066, app 14 |
 
 ² 053 and 070 work, 022 (`-forceEnableHalf`) fails to compile.
 ³ 022 and 070 work, 053 (`as_half`/`bit_cast`) fails to compile.
+¹⁶ CUDA: the option does nothing, vectors are device pointers anyway.
 ¹⁴ ISPC: 009–012, 015, 021 and 060 work; 013, 014 (`float4x4` indexing `m[i][j]`) and 053 (half) fail to compile.
 ⁸ ISPC: `Image2D` members of the class (`m_img[int2]` read and write, `sample` of `Image2D<uint32_t>` and
 `Image2D<float4>` with a `Sampler` member, LINEAR, TILED4x4 and TILED4x4_BINS layouts, `apps/LiteMathAux/LiteImageISPC.h`): app 31,
@@ -157,12 +161,15 @@ rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS:
 | `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | ❌ | ❔ | 046, 035–038 |
 | `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ❌ | ✅ | app 16, app 17, app 36 |
 | `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ❌ | ❔ | 065 |
-| `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | ❌ | ❔ | 069, app 10, app 13 |
+| `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | 🟡¹⁷ | ❔ | 069, app 10, app 13, app 27 |
 | `callable_shaders` | Virtual functions as callable shaders (`-enable_callable_shaders 1`) | ❌ | ✅ | ❌ | ❌ | app 26, app 27 |
 
 ⁵ With Embree on the CPU: IPV kernels (app 18, app 36) and RTV kernels (app 07).
 ⁶ The current interface (046) works; the older `-intersectionShader` configs (035–038) fail to compile.
 ⁷ app 16 and app 36 work, app 17 needs `rt_pipeline`.
+¹⁷ CUDA: 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
+use RTV kernels, not implemented for CUDA yet (stage 8 of `doc/cuda_plan.md`), app 13 also passes the main class to
+virtual functions.
 
 ## 2. C++ language features
 

@@ -3,7 +3,6 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json",
          "skip": "virtual functions hierarchies are implemented only in GLSL back-end (templates_glsl), Slang shaders miss the hierarchy"},
         {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: virtual functions are not supported (interface type is undefined in kernels), see doc/cuda_plan.md (C7) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

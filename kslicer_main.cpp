@@ -1441,7 +1441,7 @@ int main(int argc, const char **argv)
         else if((pYesBufferReference != inputCodeInfo.withBufferReference.end() || inputCodeInfo.withBufferReferenceAll))
           c.second.bindWithRef = true;
 
-        if(c.second.kind != kslicer::DATA_KIND::KIND_VECTOR)
+        if(c.second.kind != kslicer::DATA_KIND::KIND_VECTOR || inputCodeInfo.pShaderCC->IsCUDA()) // CUDA: vectors are device pointers anyway
           c.second.bindWithRef = false;
 
         auto pFound = inputCodeInfo.allDataMembers.find(c.second.name);
@@ -2004,6 +2004,34 @@ int main(int argc, const char **argv)
         local["IsFunc"] = false;
         items.push_back({clang::SourceLocation::getFromRawEncoding(decl["SrcLoc"].get<unsigned>()), local, items.size()});
       }
+      // virtual functions hierarchies: the interface and its implementations are copied as other structs, with 'virtual'
+      //
+      kslicer::uset<std::string> copiedTypes;
+      for(const auto& decl : json["ClassDecls"])
+        copiedTypes.insert(decl["Type"].get<std::string>());
+      for(const auto& p : inputCodeInfo.m_vhierarchy)
+      {
+        std::vector<const clang::CXXRecordDecl*> records = {p.second.interfaceDecl};
+        for(const auto& impl : p.second.implementations)
+          records.push_back(impl.decl);
+        for(const auto* pRecord : records)
+        {
+          if(pRecord == nullptr || copiedTypes.count(pRecord->getNameAsString()) != 0)
+            continue;
+          kslicer::DeclInClass decl;
+          decl.name     = pRecord->getNameAsString();
+          decl.type     = decl.name;
+          decl.kind     = kslicer::DECL_IN_CLASS::DECL_STRUCT;
+          decl.astNode  = const_cast<clang::CXXRecordDecl*>(pRecord);
+          decl.srcRange = pRecord->getSourceRange();
+          nlohmann::json local;
+          local["Text"]   = inputCodeInfo.pShaderCC->PrintHeaderDecl(decl, compiler, nullptr);
+          local["IsFunc"] = false;
+          local["IsTdef"] = false;
+          items.push_back({pRecord->getSourceRange().getBegin(), local, items.size()});
+          copiedTypes.insert(decl.name);
+        }
+      }
       const auto& funcs = json["LocalFunctions"];
       const auto& locs  = json["LocalFunctionsLoc"];
       for(size_t i = 0; i < funcs.size(); i++)
@@ -2058,6 +2086,7 @@ int main(int argc, const char **argv)
     const auto liteMathNames  = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);
     jsonCPP["LiteMathNames"]  = liteMathNames;
     jsonCPP["StdMathNames"]   = kslicer::GetStdMathNamesCUDA(compiler.getASTContext(), liteMathNames);
+    jsonCPP["CudaHierarchies"] = kslicer::GetHierarchiesCUDA(compiler, inputCodeInfo);
     inputCodeInfo.pHostCC->GenerateHost(rawname + ToLowerCase(suffix), jsonCPP, inputCodeInfo, textGenSettings);
   }
 

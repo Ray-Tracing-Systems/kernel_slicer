@@ -82,13 +82,13 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **85 OK, 41 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+not planned): `python3 ktest.py -b cuda -s all` gives **88 OK, 38 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
-| C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21 |
-| C7 | composition (`m_pRayTraceImpl_*`, `Evaluate` undefined); virtual functions (`IMaterial`, `IShape`); `-with_buffer_reference` (`AllBufferReferences`) | 018, 099, 100; 069, apps 10, 13, 27; 039, app 26 |
+| C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
+| C7 | virtual functions get a pointer to the main class (`const TestClass* pStorage`, `TestClass` is undefined in kernels); also RTV (C2) | apps 13, 26 |
 | C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h`, no LiteNN layers for CUDA; block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
 | T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
 | R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
@@ -106,7 +106,7 @@ Fixed in stage 4 (2026-12-22):
   qualified call) (109).
 - C13: constant arrays of the class are copied with their size, as `static KSLICER_DEV const T name[N]` (020).
 - C16: for functions of the C++ math library which LiteMath has only in vector versions (`floor`, `ceil`, ...), the
-  kernels header adds `using std::floor;` after `using LiteMath::floor;` (app 30; app 27 is C7).
+  kernels header adds `using std::floor;` after `using LiteMath::floor;` (app 30, app 27).
 - C17: methods defined out of the struct are copied after the struct as `KSLICER_DEV inline` (061).
 - C5: `std::exclusive_scan`, `std::inclusive_scan` (sum, with or without an initial value) and `std::sort` (a lambda
   without captures or `operator<`) of control functions become launch functions of the `.cu` on CUB
@@ -138,6 +138,17 @@ Fixed in stage 4 (2026-12-22):
   arithmetic in float rounded to half); conversions are `cvt.rn.f16.f32` / `cvt.f32.f16` on the device, `_Float16` on
   HIP, a software version on the host. All 2^32 floats: bit-exact with `half.hpp` and between host and device; 4M
   random `+ - * /`: the same as `half.hpp` (LiteMath dev 59ad5d2, main c21a1ef; 022, 053, 070).
+- C7 (all but the pointer to the main class in virtual functions):
+  - virtual functions hierarchies: kernels get copies of the interface and of the implementations with `virtual` (so the
+    layout is the layout of the host, with the pointer to the table of virtual functions); `p->Func(x)` becomes
+    `<Interface>_Func(p, x)` of the kernels header, which selects the implementation by `m_tag` (as GLSL) and calls it
+    directly (`static_cast<const Circle*>(p)->Circle::Func(x)`), since the table of the host can not be used on the
+    device. A vector of pointers to objects of different size (level 2) is copied by the host to one buffer, the vector
+    on the device gets device pointers; `static_assert` on sizes of the copies (069, app 27);
+  - `-with_buffer_reference` does nothing on CUDA (vectors are device pointers), `all_references` is not added (039);
+  - composition: vectors of the composed implementation are in the UBO (`ubo->m_pImpl_vec`), the host class takes them
+    from `pUnderlyingImpl` (`UpdatePrefixPointers()` of `CommitDeviceData()`), `m_pImpl->Func(x)` and `Func(x)` inside
+    the implementation become `m_pImpl_Func(x)`; 018, 099, 100 stop at RTV (C2) now.
 
 C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
 is C2, 004 and 005 are setters (deprecated, see below).
@@ -148,9 +159,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 ## Next steps (where to continue)
 
 1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17, H are
-   done; the rest of stage 4 (C7, C12) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
+   done; the rest of stage 4 (C12, the pointer to the main class in virtual functions of C7) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
    all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 85 OK, 41 SKIP); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 88 OK, 38 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.

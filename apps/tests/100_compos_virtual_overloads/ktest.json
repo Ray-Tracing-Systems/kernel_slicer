@@ -3,6 +3,6 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true},
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json", "options": {"-pattern": "rtv"}, "megakernel": true},
         {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: composition is not supported (members of the composed class are undefined), see doc/cuda_plan.md (C7) (found 2026-12-22)"}
+         "skip": "CUDA: RTV kernels are not implemented for CUDA (stage 8), see doc/cuda_plan.md (C2) (found 2026-12-22)"}
     ]
 }

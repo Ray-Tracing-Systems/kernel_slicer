@@ -294,7 +294,7 @@ bool kslicer::FunctionRewriter2::NeedToRewriteMemberExpr(const clang::MemberExpr
 
   if(inCompositiClass && WasNotRewrittenYet(expr))
   {
-    if(pMember->second.isContainer)
+    if(pMember->second.isContainer && !m_codeInfo->placeVectorsInUBO) // vectors are in the UBO for CUDA
       out_text = pMember->second.name;
     else
       out_text = m_codeInfo->pShaderCC->UBOAccess(pMember->second.name);

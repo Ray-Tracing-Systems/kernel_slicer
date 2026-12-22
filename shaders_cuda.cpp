@@ -186,9 +186,38 @@ bool kslicer::CudaRewriter::VisitMemberExpr_Impl(clang::MemberExpr* expr)
 
 bool kslicer::CudaRewriter::VisitCXXMemberCallExpr_Impl(clang::CXXMemberCallExpr* f)  
 { 
-  if(m_kernelMode)
+  const clang::CXXMethodDecl* pMethod = f->getMethodDecl();
+  auto pCallee = clang::dyn_cast<clang::MemberExpr>(f->getCallee()->IgnoreParens());
+
+  // composition: 'm_pImpl->Func(x)' of the main class and 'Func(x)' inside the implementation ==> 'm_pImpl_Func(x)'
+  //
+  const auto pPrefix = m_codeInfo->composPrefix.find(kslicer::CleanTypeName(f->getObjectType().getAsString()));
+  if(pMethod != nullptr && pPrefix != m_codeInfo->composPrefix.end() && WasNotRewrittenYet(f))
   {
-   
+    std::string text = pPrefix->second + "_" + pMethod->getNameAsString() + "(";
+    for(unsigned i = 0; i < f->getNumArgs(); i++)
+      text += ((i == 0) ? "" : ", ") + RecursiveRewrite(f->getArg(i));
+    ReplaceText(f->getSourceRange(), text + ")");
+    MarkRewritten(f);
+    return true;
+  }
+
+  // virtual function of a hierarchy: 'p->Func(x)' ==> 'IShape_Func(p, x)', dispatch by tag (see GetHierarchiesCUDA)
+  //
+  if(pMethod != nullptr && pMethod->isVirtual() && pCallee != nullptr && !pCallee->hasQualifier() && WasNotRewrittenYet(f))
+  {
+    const std::string className = pMethod->getParent()->getNameAsString();
+    if(m_codeInfo->m_vhierarchy.find(className) != m_codeInfo->m_vhierarchy.end())
+    {
+      std::string text = RecursiveRewrite(pCallee->getBase());
+      if(!pCallee->isArrow())
+        text = "&(" + text + ")";
+      text = className + "_" + pMethod->getNameAsString() + "(" + text;
+      for(unsigned i = 0; i < f->getNumArgs(); i++)
+        text += ", " + RecursiveRewrite(f->getArg(i));
+      ReplaceText(f->getSourceRange(), text + ")");
+      MarkRewritten(f);
+    }
   }
 
   return true; 

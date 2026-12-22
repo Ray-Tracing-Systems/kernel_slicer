@@ -89,6 +89,13 @@ public:
 
 protected:
   void InitCUDA();
+  {% if HasPrefixData %}
+
+  // composition: data members of the implementation '{{PrefixDataClass}}' of '{{PrefixDataName}}' are data of this class with the
+  // prefix '{{PrefixDataName}}_'; CommitDeviceData() takes the object
+  void UpdatePrefixPointers();
+  {{PrefixDataClass}}* pUnderlyingImpl = nullptr;
+  {% endif %}
 
   // the control function copied from the input with device pointers: calls kernels and copies on device memory
   {% for MainFunc in MainFunctions %}
@@ -98,6 +105,10 @@ protected:
   {% for Vector in VectorMembers %}
   {% if Vector.IsHashMap %}
   kslicer_cuda::device_hash_map<{{Vector.KeyType}}, {{Vector.DataType}}> {{Vector.Name}}_dev = {}; // std::unordered_map, see kslicer_cuda_rt.h
+  {% else if Vector.VFHInterface != "" %}
+  kslicer_cuda::device_vector<{{Vector.DataType}}*> {{Vector.Name}}_dev = {}; // pointers to the copies of the objects in '{{Vector.Name}}_objects'
+  void*  {{Vector.Name}}_objects     = nullptr;
+  size_t {{Vector.Name}}_objectsSize = 0;
   {% else %}
   kslicer_cuda::device_vector<{{Vector.DataType}}> {{Vector.Name}}_dev = {};
   {% endif %}
