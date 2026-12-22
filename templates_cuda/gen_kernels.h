@@ -21,6 +21,9 @@ namespace {{DevNamespace}}
   {% for Name in LiteMathNames %}
   using LiteMath::{{Name}};
   {% endfor %}
+  {% for Name in StdMathNames %}
+  using std::{{Name}}; // LiteMath has only vector versions of '{{Name}}'
+  {% endfor %}
   using _Bool = bool;
   {% for Def in ConfigDefines %}
   {% if not Def.Early %}

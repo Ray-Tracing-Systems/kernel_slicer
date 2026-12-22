@@ -160,6 +160,42 @@ std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& 
   return std::vector<std::string>(names.begin(), names.end());
 }
 
+// functions of the C/C++ math library for which 'LiteMath' has only vector overloads ('floor(float4)', ...): the using-declaration
+// 'using LiteMath::floor;' hides scalar 'floor(float)' in the code for nvcc, so 'using std::floor;' is added for them
+//
+std::vector<std::string> kslicer::GetStdMathNamesCUDA(const clang::ASTContext& a_ctx, const std::vector<std::string>& a_liteMathNames)
+{
+  static const std::set<std::string> stdMath = {"abs", "fabs", "floor", "ceil", "round", "trunc", "fmod", "exp", "exp2", "log", "log2", "log10",
+                                                "pow", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh",
+                                                "fmin", "fmax", "min", "max", "isnan", "isinf", "isfinite", "copysign"};
+  std::set<std::string> hasVector, hasScalar;
+  for(const clang::Decl* pDecl : a_ctx.getTranslationUnitDecl()->decls())
+  {
+    const auto* pNamespace = clang::dyn_cast<clang::NamespaceDecl>(pDecl);
+    if(pNamespace == nullptr || pNamespace->getNameAsString() != "LiteMath")
+      continue;
+    for(const clang::Decl* pInner : pNamespace->decls())
+    {
+      const auto* pNamed = clang::dyn_cast<clang::NamedDecl>(pInner);
+      if(pNamed == nullptr || !pNamed->getDeclName().isIdentifier() || stdMath.find(pNamed->getNameAsString()) == stdMath.end())
+        continue;
+      const std::string name = pNamed->getNameAsString();
+      const auto* pFunc      = clang::dyn_cast<clang::FunctionDecl>(pNamed);
+      if(pFunc == nullptr || clang::isa<clang::CXXMethodDecl>(pFunc)) // 'using std::min;', templates: scalar version is already there
+        hasScalar.insert(name);
+      else if(pFunc->getNumParams() > 0 && pFunc->getParamDecl(0)->getType().getNonReferenceType()->isBuiltinType())
+        hasScalar.insert(name);
+      else
+        hasVector.insert(name);
+    }
+  }
+  std::vector<std::string> res;
+  for(const auto& name : a_liteMathNames)
+    if(hasVector.find(name) != hasVector.end() && hasScalar.find(name) == hasScalar.end())
+      res.push_back(name);
+  return res;
+}
+
 std::string kslicer::GetControlFuncDeclCUDA(const clang::FunctionDecl* fDecl, clang::CompilerInstance& compiler, bool a_gpuSuffix)
 {
   std::string text = fDecl->getNameInfo().getName().getAsString();

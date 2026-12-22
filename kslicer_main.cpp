@@ -2055,7 +2055,9 @@ int main(int argc, const char **argv)
       userNames.insert(decl.name);
     for(const auto& func : usedFunctions)
       userNames.insert(func.name);
-    jsonCPP["LiteMathNames"] = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);
+    const auto liteMathNames  = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);
+    jsonCPP["LiteMathNames"]  = liteMathNames;
+    jsonCPP["StdMathNames"]   = kslicer::GetStdMathNamesCUDA(compiler.getASTContext(), liteMathNames);
     inputCodeInfo.pHostCC->GenerateHost(rawname + ToLowerCase(suffix), jsonCPP, inputCodeInfo, textGenSettings);
   }
 

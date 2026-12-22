@@ -4,6 +4,6 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json",
          "skip": "virtual functions / callable shaders are implemented only in GLSL back-end (undefined identifier uvec2) (found 2026-11-05)"},
         {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: using LiteMath::floor hides scalar floor(float) in kernels, see doc/cuda_plan.md (C16) (found 2026-12-22)"}
+         "skip": "CUDA: virtual functions are not supported (IProcTexture2D undefined), see doc/cuda_plan.md (C7) (found 2026-12-22)"}
     ]
 }

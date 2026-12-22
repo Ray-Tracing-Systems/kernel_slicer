@@ -3,7 +3,6 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
         {"name": "ispc", "backend": "ispc", "kmake": "kmake.json"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: using LiteMath::floor hides scalar floor(float) in kernels, see doc/cuda_plan.md (C16) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }
