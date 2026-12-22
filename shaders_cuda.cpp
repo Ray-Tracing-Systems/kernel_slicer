@@ -254,6 +254,10 @@ bool kslicer::CudaRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
       {
         funcName = baseClassName + "_" + fname;
       }
+      // explicit template arguments: 'LiteNN::MLPForward4LeakyReLU<IN, HIDDEN, OUT>(...)' ==> 'MLPForward4LeakyReLU<IN, HIDDEN, OUT>(...)'
+      const auto* pRef = clang::dyn_cast<clang::DeclRefExpr>(call->getCallee()->IgnoreImpCasts());
+      if(pRef != nullptr && pRef->hasExplicitTemplateArgs())
+        funcName += GetRangeSourceCode(clang::SourceRange(pRef->getLAngleLoc(), pRef->getRAngleLoc()), m_compiler);
       const std::string lastRewrittenText = funcName + "(" + CompleteFunctionCallRewrite(call);
       ReplaceText(call->getSourceRange(), lastRewrittenText);
       MarkRewritten(call);
@@ -470,6 +474,17 @@ std::string kslicer::CudaRewriter::RecursiveRewrite(const clang::Stmt* expr)
 kslicer::CudaCompiler::CudaCompiler(const std::string& a_prefix) : m_suffix(a_prefix)
 {
   m_typesReplacement.clear(); 
+}
+
+// block expansion: 'LiteNN::LinearForwardBlock(w, matOffs, biasOffs, in, IN, out, OUT, BATCH)' is a loop of threads of the block
+// over elements of 'out' (as in Slang without '-coop_matrix'); '-coop_matrix 1' is not used by CUDA
+//
+std::string kslicer::CudaCompiler::RewriteBEBlockFunction(const clang::CallExpr* a_call, std::shared_ptr<KernelRewriter> pRewriter, const KernelInfo& a_kernel)
+{
+  BELinearForwardArgs args;
+  if(!ParseLinearForwardBlock(a_call, pRewriter, a_kernel, &args))
+    return "// LiteNN::LinearForwardBlock: error";
+  return BELinearForwardBlockLoop(args, a_kernel);
 }
 
 std::string kslicer::CudaCompiler::LocalIdExpr(uint32_t a_kernelDim, uint32_t a_wgSize[3]) const

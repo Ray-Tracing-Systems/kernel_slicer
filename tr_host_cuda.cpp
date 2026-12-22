@@ -87,6 +87,16 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
     if(!h.contains("HasPointerVector"))
       h["HasPointerVector"] = false;
 
+  // LiteNN: the table of layers is 'std::vector<LiteNN::Layer>' (the name without namespace is unknown to the host class);
+  // CUDA uploads it and the weights as they are, kernels read the same row-major layout as the CPU code
+  //
+  for(auto& vec : jsonHost["VectorMembers"])
+  {
+    auto pMember = a_mainClass.allDataMembers.find(vec["Name"].get<std::string>());
+    if(pMember != a_mainClass.allDataMembers.end() && pMember->second.containerDataType.find("LiteNN::Layer") != std::string::npos)
+      vec["DataType"] = "LiteNN::Layer";
+  }
+
   // arguments of launch functions: pointers are passed as 'void*', the kernel gets them with the type of its copies of structs
   //
   // structs passed by value: the host passes its struct as the copy of the struct for kernels (the same layout)
@@ -266,13 +276,13 @@ nlohmann::json kslicer::GetHierarchiesCUDA(const clang::CompilerInstance& a_comp
 // names of namespace 'LiteMath' for using-declarations in the code for nvcc: there they hide CUDA types and functions of the
 // global namespace (::float4, ::make_float4, ::min, ...); names which the copied user code declares itself are skipped
 //
-std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& a_ctx, const kslicer::uset<std::string>& a_userNames)
+std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& a_ctx, const kslicer::uset<std::string>& a_userNames, const std::string& a_namespace)
 {
   std::set<std::string> names;
   for(const clang::Decl* pDecl : a_ctx.getTranslationUnitDecl()->decls())
   {
     const auto* pNamespace = clang::dyn_cast<clang::NamespaceDecl>(pDecl);
-    if(pNamespace == nullptr || pNamespace->getNameAsString() != "LiteMath")
+    if(pNamespace == nullptr || pNamespace->getNameAsString() != a_namespace)
       continue;
     for(const clang::Decl* pInner : pNamespace->decls())
     {
@@ -283,7 +293,7 @@ std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& 
         continue;
       if(!clang::isa<clang::FunctionDecl>(pNamed) && !clang::isa<clang::FunctionTemplateDecl>(pNamed) && !clang::isa<clang::TagDecl>(pNamed) &&
          !clang::isa<clang::TypedefNameDecl>(pNamed) && !clang::isa<clang::VarDecl>(pNamed) && !clang::isa<clang::ClassTemplateDecl>(pNamed) &&
-         !clang::isa<clang::UsingDecl>(pNamed))
+         !(clang::isa<clang::UsingDecl>(pNamed) && a_namespace == "LiteMath")) // 'using LiteMath::half;' of LiteNN is not repeated
         continue;
       const std::string name = pNamed->getNameAsString();
       if(a_userNames.find(name) == a_userNames.end())
@@ -291,6 +301,21 @@ std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& 
     }
   }
   return std::vector<std::string>(names.begin(), names.end());
+}
+
+// header which declares namespace 'LiteNN' ('neural.h' of apps/LiteMathAux, its functions for kernels are '__host__ __device__'),
+// "" if user code does not include it; the kernels header includes it by the file name, as user code does
+//
+std::string kslicer::GetLiteNNHeaderCUDA(const clang::CompilerInstance& a_compiler)
+{
+  const clang::SourceManager& sm = a_compiler.getSourceManager();
+  for(const clang::Decl* pDecl : a_compiler.getASTContext().getTranslationUnitDecl()->decls())
+  {
+    const auto* pNamespace = clang::dyn_cast<clang::NamespaceDecl>(pDecl);
+    if(pNamespace != nullptr && pNamespace->getNameAsString() == "LiteNN")
+      return std::filesystem::path(std::string(sm.getFilename(sm.getSpellingLoc(pNamespace->getLocation())))).filename().string();
+  }
+  return "";
 }
 
 // functions of the C/C++ math library for which 'LiteMath' has only vector overloads ('floor(float4)', ...): the using-declaration
@@ -640,7 +665,9 @@ std::vector<nlohmann::json> kslicer::ExtractUserDefinesCUDA(const clang::Compile
     if(!loc.isValid())
       continue;
     const std::string fileName = std::string(sm.getFilename(sm.getSpellingLoc(loc)));
-    if(fileName.empty() || fileName.find("TINYSTL") != std::string::npos || a_codeInfo.IsInExcludedFolder(fileName))
+    if(fileName.empty() || fileName.find("TINYSTL") != std::string::npos)
+      continue;
+    if(a_codeInfo.IsInExcludedFolder(fileName) && name != "HALFFLOAT") // 'HALFFLOAT' of library headers ('neural.h') is needed by LiteMath
       continue;
 
     std::string text = "#define " + name;

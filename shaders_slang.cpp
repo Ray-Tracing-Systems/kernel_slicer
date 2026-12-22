@@ -1523,21 +1523,7 @@ std::string kslicer::SlangCompiler::RewriteBEBlockFunction(const clang::CallExpr
   const std::string STRIDE   = std::to_string(args.stride);
 
   if(!a_kernel.be.coopMatrix)
-  {
-    std::stringstream out;
-    out << "for(uint kgen_i = " << localId << "; kgen_i < " << args.batch*args.outDim << "; kgen_i += " << bsize << ") // LiteNN::LinearForwardBlock: "
-        << args.out << "[" << args.batch << " x " << OUT << "] = " << args.in << "[" << args.batch << " x " << IN << "] * W^T + bias\n";
-    out << "{\n";
-    out << "  const uint kgen_b = kgen_i / " << OUT << "; // vector of the batch\n";
-    out << "  const uint kgen_j = kgen_i % " << OUT << "; // output of the layer\n";
-    out << "  const uint kgen_w = " << args.matOffs << " + kgen_j*" << STRIDE << ";\n";
-    out << "  float kgen_acc = 0.0f;\n";
-    out << "  for(uint kgen_p = 0; kgen_p < " << IN << "; kgen_p++)\n";
-    out << "    kgen_acc += float(" << args.weights << "[kgen_w + kgen_p])*float(" << args.in << "[kgen_b*" << IN << " + kgen_p]);\n";
-    out << "  " << args.out << "[kgen_i] = kgen_acc + float(" << args.weights << "[" << args.biasOffs << " + kgen_j]);\n";
-    out << "}\n";
-    return out.str();
-  }
+    return BELinearForwardBlockLoop(args, a_kernel);
   const std::string tilesOut = std::to_string(args.outDim/16);
   const std::string tilesK   = std::to_string(args.inDim/16);
   const std::string matC     = "CoopMat<float, CoopMatScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixAccumulator>";

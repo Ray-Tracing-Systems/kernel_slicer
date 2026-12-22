@@ -64,6 +64,7 @@ namespace kslicer
   };
 
   struct IShaderCompiler;
+  struct BELinearForwardArgs;
 
   enum class DATA_KIND  { KIND_UNKNOWN = 0,
                           KIND_POD,                             ///<! Any Plain Old Data
@@ -1542,6 +1543,7 @@ namespace kslicer
     std::string         BELocalId(uint32_t a_dim, const KernelInfo& a_kernel) const;   ///<! number of thread in the group along dimension 'a_dim'
     std::string         BELinearLocalId(const KernelInfo& a_kernel) const;             ///<! linear number of thread in the group
     std::string         BEGroupSize(const KernelInfo& a_kernel) const;                 ///<! number of threads in the group, 'bsizeX*bsizeY'
+    std::string         BELinearForwardBlockLoop(const BELinearForwardArgs& args, const KernelInfo& a_kernel) const; ///<! 'LiteNN::LinearForwardBlock' as a loop of threads of the group
     virtual std::string BEUniformFunction(const clang::FunctionDecl* a_func, MainClassInfo* a_codeInfo, const clang::CompilerInstance& a_compiler) { return ""; } ///<! ISPC: uniform overload of a function called from the code of a block
     virtual std::string RewriteBEBlockFunction(const clang::CallExpr* a_call, std::shared_ptr<KernelRewriter> pRewriter, const KernelInfo& a_kernel) { return ""; } ///<! 'LiteNN::*Block' executed by the whole group; "" if not supported
     
@@ -1720,6 +1722,7 @@ namespace kslicer
 
     std::string LocalIdExpr(uint32_t a_kernelDim, uint32_t a_wgSize[3]) const override;
     std::string BEBarrier() const override { return "__syncthreads();"; }
+    std::string RewriteBEBlockFunction(const clang::CallExpr* a_call, std::shared_ptr<KernelRewriter> pRewriter, const KernelInfo& a_kernel) override;
     void        GetThreadSizeNames(std::string a_strs[3])               const override;
     std::string GetSubgroupOpCode(const kslicer::KernelInfo::ReductionAccess& a_access) const override;
     std::string GetAtomicImplCode(const kslicer::KernelInfo::ReductionAccess& a_access) const override;

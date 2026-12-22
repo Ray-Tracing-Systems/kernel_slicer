@@ -82,14 +82,13 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **88 OK, 38 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+not planned): `python3 ktest.py -b cuda -s all` gives **95 OK, 31 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
 | C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
 | C7 | virtual functions get a pointer to the main class (`const TestClass* pStorage`, `TestClass` is undefined in kernels); also RTV (C2) | apps 13, 26 |
-| C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h`, no LiteNN layers for CUDA; block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
 | T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
 | R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
 
@@ -149,6 +148,13 @@ Fixed in stage 4 (2026-12-22):
   - composition: vectors of the composed implementation are in the UBO (`ubo->m_pImpl_vec`), the host class takes them
     from `pUnderlyingImpl` (`UpdatePrefixPointers()` of `CommitDeviceData()`), `m_pImpl->Func(x)` and `Func(x)` inside
     the implementation become `m_pImpl_Func(x)`; 018, 099, 100 stop at RTV (C2) now.
+- C12: kernels call the functions of `apps/LiteMathAux/neural.h` themselves: they are `LM_HD` (`__host__ __device__`), the
+  kernels header includes `neural.h` and has using-declarations of `LiteNN` names; on the device `LinearForward` does not
+  copy the input to a local array of 1024 floats (the same result). `HALFFLOAT` of `neural.h` gets to the kernels header
+  though its folder is in `includeIgnore`; calls keep explicit template arguments (`MLPForward4LeakyReLU<6, 32, 3>`);
+  the table of layers is `device_vector<LiteNN::Layer>`, weights and layers are uploaded as they are (no repacking, as the
+  CPU). `LinearForwardBlock` of block expansion is the loop of Slang without `-coop_matrix` (shared
+  `BELinearForwardBlockLoop`). No cooperative vectors or tensor cores (071-073, 095, 104, 105, 112).
 
 C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
 is C2, 004 and 005 are setters (deprecated, see below).
@@ -159,9 +165,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 ## Next steps (where to continue)
 
 1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17, H are
-   done; the rest of stage 4 (C12, the pointer to the main class in virtual functions of C7) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
+   done; the rest of stage 4 (the pointer to the main class in virtual functions of C7) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
    all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 88 OK, 38 SKIP); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 95 OK, 31 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -271,7 +277,7 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 - block expansion C14 (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch — done (2026-12-22);
 - H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 — done (2026-12-22);
 - composition, inheritance, virtual functions (C7), hash map (C11), fp16 (C8), LiteNN (C12, without cooperative
-  vectors) — by demand.
+  vectors) — done (2026-12-22).
 
 ### Stage 4b. Simple synchronous CUDA code (default)
 

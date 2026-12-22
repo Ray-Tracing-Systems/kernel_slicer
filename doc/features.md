@@ -97,11 +97,14 @@ Headers of `include/` written in C++ need `-ispc_process_include 1`.
 | `atomics_float` | Float atomics (hardware `shaderBufferFloat32AtomicAdd`) | ✅ | ✅ | ✅ | 🟡¹³ | 042, 054, 045 |
 | `atomics_float_emul` | Float atomics emulated with CAS (`-atomicf_emul 1`) | ✅ | ✅ | ❔ | ❔ | 042, 054, 056 |
 | `hash_map` | `std::unordered_map` members; `clear()` in control functions (zero fill on GPU) | ✅ | ❌ | ✅ | ❔ | 055, 056 |
-| `nn_coop_vec` | Small neural networks with cooperative vectors (`LiteNN`): single layers `LinearForward`, `LinearForward_ReLU`, activations `ReLU`, `LeakyReLU`; local float arrays used only by these functions, element reads and helper functions become fp16 cooperative vectors (`-litenn_coopvec`, on by default), so a chain of layers is as fast as `MLPForward4LeakyReLU`; the whole MLP `MLPForward4LeakyReLU` (4 hidden layers), several networks in one table (`m_layers.data() + first`) | 🧪¹ | ❌ | ❌ | ❌ | 071, 072, 073, 104, 105, 112 |
-| `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`), without it an ordinary loop | 🧪 | ❌ | ❌ | 🧪 | 095 |
+| `nn_coop_vec` | Small neural networks with cooperative vectors (`LiteNN`): single layers `LinearForward`, `LinearForward_ReLU`, activations `ReLU`, `LeakyReLU`; local float arrays used only by these functions, element reads and helper functions become fp16 cooperative vectors (`-litenn_coopvec`, on by default), so a chain of layers is as fast as `MLPForward4LeakyReLU`; the whole MLP `MLPForward4LeakyReLU` (4 hidden layers), several networks in one table (`m_layers.data() + first`) | 🧪¹ | ❌ | 🟡¹⁸ | ❌ | 071, 072, 073, 104, 105, 112 |
+| `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`), without it an ordinary loop | 🧪 | ❌ | 🧪¹⁸ | 🧪 | 095 |
 
 ¹ Needs `VK_NV_cooperative_vector` (NVIDIA). Not available on the GPU of the last full check; 071, 072, 073, 104, 105, 112 were checked
 separately on NVIDIA GeForce RTX 4090 (2026-12-20).
+¹⁸ CUDA: kernels call the functions of `neural.h` themselves (they are `__host__ __device__`): ordinary loops with fp32
+accumulation and fp16 rounding as on the CPU, without cooperative vectors or tensor cores; the weights and the table of
+layers are uploaded as they are. `LinearForwardBlock` is a loop of the threads of the block, `-coop_matrix 1` is not used.
 ¹² ISPC: 026 works; 025 sorts `uint2` given by pointer from arguments of the control function, which has another layout in
 ISPC (see ¹⁰).
 ¹³ ISPC: 042 works; 054 (`InterlockedAdd3f` is not declared for ISPC) and 045 (`ReduceAdd`) fail to compile.

@@ -2086,6 +2086,8 @@ int main(int argc, const char **argv)
     const auto liteMathNames  = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);
     jsonCPP["LiteMathNames"]  = liteMathNames;
     jsonCPP["StdMathNames"]   = kslicer::GetStdMathNamesCUDA(compiler.getASTContext(), liteMathNames);
+    jsonCPP["LiteNNHeader"]   = kslicer::GetLiteNNHeaderCUDA(compiler);
+    jsonCPP["LiteNNNames"]    = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames, "LiteNN");
     jsonCPP["CudaHierarchies"] = kslicer::GetHierarchiesCUDA(compiler, inputCodeInfo);
     inputCodeInfo.pHostCC->GenerateHost(rawname + ToLowerCase(suffix), jsonCPP, inputCodeInfo, textGenSettings);
   }

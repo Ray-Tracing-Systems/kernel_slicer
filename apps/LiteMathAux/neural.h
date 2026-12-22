@@ -64,6 +64,12 @@
 #endif
 #include "LiteMath.h"
 
+// CUDA back end of kernel_slicer: functions for kernels are '__host__ __device__' (LM_HD of LiteMathCU.h), the generated
+// kernels include this file; with the main LiteMath.h the mark is empty
+#ifndef LM_HD
+#define LM_HD
+#endif
+
 namespace LiteNN
 {
   using LiteMath::half;
@@ -72,9 +78,9 @@ namespace LiteNN
   static constexpr uint32_t BIAS_ALIGN   = 8;  // in elements of half
   static constexpr uint32_t ROW_ALIGN    = 8;  // in elements of half
 
-  static inline uint32_t RowStride(uint32_t a_inDim) { return (a_inDim + ROW_ALIGN - 1) / ROW_ALIGN * ROW_ALIGN; }
+  static LM_HD inline uint32_t RowStride(uint32_t a_inDim) { return (a_inDim + ROW_ALIGN - 1) / ROW_ALIGN * ROW_ALIGN; }
 
-  static inline float RoundToHalf(float x) { return float(half(x)); }
+  static LM_HD inline float RoundToHalf(float x) { return float(half(x)); }
 
   struct Layer
   {
@@ -87,9 +93,21 @@ namespace LiteNN
   /**
   \brief a_out = W*a_in + b, W and b are taken from a_weights at a_matOffs and a_biasOffs
   */
-  static inline void LinearForward(const half* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
-                                   const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  static LM_HD inline void LinearForward(const half* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
+                                         const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
   {
+  #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+    // GPU thread: no local copy of the input (a large local array is slow), every row rounds the input to fp16 again; the same result
+    const uint32_t stride = RowStride(a_inDim);
+    for(uint32_t j = 0; j < a_outDim; j++)
+    {
+      const half* row = a_weights + a_matOffs + j*stride;
+      float acc = 0.0f;
+      for(uint32_t p = 0; p < a_inDim; p++)
+        acc += float(row[p])*RoundToHalf(a_in[p]);
+      a_out[j] = RoundToHalf(acc + float(a_weights[a_biasOffs + j]));
+    }
+  #else
     float in[1024];
     for(uint32_t p = 0; p < a_inDim; p++)
       in[p] = RoundToHalf(a_in[p]);
@@ -102,9 +120,10 @@ namespace LiteNN
         acc += float(row[p])*in[p];
       a_out[j] = RoundToHalf(acc + float(a_weights[a_biasOffs + j]));
     }
+  #endif
   }
 
-  static inline void ReLU(float* a_data, uint32_t a_size)
+  static LM_HD inline void ReLU(float* a_data, uint32_t a_size)
   {
     for(uint32_t i = 0; i < a_size; i++)
       a_data[i] = (a_data[i] > 0.0f) ? a_data[i] : 0.0f;
@@ -114,7 +133,7 @@ namespace LiteNN
   \brief a_data[i] = max(a_data[i], a_data[i]*a_slope) in fp16: the slope and the result are rounded to fp16 as on GPU,
          so the values stay representable in fp16 and the array may be kept in a cooperative vector on GPU
   */
-  static inline void LeakyReLU(float* a_data, uint32_t a_size, float a_slope)
+  static LM_HD inline void LeakyReLU(float* a_data, uint32_t a_size, float a_slope)
   {
     const float slope = RoundToHalf(a_slope);
     for(uint32_t i = 0; i < a_size; i++)
@@ -124,20 +143,20 @@ namespace LiteNN
   /**
   \brief a_out = max(W*a_in + b, 0)
   */
-  static inline void LinearForward_ReLU(const half* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
+  static LM_HD inline void LinearForward_ReLU(const half* a_weights, uint32_t a_matOffs, uint32_t a_biasOffs,
                                         const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
   {
     LinearForward(a_weights, a_matOffs, a_biasOffs, a_in, a_inDim, a_out, a_outDim);
     ReLU(a_out, a_outDim);
   }
 
-  static inline void LinearForward(const half* a_weights, const Layer& a_layer, const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  static LM_HD inline void LinearForward(const half* a_weights, const Layer& a_layer, const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
   {
     assert(a_layer.inDim == a_inDim && a_layer.outDim == a_outDim);
     LinearForward(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, a_inDim, a_out, a_outDim);
   }
 
-  static inline void LinearForward_ReLU(const half* a_weights, const Layer& a_layer, const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
+  static LM_HD inline void LinearForward_ReLU(const half* a_weights, const Layer& a_layer, const float* a_in, uint32_t a_inDim, float* a_out, uint32_t a_outDim)
   {
     assert(a_layer.inDim == a_inDim && a_layer.outDim == a_outDim);
     LinearForward_ReLU(a_weights, a_layer.matOffs, a_layer.biasOffs, a_in, a_inDim, a_out, a_outDim);
@@ -146,7 +165,7 @@ namespace LiteNN
   // Four equal-width hidden layers with a 0.01 LeakyReLU, followed by a linear layer.
   // The Slang implementation keeps the hidden activations in FP16 cooperative vectors.
   template<uint32_t InDim, uint32_t HiddenDim, uint32_t OutDim>
-  static inline void MLPForward4LeakyReLU(const half* a_weights, const Layer* a_layers,
+  static LM_HD inline void MLPForward4LeakyReLU(const half* a_weights, const Layer* a_layers,
                                          const float* a_in, float* a_out)
   {
     float hidden[2][HiddenDim];

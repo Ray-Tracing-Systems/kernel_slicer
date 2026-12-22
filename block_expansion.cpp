@@ -692,6 +692,32 @@ std::string kslicer::IShaderCompiler::BEGroupSize(const KernelInfo& a_kernel) co
   return res;
 }
 
+// 'LiteNN::LinearForwardBlock' without cooperative matrices (Slang, CUDA): every thread of the group computes elements of 'out'
+// with a loop over inputs, accumulation in fp32 in the same order as on CPU
+//
+std::string kslicer::IShaderCompiler::BELinearForwardBlockLoop(const BELinearForwardArgs& args, const KernelInfo& a_kernel) const
+{
+  const std::string localId = (a_kernel.GetDim() == 1) ? BELinearLocalId(a_kernel) : "(" + BELinearLocalId(a_kernel) + ")";
+  const std::string bsize   = (a_kernel.GetDim() == 1) ? BEGroupSize(a_kernel)     : "(" + BEGroupSize(a_kernel) + ")";
+  const std::string IN      = std::to_string(args.inDim);
+  const std::string OUT     = std::to_string(args.outDim);
+  const std::string STRIDE  = std::to_string(args.stride);
+
+  std::stringstream out;
+  out << "for(uint kgen_i = " << localId << "; kgen_i < " << args.batch*args.outDim << "; kgen_i += " << bsize << ") // LiteNN::LinearForwardBlock: "
+      << args.out << "[" << args.batch << " x " << OUT << "] = " << args.in << "[" << args.batch << " x " << IN << "] * W^T + bias\n";
+  out << "{\n";
+  out << "  const uint kgen_b = kgen_i / " << OUT << "; // vector of the batch\n";
+  out << "  const uint kgen_j = kgen_i % " << OUT << "; // output of the layer\n";
+  out << "  const uint kgen_w = " << args.matOffs << " + kgen_j*" << STRIDE << ";\n";
+  out << "  float kgen_acc = 0.0f;\n";
+  out << "  for(uint kgen_p = 0; kgen_p < " << IN << "; kgen_p++)\n";
+  out << "    kgen_acc += float(" << args.weights << "[kgen_w + kgen_p])*float(" << args.in << "[kgen_b*" << IN << " + kgen_p]);\n";
+  out << "  " << args.out << "[kgen_i] = kgen_acc + float(" << args.weights << "[" << args.biasOffs << " + kgen_j]);\n";
+  out << "}\n";
+  return out.str();
+}
+
 // 'for(T i = start; cond; inc) [[parallel]] body' ==> 'for(T i = T(localId) + start; cond; i += groupSize) body':
 // each thread of the group executes iterations 'localId', 'localId + groupSize', ... ('localId' is linear for 2D group)
 //

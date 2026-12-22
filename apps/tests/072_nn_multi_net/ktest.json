@@ -2,8 +2,7 @@
     "variants": [
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
         {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json", "skip": "LiteNN (cooperative vectors) is supported only by Slang back end"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: LiteNN is not supported (LiteMath::as_half is not in LiteMathCU.h, no LiteNN layers for CUDA), see doc/cuda_plan.md (C12) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ],
     "tolerance": [4e-3, 1e-2]
 }
