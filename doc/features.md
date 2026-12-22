@@ -67,7 +67,7 @@ pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C
 | `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | ❌ | ✅ | 099 |
 | `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | ❌ | ❔ | 100 |
 | `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ✅ | ✅ | 068 |
-| `commit_appended` | `CommitAppendedData()`: upload only appended elements (`appendGroups`) | ✅ | ✅ | ❔ | ❔ | 064, 065 |
+| `commit_appended` | `CommitAppendedData()`: upload only appended elements (`appendGroups`) | ✅ | ✅ | ✅ | ❔ | 064, 065 |
 
 ⁰ No test yet. See [concepts.md](concepts.md#execution-strategies-from-one-source).
 

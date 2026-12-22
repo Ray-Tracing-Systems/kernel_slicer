@@ -82,7 +82,7 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **76 OK, 50 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+not planned): `python3 ktest.py -b cuda -s all` gives **80 OK, 46 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
@@ -94,7 +94,6 @@ not planned): `python3 ktest.py -b cuda -s all` gives **76 OK, 50 SKIP**, no fai
 | C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h`, no LiteNN layers for CUDA; block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
 | T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
 | R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
-| H | `main.cpp` uses hand-written Vulkan code (GPU wrapper functions, reads of device buffers, visualization) | 002, 064, apps 06, 19 |
 
 Fixed in stage 4 (2026-12-22):
 
@@ -120,6 +119,14 @@ Fixed in stage 4 (2026-12-22):
   thread indices from `blockIdx`, shared arrays as `__shared__`, the body of `RewriteBEBody` with `__syncthreads()`;
   the call `kernelBE1D_X<BLOCK_SIZE>(...)` of a control function goes to the method of the generated class and gives
   the block size (030, 092-094, 096, 097; memcheck, racecheck, synccheck: 0 errors, 10 runs of each primitive).
+- H: CUDA versions of the hand-written host code: `test_class_gpu_for_cuda.cpp` in 002 and app 06, `#ifdef USE_CUDA`
+  in `test_class_gpu.cpp` of app 19 and in `main.cpp` of 064 (the visualization of app 06 is not built with CUDA). They
+  call `<Func>Cmd(stream, devicePointers)` as the Vulkan code calls `<Func>Cmd(commandBuffer, ...)`.
+- `CommitAppendedData()` for CUDA (064): appended (and `InvalidateAppendedData`) elements only, groups of `appendGroups`
+  are re-allocated together with reserve (`SetAppendGrowFactor`), `GetAppendGroupReallocCount`, `GetAppendGpuCapacity`;
+  as in Vulkan.
+- A class with only the implicit constructor got no constructor in the generated class, so `InitCUDA()` was not called
+  (crash in `CommitDeviceData`, 002): the default constructor and `Create<Class><Suffix>()` are generated for it.
 
 C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
 is C2, 004 and 005 are setters (deprecated, see below).
@@ -129,10 +136,10 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17 are
-   done; next H, then C7, C11, C8, C12 by demand. C2 is not cheap (RTV is not implemented for CUDA at
+1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17, H are
+   done; the rest of stage 4 (C7, C11, C8, C12) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
    all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 76 OK, 50 SKIP); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 80 OK, 46 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -240,7 +247,7 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 - C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceMergeSort`) — done (2026-12-22);
 - reductions C15 (vector types, member arrays, warp reductions for all types) — done (2026-12-22);
 - block expansion C14 (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch — done (2026-12-22);
-- H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 (or the tests rewritten to the usual form);
+- H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 — done (2026-12-22);
 - composition, inheritance, virtual functions (C7), hash map (C11), fp16 (C8), LiteNN (C12, without cooperative
   vectors) — by demand.
 
