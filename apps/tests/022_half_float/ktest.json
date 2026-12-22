@@ -3,7 +3,6 @@
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
         {"name": "slang", "backend": "slang", "kmake": "kmake.json",
          "skip": "-forceEnableHalf: Slang shader does not compile (not enough arguments to call) (found 2026-11-05)"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: fp16 is not supported (half_float::half is host only, wrong results of f16 conversions), see doc/cuda_plan.md (C8) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

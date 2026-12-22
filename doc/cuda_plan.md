@@ -82,14 +82,13 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **82 OK, 44 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+not planned): `python3 ktest.py -b cuda -s all` gives **85 OK, 41 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
 | C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21 |
 | C7 | composition (`m_pRayTraceImpl_*`, `Evaluate` undefined); virtual functions (`IMaterial`, `IShape`); `-with_buffer_reference` (`AllBufferReferences`) | 018, 099, 100; 069, apps 10, 13, 27; 039, app 26 |
-| C8 | fp16: `half_float::half` operators are host only (053), wrong results of conversions (022, 070) | 022, 053, 070 |
 | C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h`, no LiteNN layers for CUDA; block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
 | T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
 | R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
@@ -134,6 +133,11 @@ Fixed in stage 4 (2026-12-22):
   `it->first` becomes `it->first()`; `m.clear()` of a control function is `kslicer_cuda::ClearHashMap` (memset in the
   stream). No aggregation of updates in a warp (Slang does it with subgroups). Checked with up to 16M keys (4M unique),
   10 runs: correct; memcheck, racecheck: 0 errors (055, 056).
+- C8: `half_float::half` of `half.hpp` is host only, so `LiteMathCU.h` (with `HALFFLOAT`) has its own 2 byte
+  `LiteMath::half` with the interface of `half_float::half` (explicit constructor from float, `operator float`,
+  arithmetic in float rounded to half); conversions are `cvt.rn.f16.f32` / `cvt.f32.f16` on the device, `_Float16` on
+  HIP, a software version on the host. All 2^32 floats: bit-exact with `half.hpp` and between host and device; 4M
+  random `+ - * /`: the same as `half.hpp` (LiteMath dev 59ad5d2, main c21a1ef; 022, 053, 070).
 
 C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
 is C2, 004 and 005 are setters (deprecated, see below).
@@ -144,9 +148,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 ## Next steps (where to continue)
 
 1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17, H are
-   done; the rest of stage 4 (C7, C8, C12) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
+   done; the rest of stage 4 (C7, C12) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
    all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 82 OK, 44 SKIP); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 85 OK, 41 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.

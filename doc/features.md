@@ -109,7 +109,7 @@ ISPC (see ¹⁰).
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
 | `ubo_layout` | POD members of any types and order in the UBO (padding); members of user struct types with `float3`/`float2` fields (`Camera m_cam;`): in Slang the UBO gets scalar layout | ✅ | ✅ | ✅ | 🟡¹⁴ | 009–015, 021, 111 |
 | `fp64` | `double` | ✅ | ✅ | ✅ | ✅ | 016, 017 |
-| `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ❌ | ❔ | 022, 053, 070 |
+| `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ✅ | ❔ | 022, 053, 070 |
 | `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ✅ | 🟡¹⁴ | 060, 053 |
 | `buffer_reference` | Buffer device address (`-with_buffer_reference`) | ❌ | ✅ | ❌ | ❔ | 039 |
 | `textures` | Textures and samplers (`ITexture2D`, combined image sampler, `Image2D` + `Sampler` members); sampled `Image2D<uint32_t>` is RGBA8_UNORM on GPU; images read without sampler are sampled images (`Texture2D` / `texture2D` + `texelFetch`) | ✅ | ✅ | ❌ | 🟡⁸ | 006, 007, 008, app 14, app 15, app 20, app 31 |
