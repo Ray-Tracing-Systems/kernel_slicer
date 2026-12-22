@@ -111,7 +111,7 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 4 in the order of its list: first C2 (RTV kernels of `templates_cuda/gen_class.cu` declare the thread index
+1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4 in the order of its list: first C2 (RTV kernels of `templates_cuda/gen_class.cu` declare the thread index
    once more: 051, 057, 067, apps 01-03, 21), then C4, C13, C16, C17; after them C5 (CUB), C15, C14, H, then C7, C11,
    C8, C12 by demand. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
 2. Check: `python3 ktest.py -b cuda -s all` (now 57 OK, 69 SKIP); `--no-skip` shows the current first error of the
@@ -226,6 +226,37 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 - H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 (or the tests rewritten to the usual form);
 - composition, inheritance, virtual functions (C7), hash map (C11), fp16 (C8), LiteNN (C12, without cooperative
   vectors) — by demand.
+
+### Stage 4b. Simple synchronous CUDA code (default)
+
+Request of the user (2026-12-22): a separate set of templates which generates the simplest possible CUDA code, an option
+**on by default**. It must not need a recent CUDA: no streams, graphs, events, stream-ordered allocation; a synchronous
+version of the class. In particular it must work with old versions of CUDA and with CUDA clones such as HIP. The code of
+stages 2-3 (streams, `<Func>Cmd(stream, ...)`, graph capture) becomes the non-default variant, stage 7 develops it.
+
+Proposal (to be agreed before the work):
+
+- an option of kslicer, for example `-cuda_async 0|1` (default 0: simple code), and the templates of the simple code
+  in their own folder (`templates_cuda/simple/`); kernels (`.cu`) and the kernels header are the same for both variants
+  where possible, the difference is the host class and the runtime;
+- runtime of the simple variant: `cudaMalloc`/`cudaFree`, synchronous `cudaMemcpy`/`cudaMemset`, launches in the default
+  stream, `cudaDeviceSynchronize`; no pinned staging (plain members are copied by `cudaMemcpy`), no events (times by
+  `std::chrono` with synchronization), local vectors by `cudaMalloc`/`cudaFree`;
+- the control function for CPU pointers and the one for device pointers (without a stream argument: `<Func>Cmd(...)`
+  or `<Func>GPU(...)`), no graph support;
+- indirect dispatch without dynamic parallelism (HIP and old GPUs do not have it, it needs relocatable device code): the
+  size is read to the host and the kernel is launched from the host, or a launch of the maximal size whose threads exit
+  early;
+- the same split of host `.cpp` and device `.cu` (needed for `CUDA_MATH` and does not depend on the CUDA version); the
+  lowest supported version is to be decided: C++17 in device code needs CUDA 11, CUDA 10 has C++14 (LiteMathCU.h and
+  generated code must then compile as C++14);
+- `hip`: the same templates with `{{cuda}}` = `hip` (the runtime has `{{cuda}}` prefixes already), build through hipcc;
+  checked without hardware by `hipcc` compiling for a CPU target or only by compilation;
+- ktest: the `cuda` variants test the default (simple) code, `cuda_async` variants (`"options": {"-cuda_async": 1}`)
+  the other one on a subset of tests.
+
+Order: after stage 4 (its fixes are mostly in the kernel code shared by both variants), before stages 6-9, so that
+textures, megakernel and OptiX are implemented with both variants in mind.
 
 ### Stage 5. Vulkan shaders for any host layout
 
