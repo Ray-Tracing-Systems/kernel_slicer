@@ -73,4 +73,15 @@ namespace {{DevNamespace}}
   {% for Kernel in Kernels %}
   void Launch_{{Kernel.OriginalName}}(kslicer_cuda::Stream a_stream, uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
   {% endfor %}
+  {% if length(CudaServiceCalls) > 0 %}
+
+  // std::exclusive_scan, std::inclusive_scan and std::sort of control functions, on device memory (CUB)
+  {% endif %}
+  {% for Call in CudaServiceCalls %}
+  {% if Call.Op == "Sort" %}
+  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, void* a_data, size_t a_count);
+  {% else %}
+  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, const void* a_in, size_t a_count, void* a_out{% if Call.HasInit %}, {{Call.DataType}} a_init{% endif %});
+  {% endif %}
+  {% endfor %}
 };

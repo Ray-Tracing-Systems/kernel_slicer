@@ -4,7 +4,6 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
         {"name": "ispc", "backend": "ispc", "kmake": "kmake.json",
          "skip": "ISPC: uint2 arrays passed by pointer from control function arguments have another layout (16 bytes per element), kslicer reports an error"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: scan and sort service calls are not implemented (std::exclusive_scan / std::sort stay in host code), see doc/cuda_plan.md (C5) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

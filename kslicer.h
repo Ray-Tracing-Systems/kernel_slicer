@@ -1790,6 +1790,17 @@ namespace kslicer
     std::string key() const { return opName + "_" + dataTypeName; }
   };
 
+  /// scan or sort of a control function for CUDA: a launch function on CUB in the '.cu', called from the host code
+  struct CudaServiceCall
+  {
+    std::string op;           ///<! "ExclusiveScan", "InclusiveScan" or "Sort"
+    std::string funcName;     ///<! name of the launch function, 'ExclusiveScan_int', 'Sort_TestData_1'
+    std::string dataType;     ///<! type of elements as in the kernels header
+    std::string cmpArgs;      ///<! sort: parameters of the comparator lambda, 'TestData a, TestData b'
+    std::string cmpBody;      ///<! sort: body of the comparator lambda with braces
+    bool        hasInit = false; ///<! scan: initial value which is not zero
+  };
+
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1812,6 +1823,7 @@ namespace kslicer
 
     kslicer::uset<std::string>                 usedServiceCalls; ///<! memcpy, memset, scan, sort and e.t.c.
     kslicer::umap<std::string, ServiceCall>    serviceCalls;     ///<! actual list of used service calls
+    std::vector<CudaServiceCall>               cudaServiceCalls; ///<! CUDA: scan and sort of control functions, see tr_host_cuda.cpp
     GraphicsInfo                               graphics;         ///<! graphics pipeline: LiteRS::Pipeline members and draws (see graphics_pipeline.h)
 
     kslicer::umap<std::string, const clang::CXXMethodDecl*> allMemberFunctions;  ///<! in fact this is used for a specific case, RTV pattern, full impl function, check for user define 'XXXBlock' function for control function 'XXX'

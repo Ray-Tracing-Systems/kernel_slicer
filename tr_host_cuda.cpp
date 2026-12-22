@@ -29,6 +29,24 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   jsonHost["KernelsHeader"] = baseName + "_kernels.h";
   jsonHost["DevNamespace"]  = jsonHost["MainClassName"].get<std::string>() + jsonHost["MainClassSuffix"].get<std::string>() + "_DEV";
 
+  // scan and sort of control functions: launch functions on CUB (see MainFunctionRewriterCUDA::VisitCallExpr)
+  //
+  jsonHost["CudaServiceCalls"] = std::vector<nlohmann::json>();
+  bool hasScanInit = false;
+  for(const auto& call : a_mainClass.cudaServiceCalls)
+  {
+    nlohmann::json callJ;
+    callJ["Op"]       = call.op;
+    callJ["FuncName"] = call.funcName;
+    callJ["DataType"] = call.dataType;
+    callJ["CmpArgs"]  = call.cmpArgs;
+    callJ["CmpBody"]  = call.cmpBody;
+    callJ["HasInit"]  = call.hasInit;
+    hasScanInit = hasScanInit || (call.hasInit && call.op == "InclusiveScan");
+    jsonHost["CudaServiceCalls"].push_back(callJ);
+  }
+  jsonHost["HasScanInit"] = hasScanInit;
+
   // arguments of launch functions: pointers are passed as 'void*', the kernel gets them with the type of its copies of structs
   //
   // structs passed by value: the host passes its struct as the copy of the struct for kernels (the same layout)
@@ -232,13 +250,75 @@ static std::string VectorMemberName(const clang::Expr* a_expr, const kslicer::Ma
   return name;
 }
 
+// type of elements of a pointer or of 'std::vector<T>::iterator' (also a pointer in TINYSTL) as it is named in the kernels header
+//
+static std::string DevElemTypeCUDA(clang::QualType a_type, const kslicer::MainClassInfo* a_pCodeInfo, const clang::CompilerInstance& a_compiler)
+{
+  clang::QualType elemType = a_type.getCanonicalType();
+  if(elemType->isPointerType())
+    elemType = elemType->getPointeeType();
+  elemType = elemType.getUnqualifiedType();
+  clang::PrintingPolicy policy(a_compiler.getLangOpts());
+  policy.SuppressTagKeyword = true;
+  std::string res = elemType.getAsString(policy);
+  ReplaceFirst(res, "LiteMath::", "");
+  ReplaceFirst(res, a_pCodeInfo->mainClassName + "::", ""); // structs of the class are copied to the namespace of kernels
+  return res;
+}
+
+static const clang::LambdaExpr* FindLambdaCUDA(const clang::Expr* a_expr)
+{
+  struct Finder : public clang::RecursiveASTVisitor<Finder>
+  {
+    const clang::LambdaExpr* pLambda = nullptr;
+    bool VisitLambdaExpr(clang::LambdaExpr* e) { if(pLambda == nullptr) pLambda = e; return true; }
+  } finder;
+  finder.TraverseStmt(const_cast<clang::Expr*>(a_expr));
+  return finder.pLambda;
+}
+
+static bool IsZeroConstantCUDA(const clang::Expr* a_expr, const clang::ASTContext& a_ctx)
+{
+  clang::Expr::EvalResult res;
+  if(a_expr->isValueDependent() || !a_expr->EvaluateAsRValue(res, a_ctx))
+    return false;
+  if(res.Val.isInt())
+    return res.Val.getInt() == 0;
+  if(res.Val.isFloat())
+    return res.Val.getFloat().isZero();
+  return false;
+}
+
+// the same scan or sort is generated once; another comparator for the same type gets its own function
+//
+static std::string AddCudaServiceCall(kslicer::MainClassInfo* a_pCodeInfo, kslicer::CudaServiceCall a_call)
+{
+  int sameName = 0;
+  for(const auto& call : a_pCodeInfo->cudaServiceCalls)
+  {
+    if(call.op == a_call.op && call.dataType == a_call.dataType && call.cmpArgs == a_call.cmpArgs && call.cmpBody == a_call.cmpBody && call.hasInit == a_call.hasInit)
+      return call.funcName;
+    if(call.op == a_call.op && call.dataType == a_call.dataType)
+      sameName++;
+  }
+  std::string typeName = a_call.dataType;
+  for(auto& c : typeName)
+    if(!std::isalnum(static_cast<unsigned char>(c)))
+      c = '_';
+  a_call.funcName = a_call.op + "_" + typeName + ((sameName > 0) ? "_" + std::to_string(sameName) : std::string(""));
+  a_pCodeInfo->cudaServiceCalls.push_back(a_call);
+  return a_call.funcName;
+}
+
 bool kslicer::MainFunctionRewriterCUDA::VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f)
 {
   const std::string fname = f->getMethodDecl()->getNameInfo().getName().getAsString();
-  if(fname == "data")
+  if(fname == "data" || fname == "begin" || fname == "end") // 'm_vec.begin()' as an argument of 'std::sort'
   {
     const std::string memberName = VectorMemberName(f->getImplicitObjectArgument(), m_pCodeInfo);
-    if(memberName != "")
+    if(memberName != "" && fname == "end")
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "(" + memberName + "_dev.data() + " + memberName + ".size())");
+    else if(memberName != "")
       kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), memberName + "_dev.data()");
   }
   return true;
@@ -266,6 +346,63 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
       const std::string text = "kslicer_cuda::Memset(" + memberName + "_dev.data(), 0, " + memberName + "_dev.capacity()*sizeof(" + memberName + "[0]), m_currStream), size_t(" + argText(1) + ")";
       kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "(" + text + ")");
     }
+  }
+  else if((fname == "exclusive_scan" || fname == "inclusive_scan") && f->getNumArgs() >= 3 && fDecl->isInStdNamespace()) // CUB in the '.cu'
+  {
+    const bool     exclusive = (fname == "exclusive_scan");
+    const unsigned numArgs   = f->getNumArgs();
+    const clang::Expr* pInit = nullptr;
+    const clang::Expr* pOp   = nullptr;
+    if(exclusive) // exclusive_scan(first, last, out, init[, op]), inclusive_scan(first, last, out[, op[, init]])
+    {
+      pInit = (numArgs >= 4) ? f->getArg(3) : nullptr;
+      pOp   = (numArgs >= 5) ? f->getArg(4) : nullptr;
+    }
+    else
+    {
+      pOp   = (numArgs >= 4) ? f->getArg(3) : nullptr;
+      pInit = (numArgs >= 5) ? f->getArg(4) : nullptr;
+    }
+    if(pOp != nullptr && pOp->getType().getAsString().find("plus") == std::string::npos)
+      kslicer::PrintError("only the sum ('std::plus') is supported in '" + fname + "' for CUDA back end", f->getSourceRange(), m_sm);
+
+    kslicer::CudaServiceCall call;
+    call.op       = exclusive ? "ExclusiveScan" : "InclusiveScan";
+    call.dataType = DevElemTypeCUDA(f->getArg(2)->getType(), m_pCodeInfo, m_compiler);
+    call.hasInit  = (pInit != nullptr) && !IsZeroConstantCUDA(pInit, m_compiler.getASTContext());
+    const std::string funcName = AddCudaServiceCall(m_pCodeInfo, call);
+
+    const std::string first = argText(0), last = argText(1);
+    std::string text = DevNamespace() + "::" + funcName + "(m_currStream, (const void*)(" + first + "), size_t((" + last + ") - (" + first + ")), (void*)(" + argText(2) + ")";
+    if(call.hasInit)
+      text += ", " + m_rewriter.getRewrittenText(pInit->getSourceRange());
+    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text + ")");
+  }
+  else if(fname == "sort" && (f->getNumArgs() == 2 || f->getNumArgs() == 3) && fDecl->isInStdNamespace())
+  {
+    kslicer::CudaServiceCall call;
+    call.op       = "Sort";
+    call.dataType = DevElemTypeCUDA(f->getArg(0)->getType(), m_pCodeInfo, m_compiler);
+    call.cmpArgs  = "const " + call.dataType + "& a, const " + call.dataType + "& b";
+    call.cmpBody  = "{ return a < b; }";
+    if(f->getNumArgs() == 3)
+    {
+      const clang::LambdaExpr* pLambda = FindLambdaCUDA(f->getArg(2));
+      if(pLambda == nullptr || pLambda->capture_size() != 0)
+      {
+        kslicer::PrintError("comparator of 'std::sort' must be a lambda without captures for CUDA back end", f->getSourceRange(), m_sm);
+        return true;
+      }
+      const clang::CXXMethodDecl* pOperator = pLambda->getCallOperator();
+      call.cmpArgs = "";
+      for(unsigned i = 0; i < pOperator->getNumParams(); i++)
+        call.cmpArgs += ((i == 0) ? "" : ", ") + kslicer::GetRangeSourceCode(pOperator->getParamDecl(i)->getSourceRange(), m_compiler);
+      call.cmpBody = kslicer::GetRangeSourceCode(pLambda->getBody()->getSourceRange(), m_compiler);
+    }
+    const std::string funcName = AddCudaServiceCall(m_pCodeInfo, call);
+    const std::string first = argText(0), last = argText(1);
+    const std::string text  = DevNamespace() + "::" + funcName + "(m_currStream, (void*)(" + first + "), size_t((" + last + ") - (" + first + ")))";
+    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text);
   }
   else if(fname == "ReduceAddComplete" && f->getNumArgs() == 1)
   {

@@ -152,6 +152,7 @@ namespace kslicer
 
   private:
     bool PassedToKernel(const clang::VarDecl* a_var) const;
+    std::string DevNamespace() const { return m_pCodeInfo->mainClassName + m_pCodeInfo->mainClassSuffix + "_DEV"; }
     const clang::CXXMethodDecl*    m_pFunc = nullptr;
 
     Rewriter&                      m_rewriter;

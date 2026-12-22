@@ -7,6 +7,13 @@
 {% if UseCUB %}
 #include <cub/block/block_reduce.cuh>
 {% endif %}
+{% if length(CudaServiceCalls) > 0 %}
+#include <cub/device/device_scan.cuh>
+#include <cub/device/device_merge_sort.cuh>
+{% endif %}
+{% endif %}
+{% if cuda == "hip" and length(CudaServiceCalls) > 0 %}
+#include <hipcub/hipcub.hpp>
 {% endif %}
 #include <cfloat>
 #include "{{KernelsHeader}}"
@@ -259,5 +266,68 @@ namespace {{DevNamespace}}
     {{Kernel.OriginalName}}_Finish<<<1, 1, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}
   }
+  {% endfor %}
+  {% if length(CudaServiceCalls) > 0 %}
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  /////////////////////////////////// scan and sort of control functions /////////////////////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  namespace kcub = {% if cuda == "hip" %}hipcub{% else %}cub{% endif %};
+
+  struct kslicer_Plus { template<typename T> __device__ T operator()(const T& a, const T& b) const { return a + b; } };
+  {% if HasScanInit %}
+
+  template<typename T>
+  __global__ void kslicer_AddInit(T* a_data, size_t a_count, T a_init) // inclusive scan with an initial value
+  {
+    const size_t i = size_t(blockIdx.x)*blockDim.x + threadIdx.x;
+    if(i < a_count)
+      a_data[i] = a_data[i] + a_init;
+  }
+  {% endif %}
+
+  // CUB functions are called twice: to get the size of temporary memory and to do the work
+  template<typename CubCall>
+  static void kslicer_RunCub(kslicer_cuda::Stream a_stream, CubCall a_call)
+  {
+    size_t tempSize = 0;
+    a_call(nullptr, tempSize);
+    void* temp = kslicer_cuda::MallocAsync(tempSize, a_stream);
+    a_call(temp, tempSize);
+    kslicer_cuda::FreeAsync(temp, a_stream);
+  }
+  {% endif %}
+  {% for Call in CudaServiceCalls %}
+  {% if Call.Op == "Sort" %}
+
+  struct {{Call.FuncName}}_Less { __device__ bool operator()({{Call.CmpArgs}}) const {{Call.CmpBody}} };
+
+  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, void* a_data, size_t a_count)
+  {
+    {{Call.DataType}}* data = ({{Call.DataType}}*)a_data;
+    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceMergeSort::SortKeys(a_temp, a_tempSize, data, a_count, {{Call.FuncName}}_Less(), S(a_stream)); });
+  }
+  {% else %}
+
+  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, const void* a_in, size_t a_count, void* a_out{% if Call.HasInit %}, {{Call.DataType}} a_init{% endif %})
+  {
+    const {{Call.DataType}}* in  = (const {{Call.DataType}}*)a_in;
+    {{Call.DataType}}*       out = ({{Call.DataType}}*)a_out;
+    {% if Call.Op == "ExclusiveScan" %}
+    {% if Call.HasInit %}
+    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::ExclusiveScan(a_temp, a_tempSize, in, out, kslicer_Plus(), a_init, a_count, S(a_stream)); });
+    {% else %}
+    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::ExclusiveSum(a_temp, a_tempSize, in, out, a_count, S(a_stream)); });
+    {% endif %}
+    {% else %}
+    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::InclusiveSum(a_temp, a_tempSize, in, out, a_count, S(a_stream)); });
+    {% if Call.HasInit %}
+    if(a_count > 0)
+      kslicer_AddInit<<<uint32_t((a_count + 255) / 256), 256, 0, S(a_stream)>>>(out, a_count, a_init);
+    {% endif %}
+    {% endif %}
+  }
+  {% endif %}
   {% endfor %}
 };
