@@ -1,0 +1,9 @@
+{
+    "variants": [
+        {"name": "slang",      "backend": "slang", "kmake": "kmake.json"},
+        {"name": "glsl",       "backend": "glsl",  "kmake": "kmake.json"},
+        {"name": "cuda",       "backend": "cuda",  "kmake": "kmake.json"},
+        {"name": "cuda_async", "backend": "cuda",  "kmake": "kmake.json", "options": {"-cuda_async": 1}}
+    ],
+    "tolerance": [5e-3, 2e-2]
+}

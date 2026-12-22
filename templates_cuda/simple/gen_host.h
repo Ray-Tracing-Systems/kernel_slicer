@@ -86,6 +86,20 @@ public:
 
 protected:
   void InitCUDA();
+  {% if HasCudaImages %}
+
+  // Image2D of the host ==> the handle of its copy on the device: Image2D members of the class and images of arguments of
+  // the control function which runs now
+  template<typename T>
+  {{DevNamespace}}::Image2D<T> ImageOnDevice(const LiteImage::Image2D<T>& a_img) const
+  {
+    return kslicer_cuda::ImageHandle<T, {{CudaSamplersNum}}>(kslicer_cuda::FindImage(m_imagesOnDevice, &a_img, "{{MainClassName}}{{MainClassSuffix}}"));
+  }
+  std::vector<const kslicer_cuda::image_storage*> m_imagesOnDevice;
+  {% endif %}
+  {% if HasCudaTextures %}
+  std::vector<kslicer_cuda::sampler_desc> SamplersOfClass() const; // texture objects of each image, in the order of the indices of kernels
+  {% endif %}
   {% if HasPrefixData %}
 
   // composition: data members of the implementation '{{PrefixDataClass}}' of '{{PrefixDataName}}' are data of this class with the
@@ -109,6 +123,16 @@ protected:
   {% else %}
   kslicer_cuda::device_vector<{{Vector.DataType}}> {{Vector.Name}}_dev = {};
   {% endif %}
+  {% endfor %}
+  {% for Image in CudaImages %}
+  kslicer_cuda::image_storage {{Image.Name}}_dev; // Image2D
+  {% endfor %}
+  {% for Tex in CudaTextures %}
+  kslicer_cuda::image_storage {{Tex.Name}}_dev;   // ICombinedImageSampler
+  {% endfor %}
+  {% for Tex in CudaTextureArrays %}
+  std::vector<kslicer_cuda::image_storage>                  {{Tex.Name}}_dev;     // ICombinedImageSampler
+  kslicer_cuda::device_vector<kslicer_cuda::device_texture> {{Tex.Name}}_handles = {};
   {% endfor %}
   {% for MainFunc in MainFunctions %}
   float m_exTime{{MainFunc.Name}}[4] = {0,0,0,0};

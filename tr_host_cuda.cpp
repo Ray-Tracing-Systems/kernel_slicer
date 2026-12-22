@@ -99,6 +99,54 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
       vec["DataType"] = "LiteNN::Layer";
   }
 
+  // textures: Image2D members (CUDA arrays with surface and texture objects), ICombinedImageSampler members and vectors of them;
+  // 'img.sample(m_sampler, uv)' gets the index of the sampler (CudaRewriter::RewriteSamplerArgument)
+  //
+  jsonHost["CudaImages"]        = std::vector<nlohmann::json>();
+  jsonHost["CudaTextures"]      = std::vector<nlohmann::json>();
+  jsonHost["CudaTextureArrays"] = std::vector<nlohmann::json>();
+  for(const auto& var : a_mainClass.dataMembers)
+  {
+    if(!var.isContainer || var.usage != kslicer::DATA_USAGE::USAGE_USER)
+      continue;
+    nlohmann::json tex;
+    tex["Name"]      = var.name;
+    tex["HasPrefix"] = var.hasPrefix;
+    if(var.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED)
+      jsonHost["CudaTextures"].push_back(tex);
+    else if(var.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED_ARRAY)
+      jsonHost["CudaTextureArrays"].push_back(tex);
+    else if(var.IsUsedTexture())
+    {
+      tex["DataType"] = kslicer::CleanTypeName(var.containerDataType);
+      jsonHost["CudaImages"].push_back(tex);
+    }
+  }
+  setHostName(jsonHost["CudaImages"]);
+  setHostName(jsonHost["CudaTextures"]);
+  setHostName(jsonHost["CudaTextureArrays"]);
+
+  jsonHost["CudaSamplers"] = std::vector<nlohmann::json>();
+  for(const auto& name : kslicer::CudaSamplerMembers(a_mainClass))
+  {
+    nlohmann::json sampler;
+    sampler["Name"]      = name;
+    sampler["HasPrefix"] = false;
+    jsonHost["CudaSamplers"].push_back(sampler);
+  }
+  setHostName(jsonHost["CudaSamplers"]);
+  jsonHost["CudaSamplersNum"] = std::max<size_t>(jsonHost["CudaSamplers"].size(), 1);
+
+  bool hasImageArgs = false;
+  for(const auto& func : jsonHost["MainFunctions"])
+    for(const auto& arg : func["InOutVarsAll"])
+      hasImageArgs = hasImageArgs || (arg.contains("IsTexture") && arg["IsTexture"].get<bool>());
+  for(const auto& kernel : jsonHost["Kernels"])
+    for(const auto& arg : kernel["OriginalArgs"])
+      hasImageArgs = hasImageArgs || (arg["Type"].get<std::string>().find("Image2D<") != std::string::npos);
+  jsonHost["HasCudaImages"]   = hasImageArgs || !jsonHost["CudaImages"].empty();
+  jsonHost["HasCudaTextures"] = jsonHost["HasCudaImages"].get<bool>() || !jsonHost["CudaTextures"].empty() || !jsonHost["CudaTextureArrays"].empty();
+
   // arguments of launch functions: pointers are passed as 'void*', the kernel gets them with the type of its copies of structs
   //
   // structs passed by value: the host passes its struct as the copy of the struct for kernels (the same layout)
@@ -121,8 +169,15 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
       std::string valueType = type;
       ReplaceFirst(valueType, "const ", "");
       const bool isStruct = !isPointer && structCopies.find(valueType) != structCopies.end();
+      const bool isImage  = !isPointer && valueType.find("Image2D<") != std::string::npos;
       const std::string name = arg["Name"].get<std::string>();
-      if(isPointer)
+      if(isImage) // the host passes the handle of the copy of its image (a member or an argument of the control function)
+      {
+        arg["LaunchType"] = type;
+        arg["LaunchArg"]  = name;
+        arg["HostArg"]    = "ImageOnDevice(" + name + ")";
+      }
+      else if(isPointer)
       {
         arg["LaunchType"] = "void*";
         arg["LaunchArg"]  = "(" + type + ")" + name;
@@ -153,6 +208,24 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
     for(const auto& arg : func["InOutVarsAll"])
       hasPointers = hasPointers || (arg.contains("IsPointer") && arg["IsPointer"].get<bool>()) || (arg.contains("IsTexture") && arg["IsTexture"].get<bool>());
     func["CudaOverride"] = func["OverrideMe"].get<bool>() || !hasPointers;
+
+    // images of arguments are copied by '<Func>GPU' (CUDA arrays), the CPU version copies only pointers with sizes
+    bool hasImages = false;
+    for(const auto& arg : func["InOutVarsAll"])
+      hasImages = hasImages || (arg.contains("IsTexture") && arg["IsTexture"].get<bool>());
+    func["CudaImageArgs"] = hasImages;
+    if(func.contains("FullImpl"))
+    {
+      for(const char* listName : {"InputData", "OutputData"})
+      {
+        auto& list = func["FullImpl"][listName];
+        std::vector<nlohmann::json> pointers;
+        for(const auto& var : list)
+          if(!(var.contains("IsTexture") && var["IsTexture"].get<bool>()))
+            pointers.push_back(var);
+        list = pointers;
+      }
+    }
   }
 
   // copies of structs in the kernels header are compared with user structs by static_assert in the host code: only

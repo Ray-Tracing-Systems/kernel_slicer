@@ -9,6 +9,9 @@
 {% endif %}
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <vector>
+#include "LiteMath.h" // float4 and float2 of textures (CUDA_MATH: LiteMathCU.h)
 
 #define KSLICER_CUDA_ASYNC {% if CudaAsync %}1{% else %}0{% endif %} // '-cuda_async' of kslicer, for hand-written code which supports both variants
 
@@ -277,5 +280,190 @@ namespace kslicer_cuda
     a_dst.m_data     = reinterpret_cast<D*>(a_src.m_data);
     a_dst.m_size     = uint32_t(a_size);
     a_dst.m_capacity = a_src.m_capacity;
+  }
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  ////////////////////////////////////////// textures ////////////////////////////////////////////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  // Textures are hardware ones: a CUDA array for each image, a surface object for its texels (operator[] of kernels, read
+  // and write) and texture objects for filtered reads (sample). Formats are the formats of Vulkan (Image2D::format()).
+
+  // what a texture fetch returns: float images give (r,r,r,r) as Image2D<float>::sample on CPU; 8 and 16 bit formats are
+  // normalized to [0,1]; unsigned integer formats give their values
+  enum TEX_FETCH : uint32_t { FETCH_R = 1, FETCH_RG = 2, FETCH_RGBA = 4, FETCH_UINT4 = 5 };
+
+  #if defined(__CUDACC__) || defined(__HIPCC__)
+  __device__ inline LiteMath::float4 sample_texture(unsigned long long a_tex, uint32_t a_channels, LiteMath::float2 a_uv)
+  {
+    if(a_channels == FETCH_R)
+    {
+      const float r = tex2D<float>(a_tex, a_uv.x, a_uv.y);
+      return LiteMath::float4(r, r, r, r);
+    }
+    else if(a_channels == FETCH_RG)
+    {
+      const ::float2 v = tex2D<::float2>(a_tex, a_uv.x, a_uv.y);
+      return LiteMath::float4(v.x, v.y, 0.0f, 0.0f);
+    }
+    else if(a_channels == FETCH_UINT4)
+    {
+      const ::uint4 v = tex2D<::uint4>(a_tex, a_uv.x, a_uv.y);
+      return LiteMath::float4(float(v.x), float(v.y), float(v.z), float(v.w));
+    }
+    const ::float4 v = tex2D<::float4>(a_tex, a_uv.x, a_uv.y);
+    return LiteMath::float4(v.x, v.y, v.z, v.w);
+  }
+  #endif
+
+  // Image2D<T> of kernels: plain data, so it is a field of the UBO and an argument of kernels. NS is the number of
+  // Sampler members of the class: 'img.sample(m_sampler, uv)' of kernels is 'img.sample(<index of m_sampler>, uv)'
+  template<typename T, int NS>
+  struct device_image2d
+  {
+    unsigned long long m_surf;     // {{cuda}}SurfaceObject_t
+    unsigned long long m_tex[NS];  // {{cuda}}TextureObject_t for each Sampler member of the class
+    uint32_t           m_width;
+    uint32_t           m_height;
+    uint32_t           m_channels; // TEX_FETCH
+
+    KSLICER_HD uint32_t width()  const { return m_width; }
+    KSLICER_HD uint32_t height() const { return m_height; }
+
+    #if defined(__CUDACC__) || defined(__HIPCC__)
+    // texels out of the image are read as zero, writes to them are skipped (as robust access of Vulkan)
+    __device__ T load(int x, int y) const
+    {
+      T res;
+      if constexpr(sizeof(T) == 16)     { const ::uint4 v = surf2Dread<::uint4>(m_surf, x*16, y, {{cuda}}BoundaryModeZero); memcpy(&res, &v, 16); }
+      else if constexpr(sizeof(T) == 8) { const ::uint2 v = surf2Dread<::uint2>(m_surf, x*8, y, {{cuda}}BoundaryModeZero); memcpy(&res, &v, 8); }
+      else if constexpr(sizeof(T) == 4) { const unsigned int v = surf2Dread<unsigned int>(m_surf, x*4, y, {{cuda}}BoundaryModeZero); memcpy(&res, &v, 4); }
+      else if constexpr(sizeof(T) == 2) { const unsigned short v = surf2Dread<unsigned short>(m_surf, x*2, y, {{cuda}}BoundaryModeZero); memcpy(&res, &v, 2); }
+      else                              { const unsigned char v = surf2Dread<unsigned char>(m_surf, x, y, {{cuda}}BoundaryModeZero); memcpy(&res, &v, 1); }
+      return res;
+    }
+
+    __device__ void store(int x, int y, const T& a_val) const
+    {
+      if constexpr(sizeof(T) == 16)     { ::uint4 v; memcpy(&v, &a_val, 16); surf2Dwrite(v, m_surf, x*16, y, {{cuda}}BoundaryModeZero); }
+      else if constexpr(sizeof(T) == 8) { ::uint2 v; memcpy(&v, &a_val, 8); surf2Dwrite(v, m_surf, x*8, y, {{cuda}}BoundaryModeZero); }
+      else if constexpr(sizeof(T) == 4) { unsigned int v; memcpy(&v, &a_val, 4); surf2Dwrite(v, m_surf, x*4, y, {{cuda}}BoundaryModeZero); }
+      else if constexpr(sizeof(T) == 2) { unsigned short v; memcpy(&v, &a_val, 2); surf2Dwrite(v, m_surf, x*2, y, {{cuda}}BoundaryModeZero); }
+      else                              { unsigned char v; memcpy(&v, &a_val, 1); surf2Dwrite(v, m_surf, x, y, {{cuda}}BoundaryModeZero); }
+    }
+
+    // 'img[int2(x,y)] = v' and 'img[int2(x,y)] += v' of kernels write through the surface, reads convert to T
+    struct texel_ref
+    {
+      const device_image2d* m_img;
+      int x, y;
+      __device__ operator T() const { return m_img->load(x, y); }
+      __device__ const texel_ref& operator=(const T& a_val)         const { m_img->store(x, y, a_val); return *this; }
+      __device__ const texel_ref& operator=(const texel_ref& a_ref) const { m_img->store(x, y, T(a_ref)); return *this; }
+      template<typename V> __device__ const texel_ref& operator+=(const V& a_val) const { m_img->store(x, y, T(m_img->load(x, y) + a_val)); return *this; }
+      template<typename V> __device__ const texel_ref& operator-=(const V& a_val) const { m_img->store(x, y, T(m_img->load(x, y) - a_val)); return *this; }
+      template<typename V> __device__ const texel_ref& operator*=(const V& a_val) const { m_img->store(x, y, T(m_img->load(x, y) * a_val)); return *this; }
+      template<typename V> __device__ const texel_ref& operator/=(const V& a_val) const { m_img->store(x, y, T(m_img->load(x, y) / a_val)); return *this; }
+    };
+
+    __device__ T         operator[](LiteMath::int2  a_coord) const { return load(a_coord.x, a_coord.y); }
+    __device__ T         operator[](LiteMath::uint2 a_coord) const { return load(int(a_coord.x), int(a_coord.y)); }
+    __device__ texel_ref operator[](LiteMath::int2  a_coord)       { return texel_ref{this, a_coord.x, a_coord.y}; }
+    __device__ texel_ref operator[](LiteMath::uint2 a_coord)       { return texel_ref{this, int(a_coord.x), int(a_coord.y)}; }
+
+    __device__ LiteMath::float4 sample(int a_samplerId, LiteMath::float2 a_uv) const { return sample_texture(m_tex[a_samplerId], m_channels, a_uv); }
+    #endif
+  };
+
+  // ICombinedImageSampler of kernels (a std::shared_ptr or pointer member, an element of std::vector of them): an image with
+  // its own sampler; 'p->sample(uv)' of kernels works through operator->
+  struct device_texture
+  {
+    unsigned long long m_tex;      // {{cuda}}TextureObject_t
+    uint32_t           m_width;
+    uint32_t           m_height;
+    uint32_t           m_channels;
+
+    KSLICER_HD const device_texture* operator->() const { return this; }
+    KSLICER_HD uint32_t width()  const { return m_width; }
+    KSLICER_HD uint32_t height() const { return m_height; }
+    #if defined(__CUDACC__) || defined(__HIPCC__)
+    __device__ LiteMath::float4 sample(LiteMath::float2 a_uv) const { return sample_texture(m_tex, m_channels, a_uv); }
+    #endif
+  };
+
+  // LiteImage::Sampler for the host part (values of its enums)
+  struct sampler_desc
+  {
+    uint32_t addressU, addressV, addressW; // WRAP = 0, MIRROR = 1, CLAMP = 2, BORDER = 3, MIRROR_ONCE = 4
+    uint32_t filter;                       // NEAREST = 0, LINEAR = 1, other filters are LINEAR
+    float    borderColor[4];
+  };
+
+  template<typename S>
+  inline sampler_desc SamplerDesc(const S& a_sampler) // LiteImage::Sampler
+  {
+    sampler_desc res;
+    res.addressU = uint32_t(a_sampler.addressU);
+    res.addressV = uint32_t(a_sampler.addressV);
+    res.addressW = uint32_t(a_sampler.addressW);
+    res.filter   = uint32_t(a_sampler.filter);
+    memcpy(res.borderColor, &a_sampler.borderColor, sizeof(res.borderColor));
+    return res;
+  }
+
+  // the device copy of an image of the host
+  struct image_storage
+  {
+    void*                           array    = nullptr; // {{cuda}}Array_t
+    unsigned long long              surf     = 0;
+    std::vector<unsigned long long> tex;                // one for each sampler
+    uint32_t                        width    = 0;
+    uint32_t                        height   = 0;
+    uint32_t                        format   = 0;       // VkFormat
+    uint32_t                        bpp      = 0;       // bytes per texel
+    uint32_t                        channels = 0;       // TEX_FETCH
+    const void*                     host     = nullptr; // the image of the host (Image2D or ICombinedImageSampler)
+  };
+
+  // (re)creates the array if the size or the format are different, (re)creates texture objects for a_samplers
+  void CreateImage (image_storage& a_img, uint32_t a_width, uint32_t a_height, uint32_t a_vkFormat, const sampler_desc* a_samplers, size_t a_samplersNum);
+  void DestroyImage(image_storage& a_img);
+  {% if CudaAsync %}
+  void CopyImageToDevice  (image_storage& a_img, const void* a_data, Stream a_stream); // texels row by row, width*height*bpp bytes
+  void CopyImageFromDevice(void* a_data, const image_storage& a_img, Stream a_stream);
+  {% else %}
+  void CopyImageToDevice  (image_storage& a_img, const void* a_data);       // texels row by row, width*height*bpp bytes
+  void CopyImageFromDevice(void* a_data, const image_storage& a_img);       // waits for the kernels launched before it
+  {% endif %}
+
+  // the image of the host ==> its copy; error and exit if there is no copy
+  const image_storage& FindImage(const std::vector<const image_storage*>& a_images, const void* a_host, const char* a_where);
+
+  template<typename T, int NS>
+  inline device_image2d<T,NS> ImageHandle(const image_storage& a_img)
+  {
+    device_image2d<T,NS> res;
+    memset((void*)&res, 0, sizeof(res));
+    res.m_surf     = a_img.surf;
+    for(size_t i = 0; i < a_img.tex.size() && i < size_t(NS); i++)
+      res.m_tex[i] = a_img.tex[i];
+    res.m_width    = a_img.width;
+    res.m_height   = a_img.height;
+    res.m_channels = a_img.channels;
+    return res;
+  }
+
+  template<typename T, int NS>
+  inline void AssignImage(device_image2d<T,NS>& a_dst, const image_storage& a_src) { a_dst = ImageHandle<T,NS>(a_src); }
+
+  inline device_texture TextureHandle(const image_storage& a_img)
+  {
+    device_texture res;
+    res.m_tex      = a_img.tex.empty() ? 0 : a_img.tex[0];
+    res.m_width    = a_img.width;
+    res.m_height   = a_img.height;
+    res.m_channels = a_img.channels;
+    return res;
   }
 };

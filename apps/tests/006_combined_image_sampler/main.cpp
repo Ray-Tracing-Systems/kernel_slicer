@@ -7,8 +7,13 @@
 #include "test_class.h"
 #include "ArgParser.h"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<TestCombinedImage> CreateTestCombinedImage_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestCombinedImage> CreateTestCombinedImage_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -26,6 +31,12 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
 
   std::shared_ptr<TestCombinedImage> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestCombinedImage_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -33,6 +44,7 @@ int main(int argc, const char** argv)
     pImpl = CreateTestCombinedImage_Generated(ctx, width*height);
   }
   else
+  #endif
     pImpl = std::make_shared<TestCombinedImage>();
 
   pImpl->CommitDeviceData();
@@ -45,7 +57,9 @@ int main(int argc, const char** argv)
     LiteImage::SaveBMP("zout_cpu.bmp", color.data(), width, height);  
   
   pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();  
+  #endif
   
   return 0;
 }

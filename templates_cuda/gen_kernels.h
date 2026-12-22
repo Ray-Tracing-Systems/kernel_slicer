@@ -41,6 +41,12 @@ namespace {{DevNamespace}}
   {% for UserDef in UserTypeDefs %}
   #define {{UserDef.Original}} {{UserDef.Redefined}}
   {% endfor %}
+  {% if HasCudaImages %}
+
+  // Image2D<T> of kernels: the copy of the image on the device (texels through a surface object, 'sample' through texture
+  // objects, one for each Sampler member of the class, see kslicer_cuda_rt.h)
+  template<typename T> using Image2D = kslicer_cuda::device_image2d<T, {{CudaSamplersNum}}>;
+  {% endif %}
 
   // copies of the declarations and functions used by kernels, in the order of the source code; {{MainClassFile}}.cpp checks
   // with static_assert that the copies of structs have the layout of the user structs
@@ -93,6 +99,15 @@ namespace {{DevNamespace}}
     {% else %}
     kslicer_cuda::device_vector<{{Vector.DataType}}> {{Vector.Name}};
     {% endif %}
+    {% endfor %}
+    {% for Image in CudaImages %}
+    Image2D<{{Image.DataType}}> {{Image.Name}};
+    {% endfor %}
+    {% for Tex in CudaTextures %}
+    kslicer_cuda::device_texture {{Tex.Name}}; // ICombinedImageSampler
+    {% endfor %}
+    {% for Tex in CudaTextureArrays %}
+    kslicer_cuda::device_vector<kslicer_cuda::device_texture> {{Tex.Name}}; // ICombinedImageSampler
     {% endfor %}
     {% for Field in UBO.UBOStructFields %}
     {% if Field.IsDummy %}

@@ -184,10 +184,46 @@ bool kslicer::CudaRewriter::VisitMemberExpr_Impl(clang::MemberExpr* expr)
   return true; 
 }
 
+std::vector<std::string> kslicer::CudaSamplerMembers(const MainClassInfo& a_codeInfo)
+{
+  std::vector<std::string> res;
+  for(const auto& member : a_codeInfo.allDataMembers)
+    if(kslicer::IsSamplerTypeName(member.second.type))
+      res.push_back(member.second.name);
+  return res;
+}
+
+/// Image2D of kernels has a texture object for each Sampler member of the class (see templates_cuda/kslicer_cuda_rt.h),
+/// the sampler of 'sample' selects one of them
+///
+bool kslicer::CudaRewriter::RewriteSamplerArgument(clang::CXXMemberCallExpr* f)
+{
+  const clang::CXXMethodDecl* pMethod = f->getMethodDecl();
+  if(pMethod == nullptr || pMethod->getNameAsString() != "sample" || f->getNumArgs() != 2 || !WasNotRewrittenYet(f->getArg(0)))
+    return false;
+  const std::string argType = f->getArg(0)->getType().getNonReferenceType().getUnqualifiedType().getAsString();
+  if(!kslicer::IsSamplerTypeName(argType))
+    return false;
+
+  const auto* pMember = clang::dyn_cast<clang::MemberExpr>(f->getArg(0)->IgnoreImpCasts());
+  const auto samplers = kslicer::CudaSamplerMembers(*m_codeInfo);
+  const auto pFound   = (pMember != nullptr) ? std::find(samplers.begin(), samplers.end(), pMember->getMemberDecl()->getNameAsString()) : samplers.end();
+  if(pFound == samplers.end())
+  {
+    kslicer::PrintError("CUDA: the sampler of 'sample' must be a Sampler member of the class", f->getArg(0)->getSourceRange(), m_compiler.getSourceManager());
+    return false;
+  }
+  ReplaceText(f->getArg(0)->getSourceRange(), std::to_string(pFound - samplers.begin()));
+  MarkRewritten(f->getArg(0));
+  return true;
+}
+
 bool kslicer::CudaRewriter::VisitCXXMemberCallExpr_Impl(clang::CXXMemberCallExpr* f)  
 { 
   const clang::CXXMethodDecl* pMethod = f->getMethodDecl();
   auto pCallee = clang::dyn_cast<clang::MemberExpr>(f->getCallee()->IgnoreParens());
+
+  RewriteSamplerArgument(f); // 'img.sample(m_sampler, uv)' ==> 'img.sample(0, uv)'
 
   // composition: 'm_pImpl->Func(x)' of the main class and 'Func(x)' inside the implementation ==> 'm_pImpl_Func(x)'
   //

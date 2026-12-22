@@ -15,6 +15,9 @@ vk_utils::VulkanDeviceFeatures TestCombinedImage_Generated_ListRequiredDeviceFea
 #ifdef USE_ISPC
 std::shared_ptr<TestCombinedImage> CreateTestCombinedImage_ISPC();
 #endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestCombinedImage> CreateTestCombinedImage_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -33,6 +36,10 @@ int main(int argc, const char** argv)
   bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<TestCombinedImage> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateTestCombinedImage_Generated();
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

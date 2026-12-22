@@ -12,8 +12,13 @@
 bool LoadHDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<float>& a_data);   // defined in imageutils.cpp
 bool LoadLDRImageFromFile(const char* a_fileName, int* pW, int* pH, std::vector<int32_t>& a_data); // defined in imageutils.cpp
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<Denoise> CreateDenoise_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<Denoise> CreateDenoise_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -94,7 +99,7 @@ int main(int argc, const char** argv)
 
   bool onGPU = args.hasOption("--gpu");
 
-#ifdef MEASURE_TIME // to exclude vulkan initialiяation time from sample execution
+#if defined(MEASURE_TIME) && defined(USE_VULKAN) // to exclude vulkan initialiяation time from sample execution
   if(onGPU)
   {
     #ifndef NDEBUG
@@ -106,6 +111,12 @@ int main(int argc, const char** argv)
 #endif
 
   std::shared_ptr<Denoise> pImpl = nullptr;
+  #if defined(USE_CUDA)
+  if(onGPU)
+    pImpl = CreateDenoise_Generated();
+  else
+  #endif
+  #ifdef USE_VULKAN
   if(onGPU)
   {
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
@@ -113,6 +124,7 @@ int main(int argc, const char** argv)
     pImpl = CreateDenoise_Generated(ctx, w*h);
   }
   else
+  #endif
     pImpl = std::make_shared<Denoise>();
   
   pImpl->PrepareInput(w, h, (const float4*)hdrData.data(), texColor.data(), normal.data(), (const float4*)depth.data());

@@ -42,6 +42,63 @@ static size_t SizeOfByTag_{{H.Name}}(uint32_t a_tag) // objects of '{{H.Name}}' 
 {% endif %}
 {% endfor %}
 
+{% if HasCudaImages %}
+// Image2D of the host ==> its copy on the device (texels row by row, other layouts of the host are converted) and back
+template<typename T>
+static void UploadImage(kslicer_cuda::image_storage& a_dev, const LiteImage::Image2D<T>& a_img, const std::vector<kslicer_cuda::sampler_desc>& a_samplers,
+                        kslicer_cuda::Stream a_stream)
+{
+  kslicer_cuda::CreateImage(a_dev, a_img.width(), a_img.height(), a_img.format(), a_samplers.data(), a_samplers.size());
+  a_dev.host = &a_img;
+  if(a_img.layout() == LiteImage::Layout::LINEAR)
+    kslicer_cuda::CopyImageToDevice(a_dev, a_img.data(), a_stream); // a_img is not changed until the copy is done
+  else
+  {
+    std::vector<T> texels(size_t(a_img.width())*size_t(a_img.height()));
+    for(unsigned int y = 0; y < a_img.height(); y++)
+      for(unsigned int x = 0; x < a_img.width(); x++)
+        texels[size_t(y)*a_img.width() + x] = a_img.data()[a_img.offset(x, y)];
+    kslicer_cuda::CopyImageToDevice(a_dev, texels.data(), a_stream);
+    kslicer_cuda::Sync(a_stream); // 'texels' is released at the end of this block
+  }
+}
+
+template<typename T>
+static void ReadImage(LiteImage::Image2D<T>& a_img, const kslicer_cuda::image_storage& a_dev, kslicer_cuda::Stream a_stream) // waits for the copy
+{
+  if(a_img.layout() == LiteImage::Layout::LINEAR)
+  {
+    kslicer_cuda::CopyImageFromDevice(a_img.data(), a_dev, a_stream);
+    kslicer_cuda::Sync(a_stream);
+  }
+  else
+  {
+    std::vector<T> texels(size_t(a_img.width())*size_t(a_img.height()));
+    kslicer_cuda::CopyImageFromDevice(texels.data(), a_dev, a_stream);
+    kslicer_cuda::Sync(a_stream);
+    for(unsigned int y = 0; y < a_img.height(); y++)
+      for(unsigned int x = 0; x < a_img.width(); x++)
+        a_img.data()[a_img.offset(x, y)] = texels[size_t(y)*a_img.width() + x];
+  }
+}
+
+{% endif %}
+{% if length(CudaTextures) > 0 or length(CudaTextureArrays) > 0 %}
+// ICombinedImageSampler of the host ==> its copy on the device with its own sampler (texels row by row)
+static void UploadTexture(kslicer_cuda::image_storage& a_dev, const LiteImage::ICombinedImageSampler* a_tex, kslicer_cuda::Stream a_stream)
+{
+  if(a_tex == nullptr)
+  {
+    kslicer_cuda::DestroyImage(a_dev);
+    return;
+  }
+  const kslicer_cuda::sampler_desc sampler = kslicer_cuda::SamplerDesc(a_tex->sampler());
+  kslicer_cuda::CreateImage(a_dev, a_tex->width(), a_tex->height(), a_tex->format(), &sampler, 1);
+  a_dev.host = a_tex;
+  kslicer_cuda::CopyImageToDevice(a_dev, a_tex->data(), a_stream);
+}
+
+{% endif %}
 {% if length(Constructors) == 0 %}
 std::shared_ptr<{{MainClassMakerInterface}}> Create{{MainClassName}}{{MainClassSuffix}}()
 {
@@ -75,7 +132,21 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
   m_uboHost = ({{DevNamespace}}::UniformBufferObjectData*)kslicer_cuda::MallocHost(sizeof({{DevNamespace}}::UniformBufferObjectData));
   m_uboDev  = ({{DevNamespace}}::UniformBufferObjectData*)kslicer_cuda::Malloc(sizeof({{DevNamespace}}::UniformBufferObjectData));
   memset((void*)m_uboHost, 0, sizeof({{DevNamespace}}::UniformBufferObjectData));
+  {% for Image in CudaImages %}
+  m_imagesOnDevice.push_back(&{{Image.Name}}_dev);
+  {% endfor %}
 }
+{% if HasCudaTextures %}
+
+std::vector<kslicer_cuda::sampler_desc> {{MainClassName}}{{MainClassSuffix}}::SamplersOfClass() const
+{
+  {% if length(CudaSamplers) == 0 %}
+  return { kslicer_cuda::SamplerDesc(LiteImage::Sampler()) }; // the class has no samplers, kernels do not call 'sample' of Image2D
+  {% else %}
+  return { {% for Sampler in CudaSamplers %}kslicer_cuda::SamplerDesc({{Sampler.HostName}}){% if not loop.is_last %}, {% endif %}{% endfor %} };
+  {% endif %}
+}
+{% endif %}
 
 {{MainClassName}}{{MainClassSuffix}}::~{{MainClassName}}{{MainClassSuffix}}()
 {
@@ -89,6 +160,17 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
   {% else %}
   kslicer_cuda::Free({{Vector.Name}}_dev.m_data);
   {% endif %}
+  {% endfor %}
+  {% for Image in CudaImages %}
+  kslicer_cuda::DestroyImage({{Image.Name}}_dev);
+  {% endfor %}
+  {% for Tex in CudaTextures %}
+  kslicer_cuda::DestroyImage({{Tex.Name}}_dev);
+  {% endfor %}
+  {% for Tex in CudaTextureArrays %}
+  for(auto& tex : {{Tex.Name}}_dev)
+    kslicer_cuda::DestroyImage(tex);
+  kslicer_cuda::Free({{Tex.Name}}_handles.m_data);
   {% endfor %}
   kslicer_cuda::Free(m_uboDev);
   kslicer_cuda::FreeHost(m_uboHost);
@@ -180,6 +262,41 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
   kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, {{Vector.HostName}}.data(), {{Vector.HostName}}.size()*sizeof({{Vector.DataType}}), m_stream);
   {% endif %}
   {% endfor %}
+  {% if HasCudaTextures %}
+  kslicer_cuda::Sync(m_stream); // kernels may use images and texture objects which are re-created
+  {% endif %}
+  {% if length(CudaImages) > 0 %}
+  const std::vector<kslicer_cuda::sampler_desc> samplers = SamplersOfClass();
+  {% endif %}
+  {% for Image in CudaImages %}
+  UploadImage({{Image.Name}}_dev, {{Image.HostName}}, samplers, m_stream);
+  {% endfor %}
+  {% for Tex in CudaTextures %}
+  UploadTexture({{Tex.Name}}_dev, ({{Tex.HostName}} == nullptr) ? nullptr : &(*{{Tex.HostName}}), m_stream);
+  {% endfor %}
+  {% for Tex in CudaTextureArrays %}
+  {
+    const auto& textures = {{Tex.HostName}};
+    for(size_t i = textures.size(); i < {{Tex.Name}}_dev.size(); i++)
+      kslicer_cuda::DestroyImage({{Tex.Name}}_dev[i]);
+    {{Tex.Name}}_dev.resize(textures.size());
+    std::vector<kslicer_cuda::device_texture> handles(textures.size());
+    for(size_t i = 0; i < textures.size(); i++)
+    {
+      UploadTexture({{Tex.Name}}_dev[i], (textures[i] == nullptr) ? nullptr : &(*textures[i]), m_stream);
+      handles[i] = kslicer_cuda::TextureHandle({{Tex.Name}}_dev[i]);
+    }
+    if({{Tex.Name}}_handles.m_capacity < handles.size())
+    {
+      kslicer_cuda::Free({{Tex.Name}}_handles.m_data);
+      {{Tex.Name}}_handles.m_data     = (kslicer_cuda::device_texture*)kslicer_cuda::Malloc(handles.size()*sizeof(kslicer_cuda::device_texture));
+      {{Tex.Name}}_handles.m_capacity = uint32_t(handles.size());
+    }
+    {{Tex.Name}}_handles.m_size = uint32_t(handles.size());
+    kslicer_cuda::CopyToDevice({{Tex.Name}}_handles.m_data, handles.data(), handles.size()*sizeof(kslicer_cuda::device_texture), m_stream);
+    kslicer_cuda::Sync(m_stream); // 'handles' is released at the end of this block
+  }
+  {% endfor %}
 }
 
 void {{MainClassName}}{{MainClassSuffix}}::UpdatePlainMembers()
@@ -200,6 +317,15 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdatePlainMembers()
   {% else %}
   kslicer_cuda::AssignVector(m_uboHost->{{Vector.Name}}, {{Vector.Name}}_dev, {{Vector.HostName}}.size());
   {% endif %}
+  {% endfor %}
+  {% for Image in CudaImages %}
+  kslicer_cuda::AssignImage(m_uboHost->{{Image.Name}}, {{Image.Name}}_dev);
+  {% endfor %}
+  {% for Tex in CudaTextures %}
+  m_uboHost->{{Tex.Name}} = kslicer_cuda::TextureHandle({{Tex.Name}}_dev);
+  {% endfor %}
+  {% for Tex in CudaTextureArrays %}
+  m_uboHost->{{Tex.Name}} = {{Tex.Name}}_handles;
   {% endfor %}
   kslicer_cuda::CopyToDevice(m_uboDev, m_uboHost, sizeof(*m_uboHost), m_stream);
 }
@@ -382,6 +508,19 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
   {% endfor %}
   {% endif %}
   UpdatePlainMembers();
+  {% if MainFunc.CudaImageArgs %}
+
+  // images of arguments: copies on the device for the time of the call
+  const size_t imagesOfClass = m_imagesOnDevice.size();
+  const std::vector<kslicer_cuda::sampler_desc> samplers = SamplersOfClass();
+  {% for Arg in MainFunc.InOutVarsAll %}
+  {% if Arg.IsTexture %}
+  kslicer_cuda::image_storage {{Arg.Name}}Dev;
+  UploadImage({{Arg.Name}}Dev, {{Arg.Name}}, samplers, m_stream);
+  m_imagesOnDevice.push_back(&{{Arg.Name}}Dev);
+  {% endif %}
+  {% endfor %}
+  {% endif %}
 
   kslicer_cuda::Record(m_events[0], m_stream);
   {% if MainFunc.OverrideMe %}
@@ -415,6 +554,17 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
   kslicer_cuda::Sync(m_stream);
   kslicer_cuda::CheckLastError("{{MainClassName}}{{MainClassSuffix}}::{{MainFunc.Name}}");
   ReadPlainMembers();
+  {% if MainFunc.CudaImageArgs %}
+  {% for Arg in MainFunc.InOutVarsAll %}
+  {% if Arg.IsTexture %}
+  {% if not Arg.IsConst %}
+  ReadImage({{Arg.Name}}, {{Arg.Name}}Dev, m_stream);
+  {% endif %}
+  kslicer_cuda::DestroyImage({{Arg.Name}}Dev);
+  {% endif %}
+  {% endfor %}
+  m_imagesOnDevice.resize(imagesOfClass);
+  {% endif %}
   {% if MainFunc.OverrideMe %}
   {% for var in MainFunc.FullImpl.InputData %}
   kslicer_cuda::Free((void*){{var.Name}});

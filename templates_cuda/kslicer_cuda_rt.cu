@@ -114,4 +114,165 @@ namespace kslicer_cuda
       exit(1);
     }
   }
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  ////////////////////////////////////////// textures ////////////////////////////////////////////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  struct FormatInfo
+  {
+    {{cuda}}ChannelFormatDesc desc;
+    uint32_t bpp;
+    uint32_t fetch;      // TEX_FETCH
+    bool     normalized; // 8 and 16 bit formats are read by textures as floats in [0,1]
+    bool     srgb;
+  };
+
+  static FormatInfo GetFormatInfo(uint32_t a_vkFormat)
+  {
+    const auto U = {{cuda}}ChannelFormatKindUnsigned;
+    const auto F = {{cuda}}ChannelFormatKindFloat;
+    switch(a_vkFormat)
+    {
+      case 9:   return FormatInfo{ {{cuda}}CreateChannelDesc(8, 0, 0, 0, U),     1,  FETCH_R,     true,  false }; // VK_FORMAT_R8_UNORM
+      case 15:  return FormatInfo{ {{cuda}}CreateChannelDesc(8, 0, 0, 0, U),     1,  FETCH_R,     true,  true  }; // VK_FORMAT_R8_SRGB
+      case 37:  return FormatInfo{ {{cuda}}CreateChannelDesc(8, 8, 8, 8, U),     4,  FETCH_RGBA,  true,  false }; // VK_FORMAT_R8G8B8A8_UNORM
+      case 43:  return FormatInfo{ {{cuda}}CreateChannelDesc(8, 8, 8, 8, U),     4,  FETCH_RGBA,  true,  true  }; // VK_FORMAT_R8G8B8A8_SRGB
+      case 70:  return FormatInfo{ {{cuda}}CreateChannelDesc(16, 0, 0, 0, U),    2,  FETCH_R,     true,  false }; // VK_FORMAT_R16_UNORM
+      case 91:  return FormatInfo{ {{cuda}}CreateChannelDesc(16, 16, 16, 16, U), 8,  FETCH_RGBA,  true,  false }; // VK_FORMAT_R16G16B16A16_UNORM
+      case 100: return FormatInfo{ {{cuda}}CreateChannelDesc(32, 0, 0, 0, F),    4,  FETCH_R,     false, false }; // VK_FORMAT_R32_SFLOAT
+      case 103: return FormatInfo{ {{cuda}}CreateChannelDesc(32, 32, 0, 0, F),   8,  FETCH_RG,    false, false }; // VK_FORMAT_R32G32_SFLOAT
+      case 107: return FormatInfo{ {{cuda}}CreateChannelDesc(32, 32, 32, 32, U), 16, FETCH_UINT4, false, false }; // VK_FORMAT_R32G32B32A32_UINT
+      case 109: return FormatInfo{ {{cuda}}CreateChannelDesc(32, 32, 32, 32, F), 16, FETCH_RGBA,  false, false }; // VK_FORMAT_R32G32B32A32_SFLOAT
+      default:
+        fprintf(stderr, "[kslicer_cuda]: textures of VkFormat %u are not supported\n", a_vkFormat);
+        exit(1);
+    }
+  }
+
+  static {{cuda}}TextureAddressMode AddressMode(uint32_t a_mode)
+  {
+    switch(a_mode)
+    {
+      case 0:  return {{cuda}}AddressModeWrap;
+      case 1:  return {{cuda}}AddressModeMirror;
+      case 3:  return {{cuda}}AddressModeBorder;
+      case 4:  return {{cuda}}AddressModeMirror; // MIRROR_ONCE: the nearest to it
+      default: return {{cuda}}AddressModeClamp;
+    }
+  }
+
+  static void DestroyTextures(image_storage& a_img)
+  {
+    for(auto tex : a_img.tex)
+      KSLICER_CUDA_CHECK({{cuda}}DestroyTextureObject(({{cuda}}TextureObject_t)tex));
+    a_img.tex.clear();
+  }
+
+  void CreateImage(image_storage& a_img, uint32_t a_width, uint32_t a_height, uint32_t a_vkFormat, const sampler_desc* a_samplers, size_t a_samplersNum)
+  {
+    const FormatInfo info = GetFormatInfo(a_vkFormat);
+    if(a_img.array == nullptr || a_img.width != a_width || a_img.height != a_height || a_img.format != a_vkFormat)
+    {
+      DestroyImage(a_img);
+      if(a_width == 0 || a_height == 0) // an empty image of the host: kernels must not use it
+        return;
+      {{cuda}}Array_t array = nullptr;
+      KSLICER_CUDA_CHECK({{cuda}}MallocArray(&array, &info.desc, a_width, a_height, {{cuda}}ArraySurfaceLoadStore));
+      {{cuda}}ResourceDesc res;
+      memset(&res, 0, sizeof(res));
+      res.resType         = {{cuda}}ResourceTypeArray;
+      res.res.array.array = array;
+      {{cuda}}SurfaceObject_t surf = 0;
+      KSLICER_CUDA_CHECK({{cuda}}CreateSurfaceObject(&surf, &res));
+      a_img.array    = (void*)array;
+      a_img.surf     = (unsigned long long)surf;
+      a_img.width    = a_width;
+      a_img.height   = a_height;
+      a_img.format   = a_vkFormat;
+      a_img.bpp      = info.bpp;
+      a_img.channels = info.fetch;
+    }
+
+    DestroyTextures(a_img); // samplers may be changed on the host
+    {{cuda}}ResourceDesc res;
+    memset(&res, 0, sizeof(res));
+    res.resType         = {{cuda}}ResourceTypeArray;
+    res.res.array.array = ({{cuda}}Array_t)a_img.array;
+    for(size_t i = 0; i < a_samplersNum; i++)
+    {
+      const sampler_desc& s = a_samplers[i];
+      {{cuda}}TextureDesc desc;
+      memset(&desc, 0, sizeof(desc));
+      desc.addressMode[0]   = AddressMode(s.addressU);
+      desc.addressMode[1]   = AddressMode(s.addressV);
+      desc.addressMode[2]   = AddressMode(s.addressW);
+      desc.filterMode       = (s.filter == 0 || info.fetch == FETCH_UINT4) ? {{cuda}}FilterModePoint : {{cuda}}FilterModeLinear;
+      desc.readMode         = info.normalized ? {{cuda}}ReadModeNormalizedFloat : {{cuda}}ReadModeElementType;
+      desc.sRGB             = info.srgb ? 1 : 0;
+      desc.normalizedCoords = 1;
+      for(int c = 0; c < 4; c++)
+        desc.borderColor[c] = s.borderColor[c];
+      {{cuda}}TextureObject_t tex = 0;
+      KSLICER_CUDA_CHECK({{cuda}}CreateTextureObject(&tex, &res, &desc, nullptr));
+      a_img.tex.push_back((unsigned long long)tex);
+    }
+  }
+
+  void DestroyImage(image_storage& a_img)
+  {
+    DestroyTextures(a_img);
+    if(a_img.surf != 0)
+      KSLICER_CUDA_CHECK({{cuda}}DestroySurfaceObject(({{cuda}}SurfaceObject_t)a_img.surf));
+    if(a_img.array != nullptr)
+      KSLICER_CUDA_CHECK({{cuda}}FreeArray(({{cuda}}Array_t)a_img.array));
+    a_img.array  = nullptr;
+    a_img.surf   = 0;
+    a_img.width  = 0;
+    a_img.height = 0;
+    a_img.format = 0;
+  }
+
+  {% if CudaAsync %}
+  void CopyImageToDevice(image_storage& a_img, const void* a_data, Stream a_stream)
+  {
+    if(a_img.array == nullptr)
+      return;
+    const size_t pitch = size_t(a_img.width)*a_img.bpp;
+    KSLICER_CUDA_CHECK({{cuda}}Memcpy2DToArrayAsync(({{cuda}}Array_t)a_img.array, 0, 0, a_data, pitch, pitch, a_img.height, {{cuda}}MemcpyHostToDevice, S(a_stream)));
+  }
+
+  void CopyImageFromDevice(void* a_data, const image_storage& a_img, Stream a_stream)
+  {
+    if(a_img.array == nullptr)
+      return;
+    const size_t pitch = size_t(a_img.width)*a_img.bpp;
+    KSLICER_CUDA_CHECK({{cuda}}Memcpy2DFromArrayAsync(a_data, pitch, ({{cuda}}Array_t)a_img.array, 0, 0, pitch, a_img.height, {{cuda}}MemcpyDeviceToHost, S(a_stream)));
+  }
+  {% else %}
+  void CopyImageToDevice(image_storage& a_img, const void* a_data)
+  {
+    if(a_img.array == nullptr)
+      return;
+    const size_t pitch = size_t(a_img.width)*a_img.bpp;
+    KSLICER_CUDA_CHECK({{cuda}}Memcpy2DToArray(({{cuda}}Array_t)a_img.array, 0, 0, a_data, pitch, pitch, a_img.height, {{cuda}}MemcpyHostToDevice));
+  }
+
+  void CopyImageFromDevice(void* a_data, const image_storage& a_img)
+  {
+    if(a_img.array == nullptr)
+      return;
+    const size_t pitch = size_t(a_img.width)*a_img.bpp;
+    KSLICER_CUDA_CHECK({{cuda}}Memcpy2DFromArray(a_data, pitch, ({{cuda}}Array_t)a_img.array, 0, 0, pitch, a_img.height, {{cuda}}MemcpyDeviceToHost));
+  }
+  {% endif %}
+
+  const image_storage& FindImage(const std::vector<const image_storage*>& a_images, const void* a_host, const char* a_where)
+  {
+    for(auto it = a_images.rbegin(); it != a_images.rend(); ++it) // images of arguments are the last ones
+      if((*it)->host == a_host)
+        return *(*it);
+    fprintf(stderr, "[kslicer_cuda]: %s: the image is not a member of the class or an argument of the control function\n", a_where);
+    exit(1);
+  }
 };

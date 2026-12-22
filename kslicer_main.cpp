@@ -1853,11 +1853,6 @@ int main(int argc, const char **argv)
         unsupported = "graphics pipeline (kernel '" + k.first + "')";
         break;
       }
-      for(const auto& arg : k.second.args)
-      {
-        if(arg.IsTexture() && unsupported.empty())
-          unsupported = "textures (argument '" + arg.name + "' of kernel '" + k.first + "')";
-      }
     }
     for(const auto& member : inputCodeInfo.dataMembers)
     {
@@ -1865,10 +1860,6 @@ int main(int argc, const char **argv)
         break;
       if(member.kind == kslicer::DATA_KIND::KIND_ACCEL_STRUCT)
         unsupported = "ray tracing (member '" + member.name + "')";
-      else if(member.kind == kslicer::DATA_KIND::KIND_TEXTURE || member.kind == kslicer::DATA_KIND::KIND_SAMPLER ||
-              member.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED ||
-              member.kind == kslicer::DATA_KIND::KIND_TEXTURE_SAMPLER_COMBINED_ARRAY || member.IsUsedTexture())
-        unsupported = "textures (member '" + member.name + "')";
     }
     if(!unsupported.empty())
     {

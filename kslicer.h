@@ -1132,6 +1132,8 @@ namespace kslicer
     uint32_t    LiteNNCoopVecSize(const clang::Expr* a_expr);     ///<! N if expression is a name of cooperative vector 'CoopVec<half, N>', 0 otherwise
   };
 
+  std::vector<std::string> CudaSamplerMembers(const MainClassInfo& a_codeInfo); ///<! Sampler members in a fixed order: 'img.sample(m_sampler, uv)' ==> 'img.sample(<index>, uv)' on CUDA
+
   class CudaRewriter : public FunctionRewriter2 ///!< BASE CLASS FOR ALL NEW BACKENDS
   {
   public:
@@ -1180,6 +1182,7 @@ namespace kslicer
     void Init();
     // std::unordered_map members are 'kslicer_cuda::device_hash_map' with the interface of std::unordered_map; only these need rewriting:
     bool RewriteHashMapAtomicAdd(const clang::Expr* a_wholeExpr, const clang::Expr* a_lhs, const std::string& a_value); ///<! 'm_hist[key] += 1' ==> 'atomicAdd(&ubo->m_hist[key], ...)'
+    bool RewriteSamplerArgument(clang::CXXMemberCallExpr* f); ///<! 'img.sample(m_sampler, uv)' ==> 'img.sample(0, uv)', the index of the texture object of 'm_sampler'
     bool RewriteHashMapIteratorAccess(clang::MemberExpr* expr);                                                     ///<! 'it->first' ==> 'it->first()'
     kslicer::umap<std::string, std::string> m_typesReplacement;
     kslicer::umap<std::string, std::string> m_funReplacements;

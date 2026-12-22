@@ -79,18 +79,18 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (ktest of 2026-12-22, after stage 4b)
+## Current state (ktest of 2026-12-23, after stage 6)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-stage 10); 23 of them also have a `cuda_async` variant (`-cuda_async 1`): `python3 ktest.py -b cuda -s all` gives
-**118 OK (95 `cuda` + 23 `cuda_async`), 31 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
-`compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
+stage 10); 27 of them also have a `cuda_async` variant (`-cuda_async 1`): `python3 ktest.py -b cuda -s all` gives
+**130 OK (103 `cuda` + 27 `cuda_async`; 7 WARN, the same as Vulkan), 25 SKIP**, no failures (after stage 3: 57 OK, 69
+SKIP; after stage 4b: 118 OK, 31 SKIP); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102,
+app 09; textures: 066, 007, 115). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
 | C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 9 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
 | C7 | virtual functions get a pointer to the main class (`const TestClass* pStorage`, `TestClass` is undefined in kernels); also RTV (C2) | apps 13, 26 |
-| T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
 | R | ray tracing (stage 8; RTV ones after stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
 
 Fixed in stage 4 (2026-12-22):
@@ -166,13 +166,14 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 6 is the next. Stages 4, 4b and 5 are done (4: except the pointer to the main class in virtual functions of C7,
+1. Stage 8 is the next (ray tracing: software BVH first, then OptiX; IPV tests 046, 065, app 18 and the ray tracing part
+   of app 36 first). Stages 4, 4b, 5 and 6 are done (4: except the pointer to the main class in virtual functions of C7,
    apps 13, 26, with stage 9; 4b: not checked on CUDA 11 and with HIP, neither is installed here; 5: item 3 only by
    demand). C2 is not cheap (RTV is not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
    CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 118 OK, 31 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
-   skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
-   `ktest_logs/20261221_224835`).
+2. Check: `python3 ktest.py -b cuda -s all` (now 130 OK, 25 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
+   skipped ones. After a change of shared code also `-b slang,glsl,ispc,cuda -s all` (719 runs, statuses of
+   `ktest_logs/20261222_234933`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
 4. After the merge of `cuda` into `master` (decision of the user, 2026-12-22):
    - a test of composition (`composClasses`) with IPV kernels, so that composition is checked on CUDA without RTV (all
@@ -351,6 +352,15 @@ is made by kslicer with dummy padding fields. With CUDA alignment many structs m
 addressing) and surface objects for writes, or buffers with software sampling as in ISPC; arrays of textures. Tests 006,
 007, 008, 066, apps 14, 15, 20.
 
+Decision of the user (2026-12-22): hardware texture and surface objects, not software sampling as in ISPC. Images live
+in `cudaArray`s; `sample()` is `tex2D` of a texture object (filter, address mode and sRGB of the sampler), `img[int2]`
+reads and writes go through a surface object. Results of filtering are those of the hardware (as in Vulkan), not of
+the CPU; images with `TILED4x4` layout are converted on the host when copied.
+
+Done (see Progress). Not done: `img[c].x` (a member of a texel of a non-const image: the proxy of the texel has no
+fields), `ITexture2D`, `-halfTex`; `<Func>Cmd` of `-cuda_async 1` takes images of members and images which `<Func>`
+copied (a public registration of images is possible if needed). App 20 waits for stage 8.
+
 Order changed by the user on 2026-12-22: ray tracing (now stage 8) before RTV (now stage 9), since several tests and
 samples trace rays in one ordinary kernel; the graphics pipeline is planned as stage 10; CUDA Graphs (was stage 7) moved
 to the end as stage 11 and may be not done. There is no stage 7 now.
@@ -485,3 +495,22 @@ the runtime wrapper maps to `hip*` calls).
   the UBO (also GLSL), zeros for padding in aggregate initialization, `static_assert` of the layout in the Vulkan host code;
   test 114 (slang, glsl, both with `CUDA_MATH`, cuda; ispc skipped: pointer arguments of structs with `float2`/`float3`),
   111 glsl works now.
+- 2026-12-23: stage 6 done: hardware textures.
+  - `kslicer_cuda_rt.h/.cu`: `device_image2d<T,NS>` (surface object, `NS` texture objects, one for each `Sampler`
+    member; `img[int2]` returns `T` for const images and a proxy with `=`, `+=`, ... for others; texels out of the image
+    read as zero, writes to them skipped), `device_texture` (`ICombinedImageSampler`, `p->sample(uv)` through
+    `operator->`), `image_storage` on the host: CUDA array, surface and texture objects from the VkFormat of the image
+    (normalized reads of 8 and 16 bit formats, sRGB, address modes, filter, border color); copies by
+    `cudaMemcpy2D(To|From)Array`, in the stream with `-cuda_async 1`.
+  - Kernels header: `template<typename T> using Image2D = device_image2d<T, NS>` in the namespace of kernels, image
+    fields of the UBO; `img.sample(m_sampler, uv)` gets the index of `m_sampler` (`CudaRewriter::RewriteSamplerArgument`).
+  - Host: copies of `Image2D` members (re-created when the size or the format change), `ICombinedImageSampler` members
+    and vectors of them in `CommitDeviceData()`; images of arguments of control functions are copied for the time of the
+    call (`<Func>GPU`; `<Func>` with `-cuda_async 1`), non-const ones are read back; the host class finds the copy of
+    an image by its address (`ImageOnDevice`), so kernel calls of control functions get the handle.
+  - Vulkan, found by the new test 115: an output (non-const) `Image2D` argument of a control function was created with
+    buffer usage flags (no `STORAGE`, kernels did not write it) and its `ReadImage` call did not compile; fixed in
+    `templates/vk_class.cpp`.
+  - Tests: 006-008, 066, apps 14, 15 work (`cuda_async` variants of 007, 066, app 14), new test 115 (`float` image
+    written by a kernel and sampled, RGBA8 texture with two samplers, input and output images of the control function;
+    all back ends but ISPC). Slang, GLSL, ISPC: the same statuses as before (719 runs with CUDA).

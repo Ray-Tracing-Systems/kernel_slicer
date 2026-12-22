@@ -121,8 +121,8 @@ ISPC (see ¹⁰).
 | `fp16` | `half` arithmetic and conversions | 🟡² | 🟡³ | ✅ | ❔ | 022, 053, 070 |
 | `storage_8_16bit` | 8/16-bit types in buffers and UBO | ✅ | ✅ | ✅ | 🟡¹⁴ | 060, 053 |
 | `buffer_reference` | Buffer device address (`-with_buffer_reference`) | ❌ | ✅ | ✅¹⁶ | ❔ | 039 |
-| `textures` | Textures and samplers (`ITexture2D`, combined image sampler, `Image2D` + `Sampler` members); sampled `Image2D<uint32_t>` is RGBA8_UNORM on GPU; images read without sampler are sampled images (`Texture2D` / `texture2D` + `texelFetch`) | ✅ | ✅ | ❌ | 🟡⁸ | 006, 007, 008, app 14, app 15, app 20, app 31 |
-| `image_storage` | Writable images (`Image2D<T>` written by kernels) | ✅ | ✅ | ❌ | 🟡⁸ | 066, app 33 |
+| `textures` | Textures and samplers (`ITexture2D`, combined image sampler, `Image2D` + `Sampler` members); sampled `Image2D<uint32_t>` is RGBA8_UNORM on GPU; images read without sampler are sampled images (`Texture2D` / `texture2D` + `texelFetch`) | ✅ | ✅ | 🟡¹⁹ | 🟡⁸ | 006, 007, 008, 115, app 14, app 15, app 20, app 31 |
+| `image_storage` | Writable images (`Image2D<T>` written by kernels); output (non-const) `Image2D` arguments of control functions are read back | ✅ | ✅ | ✅¹⁹ | 🟡⁸ | 066, 115, app 33 |
 | `half_textures` | Textures stored in half precision (`-halfTex 1`) | ❌ | ✅ | ❌ | ❔ | 066, app 14 |
 
 ² 053 and 070 work, 022 (`-forceEnableHalf`) fails to compile.
@@ -134,6 +134,13 @@ ISPC (see ¹⁰).
 app 33. Arrays of textures `std::vector<std::shared_ptr<ICombinedImageSampler>>` (and of `const ICombinedImageSampler*`):
 `m_textures[id]->sample(uv)` for `Image2D<uint32_t>` (also sRGB), `Image2D<float4>`, `Image2D<float>` of LINEAR layout: 007. Images as
 kernel arguments and `ITexture2D` are not supported.
+¹⁹ CUDA: hardware textures: a CUDA array for each image with a surface object (`img[int2]` read and write) and texture objects
+for `sample` (one for each `Sampler` member of the class: the sampler of `sample` must be a member). `Image2D` members and
+arguments of kernels and control functions (copied by `<Func>GPU`; with `-cuda_async 1` by the CPU version `<Func>`, `<Func>Cmd`
+takes images of members only), `ICombinedImageSampler` members (`std::shared_ptr` or pointer) and vectors of them. Formats:
+`float`, `float2`, `float4`, `uint32_t`/`uchar4` (RGBA8, also sRGB), `ushort4`, `uint16_t`, `uint8_t`, `uint4`; layouts of the
+host are converted to rows. `img[c].x` (a member of a texel of a non-const image) does not compile; `ITexture2D`, `-halfTex`
+and app 20 (ray tracing, stage 8 of [cuda_plan.md](cuda_plan.md)) are not supported.
 
 ### Graphics pipeline
 
