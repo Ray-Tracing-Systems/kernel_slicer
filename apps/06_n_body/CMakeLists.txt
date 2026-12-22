@@ -5,6 +5,7 @@ project (test)
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
 set (CMAKE_CXX_STANDARD 17)
 option(USE_ISPC "Enable ISPC code" OFF)
+option(USE_CUDA "Enable CUDA implementation (instead of Vulkan), without visualization" OFF)
 
 include_directories(".")
 if(WIN32)
@@ -28,8 +29,10 @@ link_directories("../volk")
 
 include_directories(../vkutils)
 
+if(NOT USE_CUDA)
 find_package(glfw3 REQUIRED)
 include_directories(${GLFW_INCLUDE_DIRS})
+endif()
 
 add_compile_definitions(USE_VOLK)
 if(USE_ISPC)
@@ -70,7 +73,11 @@ set(NBODY_VIS render/create_render.cpp
               generated_userfix.cpp
               glfw_window.cpp)
 
-if(USE_ISPC)
+if(USE_CUDA)
+add_executable(testapp ${MAIN_SOURCE} test_class_gpu_for_cuda.cpp)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../kslicer_cuda.cmake)
+kslicer_add_cuda(testapp test_class_generated_cuda)
+elseif(USE_ISPC)
 add_executable(testapp ${MAIN_SOURCE}
                        ${VKGEN_SOURCE}
                        ${NBODY_VIS}
@@ -84,4 +91,8 @@ add_executable(testapp ${MAIN_SOURCE}
 endif()
 
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+if(USE_CUDA)
+target_link_libraries(testapp LINK_PUBLIC OpenMP::OpenMP_CXX)
+else()
 target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} OpenMP::OpenMP_CXX volk dl glfw)
+endif()

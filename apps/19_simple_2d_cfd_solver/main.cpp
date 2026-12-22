@@ -4,13 +4,8 @@
 #include <memory>
 #include <chrono>
 
-#include "vk_utils.h"
-#include "vk_pipeline.h"
-#include "vk_copy.h"
-#include "vk_buffers.h"
 #include "test_class_gpu.h"
 #include "test_class.h"
-#include "test_class_generated.h"
 
 std::vector<float> solve_cpu(int N, const std::vector<float>& density, const std::vector<float>& vx, const std::vector<float>& vy) {
     Solver s = Solver();

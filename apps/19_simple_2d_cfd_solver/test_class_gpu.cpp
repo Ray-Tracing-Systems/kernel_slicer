@@ -8,12 +8,16 @@
 
 
 
+#ifdef USE_CUDA
+#include "test_class_generated_cuda.h"
+#else
 #include "vk_utils.h"
 #include "vk_pipeline.h"
 #include "vk_copy.h"
 #include "vk_buffers.h"
 
 #include "test_class_generated.h"
+#endif
 #include "test_class_gpu.h"
 
 const int GRID_SIZE = 2;
@@ -47,6 +51,34 @@ void save_image(int N, const std::string &image_name, std::vector<float> density
 
     stbi_write_bmp(image_name.c_str(), N * grid_size, N * grid_size, 4, &image[0]);
 }
+
+#ifdef USE_CUDA
+
+// the same as the Vulkan version below: all iterations are put into one stream, 'perform' gets a pointer to device memory
+//
+std::vector<float> solve_gpu(int N, const std::vector<float>& density, const std::vector<float>& vx, const std::vector<float>& vy) {
+    std::vector<float> outDens(N * N);
+
+    auto pGPUImpl = std::make_shared<Solver_Generated>();      // !!! USING GENERATED CODE !!!
+    pGPUImpl->setParameters(N, density, vx, vy, 0.033, 0, 0);
+    pGPUImpl->CommitDeviceData();                              // !!! USING GENERATED CODE !!!
+
+    float* outDensGPU = (float*)kslicer_cuda::Malloc(outDens.size() * sizeof(float));
+    kslicer_cuda::Stream stream = pGPUImpl->GetStream();
+
+    auto start = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < 50; ++i)
+        pGPUImpl->performCmd(stream, outDensGPU);             // !!! USING GENERATED CODE !!!
+    kslicer_cuda::CopyFromDevice(outDens.data(), outDensGPU, outDens.size() * sizeof(float), stream);
+    kslicer_cuda::Sync(stream);
+    auto stop = std::chrono::high_resolution_clock::now();
+    std::cout << std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count() / 1000.f << " ms for execution " << std::endl;
+
+    kslicer_cuda::Free(outDensGPU);
+    return outDens;
+}
+
+#else
 
 std::vector<float> solve_gpu(int N, const std::vector<float>& density, const std::vector<float>& vx, const std::vector<float>& vy) {
     std::vector<float> outDens(N * N);
@@ -173,3 +205,5 @@ std::vector<float> solve_gpu(int N, const std::vector<float>& density, const std
     vkDestroyInstance(instance, nullptr);
     return outDens;
 }
+
+#endif

@@ -1,7 +1,9 @@
 #include <iostream>
 #include <test_class.h>
+#ifndef USE_CUDA
 #include "render/points_render.h"
 #include "glfw_window.h"
+#endif
 #include "ArgParser.h"
 #define JSON_LOG_IMPLEMENTATION
 #include "JSONLog.hpp"
@@ -62,6 +64,10 @@ int compute_main(bool a_onGPU, bool a_isISPC)
 
 int graphics_main()
 {
+  #ifdef USE_CUDA
+  std::cout << "visualization uses Vulkan: it is not built with CUDA, run with '--test'" << std::endl;
+  return 1;
+  #else
   std::shared_ptr<IRender> app = CreateRender(1024, 1024, RenderEngineType::POINTS_RENDER);
   if(app == nullptr)
   {
@@ -74,6 +80,7 @@ int graphics_main()
 
   MainLoop(app, window);
   return 0;
+  #endif
 }
 
 

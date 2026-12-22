@@ -46,6 +46,16 @@ set(VKUTILS_NEW_SRC ../vkutils/vk_copy.cpp
         ../vkutils/geom/vk_mesh.cpp
         ../vkutils/geom/cmesh.cpp)
 
+option(USE_CUDA "Enable CUDA implementation (instead of Vulkan)" OFF)
+if(USE_CUDA)
+add_executable(testapp
+        main.cpp
+        test_class.cpp
+        test_class_gpu.cpp
+        )
+include(${CMAKE_CURRENT_SOURCE_DIR}/../kslicer_cuda.cmake)
+kslicer_add_cuda(testapp test_class_generated_cuda)
+else()
 add_executable(testapp
         main.cpp
         test_class.cpp
@@ -57,5 +67,11 @@ add_executable(testapp
         ${VKUTILS_NEW_SRC}
         )
 
+endif()
+
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+if(USE_CUDA)
+target_link_libraries(testapp LINK_PUBLIC OpenMP::OpenMP_CXX)
+else()
 target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} OpenMP::OpenMP_CXX volk dl)
+endif()
