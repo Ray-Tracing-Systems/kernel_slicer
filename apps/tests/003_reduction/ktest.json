@@ -2,7 +2,6 @@
     "variants": [
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: reduction of this type is not supported (vector shared memory initialized by scalar, no WarpReduceSum overload), see doc/cuda_plan.md (C15) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

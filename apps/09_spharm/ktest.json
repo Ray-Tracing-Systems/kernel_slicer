@@ -4,7 +4,6 @@
          "skip": "GPU result differs from CPU (broken before GLSL refactoring, 2026-10-31): coefs_y/coefs_z max error 1.6"},
         {"name": "slang", "backend": "slang", "kmake": "kmake.json",
          "skip": "Slang shader does not compile (undefined identifier offset) (found 2026-11-05)"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: reduction of this type is not supported (vector shared memory initialized by scalar, no WarpReduceSum overload), see doc/cuda_plan.md (C15) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

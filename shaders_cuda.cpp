@@ -155,7 +155,7 @@ bool kslicer::CudaRewriter::VisitCXXConstructExpr_Impl(clang::CXXConstructExpr* 
 
 bool kslicer::CudaRewriter::VisitCallExpr_Impl(clang::CallExpr* call)                    
 { 
-  if(m_kernelMode && WasNotRewrittenYet(call))
+  if(m_kernelMode && WasNotRewrittenYet(call) && !clang::isa<clang::CXXOperatorCallExpr>(call)) // 'a = LiteMath::min(a,b)' is processed in VisitCXXOperatorCallExpr
   {
     clang::FunctionDecl* fDecl = call->getDirectCallee();
     if(fDecl == nullptr)
@@ -164,7 +164,7 @@ bool kslicer::CudaRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
     const std::string fname    = fDecl->getNameInfo().getName().getAsString();
     const std::string callText = GetRangeSourceCode(call->getSourceRange(), m_compiler);
     const auto ddPos = callText.find("::");
-    if(ddPos != std::string::npos)
+    if(ddPos != std::string::npos && ddPos < callText.find('(')) // 'Base::f(...)' or 'LiteMath::f(...)', not '::' inside the arguments
     {
       std::string funcName = fname;
       const std::string baseClassName = callText.substr(0, ddPos);

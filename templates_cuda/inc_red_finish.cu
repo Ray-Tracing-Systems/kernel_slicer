@@ -1,4 +1,4 @@
-    const uint localId = {% if Kernel.threadDim == 1 %}threadIdx.x{% else %}threadIdx.x + uint({{Kernel.WGSizeX}})*blockIdx.y{% endif %};
+    const uint localId = {% if Kernel.threadDim == 1 %}threadIdx.x{% else %}threadIdx.x + uint({{Kernel.WGSizeX}})*threadIdx.y{% endif %};
     __syncthreads();
     {% for offset in Kernel.RedLoop1 %} 
     if (localId < {{offset}}) 
@@ -28,14 +28,10 @@
     {% for redvar in Kernel.SubjToRed %}
     {{redvar.SubgroupOp}}({{redvar.Name}}Shared, localId);
     {% endfor %}                                      {# /* end put subgroup here */ #}
-    {% for redvar in Kernel.ArrsToRed %}              {# /* begin put subgroup */ #}
-    {% for index in range(redvar.ArraySize) %}        {# /* begin put subgroup */ #}
-    {% if redvar.BinFuncForm %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Op}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{offset}}]) );
-    {% else %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{offset}}] );
-    {% endif %}
-    {% endfor %}                                      {# /* end put subgroup here */ #}
+    {% for redvar in Kernel.ArrsToRed %}
+    {% for index in range(redvar.ArraySize) %}
+    {{redvar.SubgroupOp}}({{redvar.Name}}Shared[{{loop.index}}], localId);
+    {% endfor %}
     {% endfor %}                                      {# /* end put subgroup here */ #}
     }
     {% else %}
@@ -79,7 +75,7 @@
     {% endif %}
     {% endfor %}
     {% for redvar in Kernel.ArrsToRed %}
-    {% for outName in redvar.OutTempNameA %}
+    {% for index in range(redvar.ArraySize) %}
     {% if redvar.SupportAtomic %}
     {% if redvar.NegLastStep %}
     {{redvar.AtomicOp}}(&ubo->{{redvar.Name}}[{{loop.index}}], -{{redvar.Name}}Shared[{{loop.index}}][0]);
@@ -87,7 +83,7 @@
     {{redvar.AtomicOp}}(&ubo->{{redvar.Name}}[{{loop.index}}], {{redvar.Name}}Shared[{{loop.index}}][0]);
     {% endif %}
     {% else %}
-    {{ outName }}[blockIdx.x] = {{redvar.Name}}Shared[{{loop.index}}][0]; // finish reduction in subsequent kernel passes
+    {{ at(redvar.OutTempNameA, loop.index) }}[blockIdx.x] = {{redvar.Name}}Shared[{{loop.index}}][0]; // finish reduction in subsequent kernel passes
     {% endif %}
     {% endfor %}
     {% endfor %}

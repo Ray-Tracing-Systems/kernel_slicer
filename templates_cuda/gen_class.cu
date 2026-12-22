@@ -79,40 +79,65 @@ namespace {{DevNamespace}}
     } while (expected != old);
     return __int_as_float(old);
   }
+
+  // the overloads above hide ::atomicMin and ::atomicMax inside this namespace: bring the CUDA ones back
+  using ::atomicAdd;
+  using ::atomicMin;
+  using ::atomicMax;
+
+  // per-component atomics for LiteMath vectors (reduction of a vector member to the UBO)
+  template<typename S, int N, typename V> __device__ inline void atomicAddN(V* a_addr, const V& a_val) { S* p = reinterpret_cast<S*>(a_addr); const S* v = reinterpret_cast<const S*>(&a_val); for(int i=0;i<N;i++) atomicAdd(p+i, v[i]); }
+  template<typename S, int N, typename V> __device__ inline void atomicMinN(V* a_addr, const V& a_val) { S* p = reinterpret_cast<S*>(a_addr); const S* v = reinterpret_cast<const S*>(&a_val); for(int i=0;i<N;i++) atomicMin(p+i, v[i]); }
+  template<typename S, int N, typename V> __device__ inline void atomicMaxN(V* a_addr, const V& a_val) { S* p = reinterpret_cast<S*>(a_addr); const S* v = reinterpret_cast<const S*>(&a_val); for(int i=0;i<N;i++) atomicMax(p+i, v[i]); }
+  __device__ inline void atomicAdd(LiteMath::float2* a_addr, LiteMath::float2 a_val) { atomicAddN<float,2>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::float2* a_addr, LiteMath::float2 a_val) { atomicMinN<float,2>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::float2* a_addr, LiteMath::float2 a_val) { atomicMaxN<float,2>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::float3* a_addr, LiteMath::float3 a_val) { atomicAddN<float,3>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::float3* a_addr, LiteMath::float3 a_val) { atomicMinN<float,3>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::float3* a_addr, LiteMath::float3 a_val) { atomicMaxN<float,3>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::float4* a_addr, LiteMath::float4 a_val) { atomicAddN<float,4>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::float4* a_addr, LiteMath::float4 a_val) { atomicMinN<float,4>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::float4* a_addr, LiteMath::float4 a_val) { atomicMaxN<float,4>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::int2* a_addr, LiteMath::int2 a_val) { atomicAddN<int,2>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::int2* a_addr, LiteMath::int2 a_val) { atomicMinN<int,2>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::int2* a_addr, LiteMath::int2 a_val) { atomicMaxN<int,2>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::int3* a_addr, LiteMath::int3 a_val) { atomicAddN<int,3>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::int3* a_addr, LiteMath::int3 a_val) { atomicMinN<int,3>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::int3* a_addr, LiteMath::int3 a_val) { atomicMaxN<int,3>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::int4* a_addr, LiteMath::int4 a_val) { atomicAddN<int,4>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::int4* a_addr, LiteMath::int4 a_val) { atomicMinN<int,4>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::int4* a_addr, LiteMath::int4 a_val) { atomicMaxN<int,4>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::uint2* a_addr, LiteMath::uint2 a_val) { atomicAddN<unsigned int,2>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::uint2* a_addr, LiteMath::uint2 a_val) { atomicMinN<unsigned int,2>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::uint2* a_addr, LiteMath::uint2 a_val) { atomicMaxN<unsigned int,2>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::uint3* a_addr, LiteMath::uint3 a_val) { atomicAddN<unsigned int,3>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::uint3* a_addr, LiteMath::uint3 a_val) { atomicMinN<unsigned int,3>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::uint3* a_addr, LiteMath::uint3 a_val) { atomicMaxN<unsigned int,3>(a_addr, a_val); }
+  __device__ inline void atomicAdd(LiteMath::uint4* a_addr, LiteMath::uint4 a_val) { atomicAddN<unsigned int,4>(a_addr, a_val); }
+  __device__ inline void atomicMin(LiteMath::uint4* a_addr, LiteMath::uint4 a_val) { atomicMinN<unsigned int,4>(a_addr, a_val); }
+  __device__ inline void atomicMax(LiteMath::uint4* a_addr, LiteMath::uint4 a_val) { atomicMaxN<unsigned int,4>(a_addr, a_val); }
   {% if UseSubGroups %}
 
-  template<typename T>
-  __device__ void WarpReduceSum(volatile T* sdata, int tid)
+  // reduction of sdata[0..63] by the first warp (tid < 32), the result is in sdata[0];
+  // __syncwarp() is needed because the threads of a warp are not executed in lockstep since Volta
+  template<typename T, typename BinOp>
+  __device__ void WarpReduce(T* sdata, int tid, BinOp op)
   {
-    sdata[tid] += sdata[tid + 32];
-    sdata[tid] += sdata[tid + 16];
-    sdata[tid] += sdata[tid + 8];
-    sdata[tid] += sdata[tid + 4];
-    sdata[tid] += sdata[tid + 2];
-    sdata[tid] += sdata[tid + 1];
+    T val = op(sdata[tid], sdata[tid + 32]);
+    for(int offset = 16; offset > 0; offset >>= 1)
+    {
+      __syncwarp();
+      sdata[tid] = val;
+      __syncwarp();
+      val = op(val, sdata[tid + offset]);
+    }
+    if(tid == 0)
+      sdata[0] = val;
   }
 
-  template<typename T>
-  __device__ void WarpReduceMin(volatile T* sdata, int tid)
-  {
-    sdata[tid] = min(sdata[tid], sdata[tid + 32]);
-    sdata[tid] = min(sdata[tid], sdata[tid + 16]);
-    sdata[tid] = min(sdata[tid], sdata[tid + 8]);
-    sdata[tid] = min(sdata[tid], sdata[tid + 4]);
-    sdata[tid] = min(sdata[tid], sdata[tid + 2]);
-    sdata[tid] = min(sdata[tid], sdata[tid + 1]);
-  }
-
-  template<typename T>
-  __device__ void WarpReduceMax(volatile T* sdata, int tid)
-  {
-    sdata[tid] = max(sdata[tid], sdata[tid + 32]);
-    sdata[tid] = max(sdata[tid], sdata[tid + 16]);
-    sdata[tid] = max(sdata[tid], sdata[tid + 8]);
-    sdata[tid] = max(sdata[tid], sdata[tid + 4]);
-    sdata[tid] = max(sdata[tid], sdata[tid + 2]);
-    sdata[tid] = max(sdata[tid], sdata[tid + 1]);
-  }
+  template<typename T> __device__ void WarpReduceSum(T* sdata, int tid) { WarpReduce(sdata, tid, [](const T& a, const T& b) { return a + b; }); }
+  template<typename T> __device__ void WarpReduceMin(T* sdata, int tid) { WarpReduce(sdata, tid, [](const T& a, const T& b) { return min(a, b); }); }
+  template<typename T> __device__ void WarpReduceMax(T* sdata, int tid) { WarpReduce(sdata, tid, [](const T& a, const T& b) { return max(a, b); }); }
   {% endif %}
 
   {% for MembFunc in AllMemberFunctions %}
