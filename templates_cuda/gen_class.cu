@@ -262,23 +262,32 @@ namespace {{DevNamespace}}
   //////////////////////////////////////////// launch functions //////////////////////////////////////////////////////
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+  {% if CudaAsync %}
   static {{cuda}}Stream_t S(kslicer_cuda::Stream a_stream) { return reinterpret_cast<{{cuda}}Stream_t>(a_stream); }
 
+  {% endif %}
   __global__ void kslicer_SetContext(UniformBufferObjectData* a_uboDev) { ubo = a_uboDev; }
 
+  {% if CudaAsync %}
   void SetContext(kslicer_cuda::Stream a_stream, UniformBufferObjectData* a_uboDev)
   {
     kslicer_SetContext<<<1, 1, 0, S(a_stream)>>>(a_uboDev);
   }
+  {% else %}
+  void SetContext(UniformBufferObjectData* a_uboDev)
+  {
+    kslicer_SetContext<<<1, 1>>>(a_uboDev);
+  }
+  {% endif %}
   {% for Kernel in Kernels %}
 
-  void Launch_{{Kernel.OriginalName}}(kslicer_cuda::Stream a_stream, uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
   {
     {% if Kernel.HasLoopInit %}
-    {{Kernel.OriginalName}}_Init<<<1, 1, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
+    {{Kernel.OriginalName}}_Init<<<1, 1{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}
     {% if Kernel.IsIndirect %}
-    {{Kernel.OriginalName}}_Indirect<<<1, 1, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
+    {{Kernel.OriginalName}}_Indirect<<<1, 1{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% else %}
     dim3 block({{Kernel.WGSizeX}}, {{Kernel.WGSizeY}}, {{Kernel.WGSizeZ}});
     {% if Kernel.EnableBlockExpansion %}
@@ -286,10 +295,10 @@ namespace {{DevNamespace}}
     {% else %}
     dim3 grid((a_sizeX + block.x - 1) / block.x, (a_sizeY + block.y - 1) / block.y, (a_sizeZ + block.z - 1) / block.z);
     {% endif %}
-    {{Kernel.OriginalName}}<<<grid, block, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
+    {{Kernel.OriginalName}}<<<grid, block{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}
     {% if Kernel.HasLoopFinish %}
-    {{Kernel.OriginalName}}_Finish<<<1, 1, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
+    {{Kernel.OriginalName}}_Finish<<<1, 1{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}
   }
   {% endfor %}
@@ -315,13 +324,19 @@ namespace {{DevNamespace}}
 
   // CUB functions are called twice: to get the size of temporary memory and to do the work
   template<typename CubCall>
-  static void kslicer_RunCub(kslicer_cuda::Stream a_stream, CubCall a_call)
+  static void kslicer_RunCub({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}CubCall a_call)
   {
     size_t tempSize = 0;
     a_call(nullptr, tempSize);
+    {% if CudaAsync %}
     void* temp = kslicer_cuda::MallocAsync(tempSize, a_stream);
     a_call(temp, tempSize);
     kslicer_cuda::FreeAsync(temp, a_stream);
+    {% else %}
+    void* temp = kslicer_cuda::Malloc(tempSize);
+    a_call(temp, tempSize);
+    kslicer_cuda::Free(temp); // waits for the end of the call
+    {% endif %}
   }
   {% endif %}
   {% for Call in CudaServiceCalls %}
@@ -329,28 +344,28 @@ namespace {{DevNamespace}}
 
   struct {{Call.FuncName}}_Less { __device__ bool operator()({{Call.CmpArgs}}) const {{Call.CmpBody}} };
 
-  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, void* a_data, size_t a_count)
+  void {{Call.FuncName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_data, size_t a_count)
   {
     {{Call.DataType}}* data = ({{Call.DataType}}*)a_data;
-    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceMergeSort::SortKeys(a_temp, a_tempSize, data, a_count, {{Call.FuncName}}_Less(), S(a_stream)); });
+    kslicer_RunCub({% if CudaAsync %}a_stream, {% endif %}[&](void* a_temp, size_t& a_tempSize) { kcub::DeviceMergeSort::SortKeys(a_temp, a_tempSize, data, a_count, {{Call.FuncName}}_Less(), {{CubStream}}); });
   }
   {% else %}
 
-  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, const void* a_in, size_t a_count, void* a_out{% if Call.HasInit %}, {{Call.DataType}} a_init{% endif %})
+  void {{Call.FuncName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}const void* a_in, size_t a_count, void* a_out{% if Call.HasInit %}, {{Call.DataType}} a_init{% endif %})
   {
     const {{Call.DataType}}* in  = (const {{Call.DataType}}*)a_in;
     {{Call.DataType}}*       out = ({{Call.DataType}}*)a_out;
     {% if Call.Op == "ExclusiveScan" %}
     {% if Call.HasInit %}
-    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::ExclusiveScan(a_temp, a_tempSize, in, out, kslicer_Plus(), a_init, a_count, S(a_stream)); });
+    kslicer_RunCub({% if CudaAsync %}a_stream, {% endif %}[&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::ExclusiveScan(a_temp, a_tempSize, in, out, kslicer_Plus(), a_init, a_count, {{CubStream}}); });
     {% else %}
-    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::ExclusiveSum(a_temp, a_tempSize, in, out, a_count, S(a_stream)); });
+    kslicer_RunCub({% if CudaAsync %}a_stream, {% endif %}[&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::ExclusiveSum(a_temp, a_tempSize, in, out, a_count, {{CubStream}}); });
     {% endif %}
     {% else %}
-    kslicer_RunCub(a_stream, [&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::InclusiveSum(a_temp, a_tempSize, in, out, a_count, S(a_stream)); });
+    kslicer_RunCub({% if CudaAsync %}a_stream, {% endif %}[&](void* a_temp, size_t& a_tempSize) { kcub::DeviceScan::InclusiveSum(a_temp, a_tempSize, in, out, a_count, {{CubStream}}); });
     {% if Call.HasInit %}
     if(a_count > 0)
-      kslicer_AddInit<<<uint32_t((a_count + 255) / 256), 256, 0, S(a_stream)>>>(out, a_count, a_init);
+      kslicer_AddInit<<<uint32_t((a_count + 255) / 256), 256{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>(out, a_count, a_init);
     {% endif %}
     {% endif %}
   }

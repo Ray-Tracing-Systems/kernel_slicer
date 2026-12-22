@@ -79,10 +79,11 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (ktest of 2026-12-22, stage 4 in progress)
+## Current state (ktest of 2026-12-22, after stage 4b)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-stage 10): `python3 ktest.py -b cuda -s all` gives **95 OK, 31 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+stage 10); 23 of them also have a `cuda_async` variant (`-cuda_async 1`): `python3 ktest.py -b cuda -s all` gives
+**118 OK (95 `cuda` + 23 `cuda_async`), 31 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
@@ -165,11 +166,11 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 4b (simple synchronous code, default; see its section) is in progress (started 2026-12-22). Stage 4 is done,
-   except the pointer to the main class in virtual functions of C7 (apps 13, 26; with stage 9). C2 is not cheap (RTV is
+1. Stage 5 is the next. Stages 4 and 4b are done (4: except the pointer to the main class in virtual functions of C7,
+   apps 13, 26, with stage 9; 4b: not checked on CUDA 11 and with HIP, neither is installed here). C2 is not cheap (RTV is
    not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
    CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 95 OK, 31 SKIP); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 118 OK, 31 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -289,6 +290,8 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
   vectors) — done (2026-12-22).
 
 ### Stage 4b. Simple synchronous CUDA code (default)
+
+Done (2026-12-22, see Progress), except the checks on CUDA 11 and with HIP.
 
 Request of the user (2026-12-22): a separate set of templates which generates the simplest possible CUDA code, an option
 **on by default**. It must not need a recent CUDA: no streams, graphs, events, stream-ordered allocation; a synchronous
@@ -452,3 +455,16 @@ the runtime wrapper maps to `hip*` calls).
   - ktest: a `cuda` executable without the CUDA runtime of kslicer fails the build stage (`CMakeLists.txt` with two
     `add_executable`, the CUDA block in the Vulkan branch: `--gpu` ran the CPU class and the comparison passed).
   - ktest with Slang, GLSL, ISPC: the same statuses as before (547 runs). `features.md`: CUDA column filled.
+- 2026-12-22: stage 4b done.
+  - `-cuda_async 0|1` (default 0). The simple variant: host class `templates_cuda/simple/gen_host.h/.cpp`, the default
+    stream, `cudaMemcpy`/`cudaMemset`/`cudaDeviceSynchronize`, plain members in ordinary host memory, times by
+    `std::chrono`, `local_vector` by `cudaMalloc`/`cudaFree`, CUB temporary memory by `cudaMalloc`; the control function
+    for device pointers is `<Func>GPU(...)`: it copies plain members to the device, runs the body, copies them back
+    (waits) and calls `ReadPlainMembers()`. Indirect dispatch: dynamic parallelism, as in the asynchronous variant.
+  - `kslicer_cuda_rt.h/.cu`, the kernels header and the `.cu` are shared: `{% if CudaAsync %}` only for the stream
+    arguments; `KSLICER_CUDA_ASYNC` in `kslicer_cuda_rt.h` for hand-written code (002, apps 06, 19 support both).
+  - ktest: `cuda` variants test the simple code, `cuda_async` variants (`"options": {"-cuda_async": 1}`) 23 tests and
+    samples: 002, 003, 023-026, 045, 048, 055, 056, 059, 064, 068, 069, 071, 092, 095, 109, apps 04, 06, 08, 19, 27.
+    118 OK, 31 SKIP; `compute-sanitizer` memcheck of the simple variant: 0 errors on 003, 023, 025, 055, 059, 064, 069, 092, 102.
+  - Not checked: CUDA 11 (only CUDA 12.9 is installed; `std::sort` uses `cub::DeviceMergeSort`, which older CUB may
+    not have) and HIP (no hipcc).

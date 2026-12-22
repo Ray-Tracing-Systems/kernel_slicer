@@ -153,6 +153,8 @@ namespace kslicer
   private:
     bool PassedToKernel(const clang::VarDecl* a_var) const;
     std::string DevNamespace() const { return m_pCodeInfo->mainClassName + m_pCodeInfo->mainClassSuffix + "_DEV"; }
+    std::string StreamArg()      const { return m_pCodeInfo->cudaAsync ? ", m_currStream" : ""; } ///<! the last argument of runtime calls ('-cuda_async 1')
+    std::string StreamFirstArg() const { return m_pCodeInfo->cudaAsync ? "m_currStream, " : ""; } ///<! the first argument of launch functions
     const clang::CXXMethodDecl*    m_pFunc = nullptr;
 
     Rewriter&                      m_rewriter;

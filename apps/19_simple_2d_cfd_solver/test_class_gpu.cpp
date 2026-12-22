@@ -54,7 +54,7 @@ void save_image(int N, const std::string &image_name, std::vector<float> density
 
 #ifdef USE_CUDA
 
-// the same as the Vulkan version below: all iterations are put into one stream, 'perform' gets a pointer to device memory
+// the same as the Vulkan version below: 'perform' gets a pointer to device memory
 //
 std::vector<float> solve_gpu(int N, const std::vector<float>& density, const std::vector<float>& vx, const std::vector<float>& vy) {
     std::vector<float> outDens(N * N);
@@ -64,13 +64,19 @@ std::vector<float> solve_gpu(int N, const std::vector<float>& density, const std
     pGPUImpl->CommitDeviceData();                              // !!! USING GENERATED CODE !!!
 
     float* outDensGPU = (float*)kslicer_cuda::Malloc(outDens.size() * sizeof(float));
-    kslicer_cuda::Stream stream = pGPUImpl->GetStream();
 
     auto start = std::chrono::high_resolution_clock::now();
+#if KSLICER_CUDA_ASYNC                                         // kslicer '-cuda_async 1': all iterations are put into one stream
+    kslicer_cuda::Stream stream = pGPUImpl->GetStream();
     for (int i = 0; i < 50; ++i)
         pGPUImpl->performCmd(stream, outDensGPU);             // !!! USING GENERATED CODE !!!
     kslicer_cuda::CopyFromDevice(outDens.data(), outDensGPU, outDens.size() * sizeof(float), stream);
     kslicer_cuda::Sync(stream);
+#else                                                          // simple synchronous code (default)
+    for (int i = 0; i < 50; ++i)
+        pGPUImpl->performGPU(outDensGPU);                     // !!! USING GENERATED CODE !!!
+    kslicer_cuda::CopyFromDevice(outDens.data(), outDensGPU, outDens.size() * sizeof(float));
+#endif
     auto stop = std::chrono::high_resolution_clock::now();
     std::cout << std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count() / 1000.f << " ms for execution " << std::endl;
 

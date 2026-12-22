@@ -3,6 +3,7 @@
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
         {"name": "slang", "backend": "slang", "kmake": "kmake.json",
          "skip": "virtual functions / callable shaders are implemented only in GLSL back-end (undefined identifier uvec2) (found 2026-11-05)"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"},
+        {"name": "cuda_async", "backend": "cuda", "kmake": "kmake.json", "options": {"-cuda_async": 1}}
     ]
 }

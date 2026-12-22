@@ -103,13 +103,21 @@ namespace {{DevNamespace}}
     {% endfor %}
   };
 
+  {% if CudaAsync %}
   // makes a_uboDev the data of the object for kernels launched after it into a_stream
   void SetContext(kslicer_cuda::Stream a_stream, UniformBufferObjectData* a_uboDev);
 
   // one launch function per kernel: the sizes of its loops, then the arguments of the kernel; it only puts the launch into
   // a_stream (so it can be captured into a CUDA graph)
+  {% else %}
+  // makes a_uboDev the data of the object for kernels launched after it
+  void SetContext(UniformBufferObjectData* a_uboDev);
+
+  // one launch function per kernel: the sizes of its loops, then the arguments of the kernel; the launch is asynchronous,
+  // copies from the device wait for it
+  {% endif %}
   {% for Kernel in Kernels %}
-  void Launch_{{Kernel.OriginalName}}(kslicer_cuda::Stream a_stream, uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
   {% endfor %}
   {% if length(CudaServiceCalls) > 0 %}
 
@@ -117,9 +125,9 @@ namespace {{DevNamespace}}
   {% endif %}
   {% for Call in CudaServiceCalls %}
   {% if Call.Op == "Sort" %}
-  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, void* a_data, size_t a_count);
+  void {{Call.FuncName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_data, size_t a_count);
   {% else %}
-  void {{Call.FuncName}}(kslicer_cuda::Stream a_stream, const void* a_in, size_t a_count, void* a_out{% if Call.HasInit %}, {{Call.DataType}} a_init{% endif %});
+  void {{Call.FuncName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}const void* a_in, size_t a_count, void* a_out{% if Call.HasInit %}, {{Call.DataType}} a_init{% endif %});
   {% endif %}
   {% endfor %}
 };

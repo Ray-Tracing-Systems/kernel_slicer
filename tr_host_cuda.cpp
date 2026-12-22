@@ -25,6 +25,8 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
 
   jsonHost["cuda"]          = (Name() == "hip") ? "hip" : "cuda";
   jsonHost["CudaExt"]       = ext;
+  jsonHost["CudaAsync"]     = a_mainClass.cudaAsync; // '-cuda_async 1': streams, '<Func>Cmd(stream, ...)'; default: simple synchronous code
+  jsonHost["CubStream"]     = a_mainClass.cudaAsync ? "S(a_stream)" : "0";
   jsonHost["MainClassFile"] = baseName;
   jsonHost["KernelsHeader"] = baseName + "_kernels.h";
   jsonHost["DevNamespace"]  = jsonHost["MainClassName"].get<std::string>() + jsonHost["MainClassSuffix"].get<std::string>() + "_DEV";
@@ -194,8 +196,9 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.cu", folder / ("kslicer_cuda_rt" + ext),         jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_kernels.h",      basePath.string() + "_kernels.h",           jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_class.cu",       basePath.string() + ext,                    jsonHost);
-  kslicer::ApplyJsonToTemplate("templates_cuda/gen_host.h",         basePath.string() + ".h",                   jsonHost);
-  kslicer::ApplyJsonToTemplate("templates_cuda/gen_host.cpp",       basePath.string() + ".cpp",                 jsonHost);
+  const std::string hostFolder = a_mainClass.cudaAsync ? "templates_cuda/" : "templates_cuda/simple/"; // the host class differs
+  kslicer::ApplyJsonToTemplate(hostFolder + "gen_host.h",           basePath.string() + ".h",                   jsonHost);
+  kslicer::ApplyJsonToTemplate(hostFolder + "gen_host.cpp",         basePath.string() + ".cpp",                 jsonHost);
 }
 
 // virtual functions hierarchies (VFH): kernels get copies of the interface and of the implementations with 'virtual', so their
@@ -459,7 +462,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCXXMemberCallExpr(clang::CXXMemberC
     if(mapName != "")
     {
       const std::string fieldOfUBO = "(char*)m_uboDev + offsetof(" + DevNamespace() + "::UniformBufferObjectData, " + mapName + ")";
-      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "kslicer_cuda::ClearHashMap(" + mapName + "_dev, " + fieldOfUBO + ", m_currStream)");
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "kslicer_cuda::ClearHashMap(" + mapName + "_dev, " + fieldOfUBO + StreamArg() + ")");
     }
   }
   else if(fname == "data" || fname == "begin" || fname == "end") // 'm_vec.begin()' as an argument of 'std::sort'
@@ -484,7 +487,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
 
   if(fname == "memcpy" && f->getNumArgs() == 3) // pointers of a control function point to device memory
   {
-    const std::string text = "kslicer_cuda::CopyDevice(" + argText(0) + ", " + argText(1) + ", " + argText(2) + ", m_currStream)";
+    const std::string text = "kslicer_cuda::CopyDevice(" + argText(0) + ", " + argText(1) + ", " + argText(2) + StreamArg() + ")";
     kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text);
   }
   else if(fname == "ReduceAddInit" && f->getNumArgs() == 2) // kernels add to the device copy of the vector
@@ -492,7 +495,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
     const std::string memberName = VectorMemberName(f->getArg(0), m_pCodeInfo);
     if(memberName != "")
     {
-      const std::string text = "kslicer_cuda::Memset(" + memberName + "_dev.data(), 0, " + memberName + "_dev.capacity()*sizeof(" + memberName + "[0]), m_currStream), size_t(" + argText(1) + ")";
+      const std::string text = "kslicer_cuda::Memset(" + memberName + "_dev.data(), 0, " + memberName + "_dev.capacity()*sizeof(" + memberName + "[0])" + StreamArg() + "), size_t(" + argText(1) + ")";
       kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "(" + text + ")");
     }
   }
@@ -522,7 +525,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
     const std::string funcName = AddCudaServiceCall(m_pCodeInfo, call);
 
     const std::string first = argText(0), last = argText(1);
-    std::string text = DevNamespace() + "::" + funcName + "(m_currStream, (const void*)(" + first + "), size_t((" + last + ") - (" + first + ")), (void*)(" + argText(2) + ")";
+    std::string text = DevNamespace() + "::" + funcName + "(" + StreamFirstArg() + "(const void*)(" + first + "), size_t((" + last + ") - (" + first + ")), (void*)(" + argText(2) + ")";
     if(call.hasInit)
       text += ", " + m_rewriter.getRewrittenText(pInit->getSourceRange());
     kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text + ")");
@@ -550,7 +553,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
     }
     const std::string funcName = AddCudaServiceCall(m_pCodeInfo, call);
     const std::string first = argText(0), last = argText(1);
-    const std::string text  = DevNamespace() + "::" + funcName + "(m_currStream, (void*)(" + first + "), size_t((" + last + ") - (" + first + ")))";
+    const std::string text  = DevNamespace() + "::" + funcName + "(" + StreamFirstArg() + "(void*)(" + first + "), size_t((" + last + ") - (" + first + ")))";
     kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text);
   }
   else if(fname == "ReduceAddComplete" && f->getNumArgs() == 1)
@@ -623,7 +626,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitVarDecl(clang::VarDecl* a_var)
   clang::PrintingPolicy policy(m_compiler.getLangOpts());
   const std::string elemType = pSpec->getTemplateArgs()[0].getAsType().getAsString(policy);
   const std::string sizeText = m_rewriter.getRewrittenText(pInit->getArg(0)->getSourceRange());
-  const std::string text     = "kslicer_cuda::local_vector<" + elemType + "> " + a_var->getNameAsString() + "(" + sizeText + ", m_currStream)";
+  const std::string text     = "kslicer_cuda::local_vector<" + elemType + "> " + a_var->getNameAsString() + "(" + sizeText + StreamArg() + ")";
   kslicer::ReplaceTextSafe(m_rewriter, a_var->getSourceRange(), text);
   return true;
 }

@@ -2,6 +2,7 @@
     "variants": [
         {"name": "glsl_2dsolver", "backend": "glsl", "kmake": "kmake.json"},
         {"name": "slang_2dsolver", "backend": "slang", "kmake": "kmake.json"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"},
+        {"name": "cuda_async", "backend": "cuda", "kmake": "kmake.json", "options": {"-cuda_async": 1}}
     ]
 }

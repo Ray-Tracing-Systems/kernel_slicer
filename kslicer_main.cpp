@@ -584,6 +584,8 @@ int main(int argc, const char **argv)
     inputCodeInfo.coopMatrix         = (atoi(params["-coop_matrix"].c_str()) != 0);
   if(params.find("-litenn_coopvec") != params.end())
     inputCodeInfo.liteNNCoopVec      = (atoi(params["-litenn_coopvec"].c_str()) != 0);
+  if(params.find("-cuda_async") != params.end())
+    inputCodeInfo.cudaAsync          = (atoi(params["-cuda_async"].c_str()) != 0);
   inputCodeInfo.persistentRTV        = usePersistentThreads;
   if(usePersistentThreads && inputCodeInfo.pShaderCC->IsISPC())
   {

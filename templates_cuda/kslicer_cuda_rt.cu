@@ -13,6 +13,7 @@
 
 namespace kslicer_cuda
 {
+  {% if CudaAsync %}
   static {{cuda}}Stream_t S(Stream a_stream) { return reinterpret_cast<{{cuda}}Stream_t>(a_stream); }
 
   void* Malloc(size_t a_size)     { void* p = nullptr; if(a_size != 0) KSLICER_CUDA_CHECK({{cuda}}Malloc(&p, a_size)); return p; }
@@ -73,6 +74,36 @@ namespace kslicer_cuda
     KSLICER_CUDA_CHECK({{cuda}}EventElapsedTime(&ms, reinterpret_cast<{{cuda}}Event_t>(a_start), reinterpret_cast<{{cuda}}Event_t>(a_end)));
     return ms;
   }
+  {% else %}
+  void* Malloc(size_t a_size) { void* p = nullptr; if(a_size != 0) KSLICER_CUDA_CHECK({{cuda}}Malloc(&p, a_size)); return p; }
+  void  Free(void* a_ptr)     { if(a_ptr != nullptr) KSLICER_CUDA_CHECK({{cuda}}Free(a_ptr)); }
+
+  void CopyToDevice(void* a_dst, const void* a_src, size_t a_size)
+  {
+    if(a_size != 0)
+      KSLICER_CUDA_CHECK({{cuda}}Memcpy(a_dst, a_src, a_size, {{cuda}}MemcpyHostToDevice));
+  }
+
+  void CopyFromDevice(void* a_dst, const void* a_src, size_t a_size)
+  {
+    if(a_size != 0)
+      KSLICER_CUDA_CHECK({{cuda}}Memcpy(a_dst, a_src, a_size, {{cuda}}MemcpyDeviceToHost));
+  }
+
+  void CopyDevice(void* a_dst, const void* a_src, size_t a_size)
+  {
+    if(a_size != 0)
+      KSLICER_CUDA_CHECK({{cuda}}Memcpy(a_dst, a_src, a_size, {{cuda}}MemcpyDeviceToDevice));
+  }
+
+  void Memset(void* a_dst, int a_value, size_t a_size)
+  {
+    if(a_size != 0)
+      KSLICER_CUDA_CHECK({{cuda}}Memset(a_dst, a_value, a_size));
+  }
+
+  void Sync() { KSLICER_CUDA_CHECK({{cuda}}DeviceSynchronize()); }
+  {% endif %}
 
   void CheckLastError(const char* a_where)
   {

@@ -109,6 +109,7 @@ Complete command lines for every sample and test are in `.vscode/launch_slang.js
 
 | Option | Default | Meaning |
 |--------|---------|---------|
+| `-cuda_async 1` | `0` | CUDA: asynchronous code. By default the generated class is simple and synchronous: the default stream, `cudaMemcpy`, no events or pinned memory (it is meant for older CUDA and for HIP); the control function for device pointers is `<Func>GPU(...)`, it copies plain members to the device and back and waits for the result. With `1` the work goes to streams: `<Func>Cmd(stream, ...)` only puts copies and launches into the stream (so it can be captured into a CUDA graph), plain members go through pinned staging, times are measured with events. Hand-written code can check `KSLICER_CUDA_ASYNC` of `kslicer_cuda_rt.h` (tests 002, apps 06, 19). Indirect dispatch uses dynamic parallelism in both variants |
 | `-useCUB 0` | `1` | CUDA: do not use CUB for scan and sort |
 | `-skip_ubo_read 1` | `0` | CUDA: do not read class data back from the GPU after control functions |
 | `-ispc_threads <0\|1\|2>` | `0` | ISPC threading model: `0` ISPC tasks (`launch`, needs `ispc_tasksys.cpp`), `1` single thread, `2` OpenMP loop over blocks, each block is an ISPC call |

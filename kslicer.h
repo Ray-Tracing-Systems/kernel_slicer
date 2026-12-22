@@ -2012,6 +2012,7 @@ namespace kslicer
     bool megakernelRTV      = false;
     bool coopMatrix         = false; ///<! '-coop_matrix 1': LiteNN block functions with cooperative matrices (VK_KHR_cooperative_matrix)
     bool liteNNCoopVec      = true;  ///<! '-litenn_coopvec 0' disables: local float arrays used only by LiteNN functions become 'CoopVec<half, N>' in Slang
+    bool cudaAsync          = false; ///<! '-cuda_async 1': CUDA code with streams ('<Func>Cmd(stream, ...)', graph capture); by default simple synchronous code
     bool persistentRTV      = false; // current implementation for persistent threads on done only for megakernels in RTV
     bool useComplexNumbers  = false;
     bool genGPUAPI          = false;

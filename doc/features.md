@@ -42,7 +42,9 @@ Last full check: 2026-11-05, `python3 ktest.py -b slang,glsl,ispc -s all` on AMD
 (RADV). Every Slang and GLSL mark is backed by a variant in the `ktest.json` of the listed tests;
 known failures are variants with `"skip"`. The CUDA/HIP column: `python3 ktest.py -b cuda -s all` on NVIDIA
 GeForce RTX 4090 (CUDA 12.9), 2026-12-22; every test and sample has a `cuda` variant except setters and the graphics
-pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked.
+pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked. The `cuda`
+variants test the default simple synchronous code; 23 tests and samples also have `cuda_async` variants (`-cuda_async 1`,
+streams).
 
 ## 1. Functional and hardware features
 
