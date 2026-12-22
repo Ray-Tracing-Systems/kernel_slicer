@@ -8,14 +8,6 @@
     __shared__ {{redvar.Type}} {{redvar.Name}}Shared[{{redvar.ArraySize}}][{{Kernel.WGSizeX}}*{{Kernel.WGSizeY}}*{{Kernel.WGSizeZ}}]; 
     {% endfor %}
     {% endif %}
-    {% if Kernel.EnableBlockExpansion %}
-    {% for TID in Kernel.ThreadSizeBE %}
-    const {{TID.Type}} {{TID.Name}} = {{TID.Value}}; 
-    {% endfor %}
-    {% for Var in Kernel.SharedBE %}
-    __shared__ {{Var}}
-    {% endfor %}
-    {% endif %}
     {% for redvar in Kernel.SubjToRed %} 
     {{redvar.Name}}Shared[{% if Kernel.threadDim == 1 %}threadIdx.x{% else %}threadIdx.x + uint({{Kernel.WGSizeX}})*threadIdx.y{% endif %}] = static_cast<{{redvar.Type}}>({{redvar.Init}}); 
     {% endfor %}

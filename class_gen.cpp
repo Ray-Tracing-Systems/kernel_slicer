@@ -182,6 +182,8 @@ void kslicer::MainClassInfo::GetCFSourceCodeCmd(MainFuncInfo& a_mainFunc, clang:
     }
     else if(pHostCC->IsCUDA()) 
     {
+      // 'kernelBE1D_Test<64>(...)' ==> 'kernelBE1D_Test(...)' of the generated class, the block size is taken from the call
+      a_mainFunc.callsBlockExpansion = kslicer::RewriteBlockExpansionCallsISPC(a_node, kernels, rewrite2, compiler);
       kslicer::MainFunctionRewriterCUDA rvCUDA(rewrite2, compiler, a_mainFunc, inOutParamList, this);  
       rvCUDA.TraverseDecl(const_cast<clang::CXXMethodDecl*>(a_node));   //
       sourceCode = rewrite2.getRewrittenText(clang::SourceRange(b,e));

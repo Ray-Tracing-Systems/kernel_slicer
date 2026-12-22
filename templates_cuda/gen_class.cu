@@ -158,6 +158,27 @@ namespace {{DevNamespace}}
   {% for Kernel in KernelList %}
   __global__ void {{Kernel.Name}}({%for Arg in Kernel.OriginalArgs %}{{Arg.Type}} {{Arg.Name}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %})
   {
+    {% if Kernel.EnableBlockExpansion %}
+    // block expansion: one block of threads executes one iteration of the loop of blocks
+    const uint _blockID[3] = {blockIdx.x, blockIdx.y, blockIdx.z};
+    {% for TID in Kernel.ThreadIds %}
+    {% if TID.Simple %}
+    const {{TID.Type}} {{TID.Name}} = static_cast<{{TID.Type}}>(_blockID[{{ loop.index }}]);
+    {% else %}
+    const {{TID.Type}} {{TID.Name}} = {{TID.Start}} + static_cast<{{TID.Type}}>(_blockID[{{ loop.index }}])*{{TID.Stride}};
+    {% endif %}
+    {% endfor %}
+    {% for TID in Kernel.ThreadSizeBE %}
+    const {{TID.Type}} {{TID.Name}} = {{TID.Value}};
+    {% endfor %}
+    {% for Var in Kernel.SharedBE %}
+    __shared__ {{Var}}
+    {% endfor %}
+    // BLOCK-EXPANDED KERNEL BODY: parallel loops are executed by all threads of the block, statements that write memory by thread 0,
+    // other statements by all threads (each thread has its own copy of variables of the block)
+    //
+{{Kernel.SourceBE}}
+    {% else %}
     {% if not Kernel.IsSingleThreaded %}
     const uint _threadID[3] = {
       blockIdx.x * blockDim.x + threadIdx.x,
@@ -215,6 +236,7 @@ namespace {{DevNamespace}}
     {% include "inc_red_finish.cu" %}
     {% endif %}
     {% endif %} {# /* END of 'if Kernel.HasEpilog'  */ #}
+    {% endif %} {# /* END of 'if Kernel.EnableBlockExpansion'  */ #}
   }
 
   {% if Kernel.IsIndirect and not Kernel.IsSingleThreaded %}
@@ -259,7 +281,11 @@ namespace {{DevNamespace}}
     {{Kernel.OriginalName}}_Indirect<<<1, 1, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% else %}
     dim3 block({{Kernel.WGSizeX}}, {{Kernel.WGSizeY}}, {{Kernel.WGSizeZ}});
+    {% if Kernel.EnableBlockExpansion %}
+    dim3 grid(a_sizeX, a_sizeY, a_sizeZ); // sizes of the loop of blocks
+    {% else %}
     dim3 grid((a_sizeX + block.x - 1) / block.x, (a_sizeY + block.y - 1) / block.y, (a_sizeZ + block.z - 1) / block.z);
+    {% endif %}
     {{Kernel.OriginalName}}<<<grid, block, 0, S(a_stream)>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}
     {% if Kernel.HasLoopFinish %}

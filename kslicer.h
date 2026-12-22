@@ -1716,6 +1716,7 @@ namespace kslicer
     void GenerateShaders(nlohmann::json& a_kernelsJson, const MainClassInfo* a_codeInfo, const kslicer::TextGenSettings& a_settings) override;
 
     std::string LocalIdExpr(uint32_t a_kernelDim, uint32_t a_wgSize[3]) const override;
+    std::string BEBarrier() const override { return "__syncthreads();"; }
     void        GetThreadSizeNames(std::string a_strs[3])               const override;
     std::string GetSubgroupOpCode(const kslicer::KernelInfo::ReductionAccess& a_access) const override;
     std::string GetAtomicImplCode(const kslicer::KernelInfo::ReductionAccess& a_access) const override;
