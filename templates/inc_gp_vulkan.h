@@ -45,6 +45,9 @@
   virtual void DestroyGraphics();
   void InitGraphicsTargets();
   void DestroyGraphicsTargets();
+  {% for Draw in GPDraws %}
+  LiteRS::PolygonMode {{Draw.Name}}_polygonMode = LiteRS::PolygonMode::FILL;
+  {% endfor %}
   {% for Target in GPRenderTargets %}
   VkDeviceMemory m_gpMemory_{{Target.Name}} = VK_NULL_HANDLE;
   VkExtent2D m_gpSize_{{Target.Name}} = {};
