@@ -86,8 +86,8 @@ Headers of `include/` written in C++ need `-ispc_process_include 1`.
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
 | `reduction` | Reduction to a class member (`+=`, `min`, `max`, `LiteMath::min/max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | ✅ | ✅ | 003, 101, 102, 109, app 04 |
 | `reduce_add` | `LiteMath::ReduceAdd` into a buffer | ✅ | ❌ | ✅ | ❔ | 045 |
-| `scan` | `std::exclusive_scan`, `std::inclusive_scan` | ✅ | ✅ | ❌ | ✅ | 023, 024 |
-| `sort` | `std::sort` with a lambda comparator | ✅ | ✅ | ❌ | 🟡¹² | 025, 026 |
+| `scan` | `std::exclusive_scan`, `std::inclusive_scan` | ✅ | ✅ | ✅ | ✅ | 023, 024 |
+| `sort` | `std::sort` with a lambda comparator | ✅ | ✅ | ✅ | 🟡¹² | 025, 026 |
 | `memcpy` | `memcpy` between buffers in control functions | ✅ | ✅ | ❔ | ✅ | 057 |
 | `append` | `m_vec.push_back(x)` inside kernels | ✅ | ✅ | ✅ | ❌ | app 08, 085, 086 |
 | `atomics_int` | `InterlockedAdd` on `int`/`uint` | ✅ | ✅ | ✅ | ✅ | 041 |

@@ -82,13 +82,12 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **66 OK, 60 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+not planned): `python3 ktest.py -b cuda -s all` gives **70 OK, 56 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
 | C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21 |
-| C5 | scan, sort: `std::exclusive_scan`, `std::sort` are left in host code | 023-026 |
 | C7 | composition (`m_pRayTraceImpl_*`, `Evaluate` undefined); virtual functions (`IMaterial`, `IShape`); `-with_buffer_reference` (`AllBufferReferences`) | 018, 099, 100; 069, apps 10, 13, 27; 039, app 26 |
 | C8 | fp16: `half_float::half` operators are host only (053), wrong results of conversions (022, 070) | 022, 053, 070 |
 | C11 | hash map: `device_vector` has no `find` | 055, 056 |
@@ -113,6 +112,11 @@ Fixed in stage 4 (2026-12-22):
 - C16: for functions of the C++ math library which LiteMath has only in vector versions (`floor`, `ceil`, ...), the
   kernels header adds `using std::floor;` after `using LiteMath::floor;` (app 30; app 27 is C7).
 - C17: methods defined out of the struct are copied after the struct as `KSLICER_DEV inline` (061).
+- C5: `std::exclusive_scan`, `std::inclusive_scan` (sum, with or without an initial value) and `std::sort` (a lambda
+  without captures or `operator<`) of control functions become launch functions of the `.cu` on CUB
+  (`DeviceScan`, `DeviceMergeSort`: stable, any type and comparator; temporary memory by `MallocAsync`/`FreeAsync`, so
+  it can be captured into a graph); HIP: `hipcub`. Checked on 53 sizes up to 16M elements (random, 0, 1, 255-257,
+  1023-1025, 65535-65537): equal to `std::*_scan` and `std::stable_sort` (023-026).
 
 C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
 is C2, 004 and 005 are setters (deprecated, see below).
@@ -122,10 +126,10 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C13, C15, C16, C17 are
-   done; next C5 (CUB), C14, H, then C7, C11, C8, C12 by demand. C2 is not cheap (RTV is not implemented for CUDA at
+1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C15, C16, C17 are
+   done; next C14, H, then C7, C11, C8, C12 by demand. C2 is not cheap (RTV is not implemented for CUDA at
    all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 66 OK, 60 SKIP); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 70 OK, 56 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -230,8 +234,7 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 (C1, C3, C6, C9, C10 of the first triage are done by stages 2 and 3.)
 
 - C4, C13, C16, C17 — done (2026-12-22); C2 turned out to be the absence of RTV for CUDA: stage 8;
-- C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceRadixSort`/`DeviceMergeSort`); checked on
-  millions of elements, random sizes, many runs;
+- C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceMergeSort`) — done (2026-12-22);
 - reductions C15 (vector types, member arrays, warp reductions for all types) — done (2026-12-22);
 - block expansion C14 (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch;
 - H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 (or the tests rewritten to the usual form);
