@@ -120,6 +120,9 @@ void {{MainClassName}}{{MainClassSuffix}}::ResizeGraphicsTargets()
   {% for Target in GPRenderTargets %}
   changed = changed || m_gpSize_{{Target.Name}}.width != {{Target.Name}}{{Target.AccessSymb}}width() || m_gpSize_{{Target.Name}}.height != {{Target.Name}}{{Target.AccessSymb}}height();
   {% endfor %}
+  {% for Draw in GPDraws %}
+  changed = changed || {{Draw.Name}}_polygonMode != {{Draw.Pipeline}}.polygonMode;
+  {% endfor %}
   if(!changed)
     return;
   VK_CHECK_RESULT(vkDeviceWaitIdle(m_device));
@@ -415,10 +418,11 @@ void {{MainClassName}}{{MainClassSuffix}}::InitGraphics()
 
     VkPipelineRasterizationStateCreateInfo rasterizer = {};
     rasterizer.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterizer.polygonMode = VkPolygonMode(uint32_t(state.polygonMode));
     rasterizer.cullMode    = VkCullModeFlags(uint32_t(state.cullMode));  // LiteRS enums have the same values as Vulkan ones
     rasterizer.frontFace   = VkFrontFace(uint32_t(state.frontFace));
     rasterizer.lineWidth   = 1.0f;
+    {{Draw.Name}}_polygonMode = state.polygonMode;
 
     VkPipelineMultisampleStateCreateInfo multisampling = {};
     multisampling.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
