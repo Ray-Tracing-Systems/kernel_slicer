@@ -54,7 +54,11 @@ namespace {{DevNamespace}}
   struct UniformBufferObjectData
   {
     {% for Vector in VectorMembers %}
+    {% if Vector.IsHashMap %}
+    kslicer_cuda::device_hash_map<{{Vector.KeyType}}, {{Vector.DataType}}> {{Vector.Name}};
+    {% else %}
     kslicer_cuda::device_vector<{{Vector.DataType}}> {{Vector.Name}};
+    {% endif %}
     {% endfor %}
     {% for Field in UBO.UBOStructFields %}
     {% if Field.IsDummy %}

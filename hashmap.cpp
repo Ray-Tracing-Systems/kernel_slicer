@@ -411,10 +411,14 @@ bool kslicer::SlangRewriter::RewriteHashMapIteratorAccess(clang::MemberExpr* exp
   return true;
 }
 
-/// false if expression is a statement by itself ('m_hist[key]++;'), true if its value is used ('uint n = m_hist[key]++;')
 bool kslicer::SlangRewriter::IsHashMapExprValueUsed(const clang::Expr* a_expr)
 {
-  auto& astContext = m_compiler.getASTContext();
+  return kslicer::IsHashMapExprValueUsed(a_expr, m_compiler.getASTContext());
+}
+
+/// false if expression is a statement by itself ('m_hist[key]++;'), true if its value is used ('uint n = m_hist[key]++;')
+bool kslicer::IsHashMapExprValueUsed(const clang::Expr* a_expr, clang::ASTContext& astContext)
+{
   clang::DynTypedNode node = clang::DynTypedNode::create(*a_expr);
   for(int depth = 0; depth < 16; depth++)
   {

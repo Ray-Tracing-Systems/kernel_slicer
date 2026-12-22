@@ -721,6 +721,10 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
       json local;
       local["Name"]      = var.name;
       local["IsHashMap"] = kslicer::IsHashMapContainer(var.containerType);
+      local["KeyType"]   = "";
+      auto pHashMap = a_classInfo.hashMaps.find(var.name);
+      if(pHashMap != a_classInfo.hashMaps.end())
+        local["KeyType"] = (pHashMap->second.keyType == "int") ? "int32_t" : "uint32_t";
       local["CleanName"] = cleanName;
       local["Type"]      = var.type;
       local["DataType"]  = kslicer::CleanTypeName(var.containerDataType);

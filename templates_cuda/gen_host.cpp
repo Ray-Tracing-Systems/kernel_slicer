@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <iostream>
 
 // copies of structs for kernels must have the layout of the user structs: buffers and the UBO are copied as bytes
 {% for Check in StructChecks %}
@@ -56,7 +57,11 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
 {
   kslicer_cuda::Sync(m_stream);
   {% for Vector in VectorMembers %}
+  {% if Vector.IsHashMap %}
+  kslicer_cuda::Free({{Vector.Name}}_dev.m_slots);
+  {% else %}
   kslicer_cuda::Free({{Vector.Name}}_dev.m_data);
+  {% endif %}
   {% endfor %}
   kslicer_cuda::Free(m_uboDev);
   kslicer_cuda::FreeHost(m_uboHost);
@@ -68,6 +73,39 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
 void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
 {
   {% for Vector in VectorMembers %}
+  {% if Vector.IsHashMap %}
+  {
+    // capacity is a power of 2 with load factor <= 0.5 for the reserved size: use {{Vector.Name}}.reserve(...) before CommitDeviceData(),
+    // kernels can not allocate memory
+    typedef decltype({{Vector.Name}}_dev)::slot_type Slot;
+    const uint32_t capacity = kslicer_cuda::hmap_capacity({{Vector.Name}}.bucket_count(), {{Vector.Name}}.size());
+    if({{Vector.Name}}_dev.m_capacity != capacity)
+    {
+      kslicer_cuda::Sync(m_stream);
+      kslicer_cuda::Free({{Vector.Name}}_dev.m_slots);
+      {{Vector.Name}}_dev.m_slots    = (Slot*)kslicer_cuda::Malloc((size_t(capacity) + 1)*sizeof(Slot));
+      {{Vector.Name}}_dev.m_capacity = capacity;
+    }
+    // all slots are empty (zero filled, the last, garbage one too), then CPU data are inserted as kernels do it
+    const uint32_t mask = capacity - 1;
+    std::vector<Slot> slots(size_t(capacity) + 1);
+    memset((void*)slots.data(), 0, slots.size()*sizeof(Slot));
+    for(const auto& keyVal : {{Vector.Name}})
+    {
+      const {{Vector.KeyType}} key = {{Vector.KeyType}}(keyVal.first);
+      assert(key != kslicer_cuda::hmap_sentinel<{{Vector.KeyType}}>()); // this key value is reserved for empty slots
+      uint32_t slotId = kslicer_cuda::hmap_hash(uint32_t(key)) & mask;
+      while(slots[slotId].key != 0)
+        slotId = (slotId + 1) & mask;
+      slots[slotId].second = keyVal.second;
+      slots[slotId].key    = {{Vector.KeyType}}(key ^ kslicer_cuda::hmap_sentinel<{{Vector.KeyType}}>());
+    }
+    kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_slots, slots.data(), slots.size()*sizeof(Slot), m_stream);
+    kslicer_cuda::Sync(m_stream); // 'slots' is released at the end of this block
+    {{Vector.Name}}_dev.m_size     = uint32_t({{Vector.Name}}.size());
+    {{Vector.Name}}_dev.m_overflow = 0;
+  }
+  {% else %}
   if({{Vector.Name}}_dev.m_capacity < {{Vector.Name}}.capacity())
   {
     kslicer_cuda::Sync(m_stream);
@@ -77,6 +115,7 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
   }
   {{Vector.Name}}_dev.m_size = uint32_t({{Vector.Name}}.size());
   kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, {{Vector.Name}}.data(), {{Vector.Name}}.size()*sizeof({{Vector.DataType}}), m_stream);
+  {% endif %}
   {% endfor %}
 }
 
@@ -93,7 +132,11 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdatePlainMembers()
   {% endif %}
   {% endfor %}
   {% for Vector in VectorMembers %}
+  {% if Vector.IsHashMap %}
+  kslicer_cuda::AssignHashMap(m_uboHost->{{Vector.Name}}, {{Vector.Name}}_dev); // size of the device table: kernels insert into it
+  {% else %}
   kslicer_cuda::AssignVector(m_uboHost->{{Vector.Name}}, {{Vector.Name}}_dev, {{Vector.Name}}.size());
+  {% endif %}
   {% endfor %}
   kslicer_cuda::CopyToDevice(m_uboDev, m_uboHost, sizeof(*m_uboHost), m_stream);
 }
@@ -108,12 +151,19 @@ void {{MainClassName}}{{MainClassSuffix}}::ReadPlainMembers() // m_uboHost is al
   {% endif %}
   {% endfor %}
   {% for Vector in VectorMembers %}
+  {% if Vector.IsHashMap %}
+  {{Vector.Name}}_dev.m_size = m_uboHost->{{Vector.Name}}.m_size; // the CPU table is not read back
+  if(m_uboHost->{{Vector.Name}}.m_overflow != 0)
+    std::cout << "[{{MainClassName}}{{MainClassSuffix}}]: warning, GPU hash table '{{Vector.Name}}' is full, " << m_uboHost->{{Vector.Name}}.m_overflow
+              << " insertions were lost; capacity = " << {{Vector.Name}}_dev.m_capacity << ", use {{Vector.Name}}.reserve(...) before CommitDeviceData()" << std::endl;
+  {% else %}
   {
     const size_t newSize = std::min<size_t>(m_uboHost->{{Vector.Name}}.size(), {{Vector.Name}}_dev.capacity()); // push_back in kernels
     if({{Vector.Name}}.size() != newSize)
       {{Vector.Name}}.resize(newSize);
     {{Vector.Name}}_dev.m_size = uint32_t(newSize);
   }
+  {% endif %}
   {% endfor %}
 }
 

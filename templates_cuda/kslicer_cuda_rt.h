@@ -79,6 +79,128 @@ namespace kslicer_cuda
     #endif
   };
 
+  // std::unordered_map<Key,X> member of the class on the device (Key is 'int' or 'uint'), as in Vulkan: one buffer of slots
+  // {X second; Key key;}, open addressing with linear probing, capacity is a power of 2; keys are stored as 'key ^ sentinel',
+  // so a zero filled slot is empty and 'clear()' is a memset; the last slot (index 'capacity') is a garbage slot: 'find' of
+  // an absent key returns it ('end()'), insertion into a full table writes to it and counts the loss in 'm_overflow'
+  KSLICER_HD inline uint32_t hmap_hash(uint32_t x) // murmur3 finalizer, the same as in Vulkan shaders
+  {
+    x ^= x >> 16; x *= 0x85ebca6bu;
+    x ^= x >> 13; x *= 0xc2b2ae35u;
+    x ^= x >> 16;
+    return x;
+  }
+
+  inline uint32_t hmap_capacity(size_t a_bucketCount, size_t a_size) // load factor <= 0.5 for reserved size
+  {
+    const size_t minSize = 2*((a_bucketCount > a_size) ? a_bucketCount : a_size);
+    size_t capacity = 16;
+    while(capacity < minSize)
+      capacity *= 2;
+    return uint32_t(capacity);
+  }
+
+  template<typename K> KSLICER_HD inline K hmap_sentinel();               // key value reserved for empty slots
+  template<> KSLICER_HD inline int32_t  hmap_sentinel<int32_t>()  { return int32_t(0x80000000u); }
+  template<> KSLICER_HD inline uint32_t hmap_sentinel<uint32_t>() { return 0xFFFFFFFFu; }
+
+  template<typename K, typename V>
+  struct hash_map_slot // 'it->second' and 'it->first' of kernels: the iterator is a pointer to slot, 'first' becomes 'first()'
+  {
+    V second;
+    K key;   // 'key ^ sentinel'
+    KSLICER_HD K first() const { return K(key ^ hmap_sentinel<K>()); }
+  };
+
+  template<typename K, typename V>
+  struct device_hash_map
+  {
+    typedef hash_map_slot<K,V> slot_type;
+
+    slot_type* m_slots;
+    uint32_t   m_size;     // incremented by insertions in kernels
+    uint32_t   m_capacity;
+    uint32_t   m_overflow; // insertions lost because the table is full
+
+    KSLICER_HD uint32_t size()     const { return m_size; }
+    KSLICER_HD bool     empty()    const { return m_size == 0; }
+    KSLICER_HD uint32_t capacity() const { return m_capacity; }
+
+    #if defined(__CUDACC__) || defined(__HIPCC__)
+    __device__ uint32_t find_slot(K a_key) const // slot of 'a_key' or 'm_capacity' if it is absent
+    {
+      uint32_t slot = hmap_hash(uint32_t(a_key)) & (m_capacity - 1);
+      for(uint32_t probe = 0; probe < m_capacity; probe++)
+      {
+        const K key = K(m_slots[slot].key ^ hmap_sentinel<K>());
+        if(key == a_key)
+          return slot;
+        if(key == hmap_sentinel<K>())
+          break;
+        slot = (slot + 1) & (m_capacity - 1);
+      }
+      return m_capacity;
+    }
+
+    __device__ uint32_t insert_slot(K a_key) // inserts 'a_key' if it is absent; 'm_capacity' if the table is full
+    {
+      const K encoded = K(a_key ^ hmap_sentinel<K>());
+      uint32_t slot = hmap_hash(uint32_t(a_key)) & (m_capacity - 1);
+      for(uint32_t probe = 0; probe < m_capacity; probe++)
+      {
+        K prev = m_slots[slot].key; // may be out of date: the compare-and-swap below gives the actual value
+        if(prev == K(0))
+        {
+          prev = atomicCAS(&m_slots[slot].key, K(0), encoded);
+          if(prev == K(0))
+          {
+            atomicAdd(&m_size, 1u);
+            return slot;
+          }
+        }
+        if(prev == encoded)
+          return slot;
+        slot = (slot + 1) & (m_capacity - 1);
+      }
+      atomicAdd(&m_overflow, 1u); // the table is full, use reserve(...) on CPU to increase it
+      return m_capacity;
+    }
+
+    __device__ slot_type*       find(K a_key)       { return m_slots + find_slot(a_key); }
+    __device__ const slot_type* find(K a_key) const { return m_slots + find_slot(a_key); }
+    __device__ slot_type*       end()               { return m_slots + m_capacity; }
+    __device__ const slot_type* end()         const { return m_slots + m_capacity; }
+    __device__ uint32_t count   (K a_key) const { return (find_slot(a_key) != m_capacity) ? 1u : 0u; }
+    __device__ bool     contains(K a_key) const { return find_slot(a_key) != m_capacity; }
+    __device__ V&       at(K a_key)             { return m_slots[find_slot(a_key)].second; } // absent key: the garbage slot
+    __device__ const V& at(K a_key)       const { return m_slots[find_slot(a_key)].second; }
+    __device__ V&       operator[](K a_key)     { return m_slots[insert_slot(a_key)].second; }
+    #endif
+  };
+
+  // the same hash map seen with another value type of the same layout (user struct and its copy for kernels)
+  template<typename K, typename D, typename S>
+  inline void AssignHashMap(device_hash_map<K,D>& a_dst, const device_hash_map<K,S>& a_src)
+  {
+    static_assert(sizeof(D) == sizeof(S), "kslicer_cuda::AssignHashMap: value types of different size");
+    a_dst.m_slots    = reinterpret_cast<hash_map_slot<K,D>*>(a_src.m_slots);
+    a_dst.m_size     = a_src.m_size;
+    a_dst.m_capacity = a_src.m_capacity;
+    a_dst.m_overflow = 0;
+  }
+
+  // 'm_map.clear()' of a control function: all slots are empty (zero filled), size and lost insertions of the device table
+  // (a_mapInUBO, the field of the UBO on the device) are 0
+  template<typename K, typename V>
+  inline void ClearHashMap(device_hash_map<K,V>& a_map, void* a_mapInUBO, Stream a_stream)
+  {
+    typedef device_hash_map<K,V> Map;
+    Memset(a_map.m_slots, 0, (size_t(a_map.m_capacity) + 1)*sizeof(typename Map::slot_type), a_stream);
+    Memset((char*)a_mapInUBO + offsetof(Map, m_size),     0, sizeof(uint32_t), a_stream);
+    Memset((char*)a_mapInUBO + offsetof(Map, m_overflow), 0, sizeof(uint32_t), a_stream);
+    a_map.m_size = 0;
+  }
+
   // local std::vector of a control function in its version for device pointers ('<Func>Cmd'), as the temporary buffers
   // of Vulkan: memory is allocated and released in the stream, so it works with graph capture; zero filled as
   // std::vector<T>(n)

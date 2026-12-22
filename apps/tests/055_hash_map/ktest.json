@@ -6,7 +6,6 @@
          "skip": "std::unordered_map members are supported only by Slang back-end (found 2026-11-05)"},
         {"name": "glsl_v2", "backend": "glsl", "kmake": "kmake_nosubgroup.json",
          "skip": "std::unordered_map members are supported only by Slang back-end (found 2026-11-05)"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: hash map is not supported (device_vector has no find), see doc/cuda_plan.md (C11) (found 2026-12-22)"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
     ]
 }

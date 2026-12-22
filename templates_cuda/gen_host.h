@@ -96,7 +96,11 @@ protected:
   {% endfor %}
 
   {% for Vector in VectorMembers %}
+  {% if Vector.IsHashMap %}
+  kslicer_cuda::device_hash_map<{{Vector.KeyType}}, {{Vector.DataType}}> {{Vector.Name}}_dev = {}; // std::unordered_map, see kslicer_cuda_rt.h
+  {% else %}
   kslicer_cuda::device_vector<{{Vector.DataType}}> {{Vector.Name}}_dev = {};
+  {% endif %}
   {% endfor %}
   {% for MainFunc in MainFunctions %}
   float m_exTime{{MainFunc.Name}}[4] = {0,0,0,0};

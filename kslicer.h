@@ -1174,6 +1174,9 @@ namespace kslicer
     std::string VectorTypeContructorReplace(const std::string& fname, const std::string& callText) override;
   private:
     void Init();
+    // std::unordered_map members are 'kslicer_cuda::device_hash_map' with the interface of std::unordered_map; only these need rewriting:
+    bool RewriteHashMapAtomicAdd(const clang::Expr* a_wholeExpr, const clang::Expr* a_lhs, const std::string& a_value); ///<! 'm_hist[key] += 1' ==> 'atomicAdd(&ubo->m_hist[key], ...)'
+    bool RewriteHashMapIteratorAccess(clang::MemberExpr* expr);                                                     ///<! 'it->first' ==> 'it->first()'
     kslicer::umap<std::string, std::string> m_typesReplacement;
     kslicer::umap<std::string, std::string> m_funReplacements;
   };
@@ -2137,6 +2140,7 @@ namespace kslicer
   const clang::Expr* GetMemberPathOffset(const clang::Expr* a_expr, const clang::ASTContext& a_astContext, uint64_t& a_offsetInBytes, bool& a_ok); ///<! 'x[i].vel.x' ==> 'x[i]', offset of '.vel.x' in bytes
   std::string GetHashMapNameFromExpr(const clang::Expr* a_expr);         ///<! 'this->m_items' or 'it' declared as 'auto it = m_items.find(...)' ==> "m_items"; "" if not a hash map
   const clang::CXXOperatorCallExpr* GetHashMapSubscript(const clang::Expr* a_expr); ///<! 'm_items[key]' or 'm_items[key].val.x' ==> 'm_items[key]', nullptr if not a hash map
+  bool IsHashMapExprValueUsed(const clang::Expr* a_expr, clang::ASTContext& a_astContext); ///<! 'm_hist[key]++;' -- false, 'uint n = m_hist[key]++;' -- true
 
   clang::TypeDecl* SplitContainerTypes(const clang::ClassTemplateSpecializationDecl* specDecl, std::string& a_containerType, std::string& a_containerDataType);
   std::string GetDSArgName(const std::string& a_mainFuncName, const kslicer::ArgReferenceOnCall& a_arg, bool a_megakernel);

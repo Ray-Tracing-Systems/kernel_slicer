@@ -313,7 +313,16 @@ static std::string AddCudaServiceCall(kslicer::MainClassInfo* a_pCodeInfo, kslic
 bool kslicer::MainFunctionRewriterCUDA::VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f)
 {
   const std::string fname = f->getMethodDecl()->getNameInfo().getName().getAsString();
-  if(fname == "data" || fname == "begin" || fname == "end") // 'm_vec.begin()' as an argument of 'std::sort'
+  if(fname == "clear" && kslicer::IsHashMapType(f->getObjectType())) // std::unordered_map member: the device table is cleared in the stream
+  {
+    const std::string mapName = kslicer::GetHashMapNameFromExpr(f->getImplicitObjectArgument());
+    if(mapName != "")
+    {
+      const std::string fieldOfUBO = "(char*)m_uboDev + offsetof(" + DevNamespace() + "::UniformBufferObjectData, " + mapName + ")";
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), "kslicer_cuda::ClearHashMap(" + mapName + "_dev, " + fieldOfUBO + ", m_currStream)");
+    }
+  }
+  else if(fname == "data" || fname == "begin" || fname == "end") // 'm_vec.begin()' as an argument of 'std::sort'
   {
     const std::string memberName = VectorMemberName(f->getImplicitObjectArgument(), m_pCodeInfo);
     if(memberName != "" && fname == "end")

@@ -115,8 +115,61 @@ bool kslicer::CudaRewriter::VisitCXXMethodDecl_Impl(clang::CXXMethodDecl* fDecl)
   return true; 
 }
 
+bool kslicer::CudaRewriter::RewriteHashMapIteratorAccess(clang::MemberExpr* expr)
+{
+  if(!WasNotRewrittenYet(expr))
+    return false;
+
+  auto arrow = clang::dyn_cast<clang::CXXOperatorCallExpr>(expr->getBase()->IgnoreImpCasts());
+  if(arrow == nullptr || arrow->getOperator() != clang::OO_Arrow || arrow->getNumArgs() != 1 || !kslicer::IsHashMapIteratorType(arrow->getArg(0)->getType()))
+    return false;
+
+  const std::string member = expr->getMemberDecl()->getNameAsString();
+  if(member != "first" && member != "second")
+    return false;
+
+  // the iterator is a pointer to slot {X second; Key key;}, the key is stored as 'key ^ sentinel'
+  ReplaceText(expr->getSourceRange(), RecursiveRewrite(arrow->getArg(0)) + "->" + member + ((member == "first") ? "()" : ""));
+  MarkRewritten(expr);
+  return true;
+}
+
+/// 'm_hist[key] += v', 'm_hist[key]++', ... (also 'm_items[key].val.x += v'): kernels of CUDA run in parallel, the update is atomic
+///
+bool kslicer::CudaRewriter::RewriteHashMapAtomicAdd(const clang::Expr* a_wholeExpr, const clang::Expr* a_lhs, const std::string& a_value)
+{
+  if(!WasNotRewrittenYet(a_wholeExpr))
+    return false;
+
+  const std::string typeName = a_lhs->getType().getNonReferenceType().getCanonicalType().getUnqualifiedType().getAsString();
+  if(typeName != "int" && typeName != "unsigned int" && typeName != "float")
+  {
+    kslicer::PrintError("atomic update of std::unordered_map value is supported only for 'int', 'uint' and 'float', but not for '" + typeName + "'",
+                        a_wholeExpr->getSourceRange(), m_compiler.getSourceManager());
+    return false;
+  }
+
+  const std::string lhsText  = RecursiveRewrite(a_lhs);
+  const std::string valText  = "static_cast<" + typeName + ">(" + a_value + ")";
+  const std::string callText = "atomicAdd(&(" + lhsText + "), " + valText + ")"; // returns the old value
+
+  bool returnOld = false;
+  if(auto unary = clang::dyn_cast<clang::UnaryOperator>(a_wholeExpr))
+    returnOld = unary->isPostfix();
+
+  if(!kslicer::IsHashMapExprValueUsed(a_wholeExpr, m_compiler.getASTContext()) || returnOld)
+    ReplaceText(a_wholeExpr->getSourceRange(), callText);
+  else
+    ReplaceText(a_wholeExpr->getSourceRange(), "(" + callText + " + " + valText + ")"); // the new value
+  MarkRewritten(a_wholeExpr);
+  return true;
+}
+
 bool kslicer::CudaRewriter::VisitMemberExpr_Impl(clang::MemberExpr* expr)             
 {
+  if(RewriteHashMapIteratorAccess(expr)) // 'it->first' ==> 'it->first()'
+    return true;
+
   if(m_kernelMode)
   {
     std::string originalText = kslicer::GetRangeSourceCode(expr->getSourceRange(), m_compiler);
@@ -186,6 +239,12 @@ bool kslicer::CudaRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
 
 bool kslicer::CudaRewriter::VisitUnaryOperator_Impl(clang::UnaryOperator* expr)
 { 
+  if(expr->isIncrementDecrementOp() && kslicer::GetHashMapSubscript(expr->getSubExpr()) != nullptr) // 'm_hist[key]++' ==> 'atomicAdd(&(ubo->m_hist[key]), ...)'
+  {
+    RewriteHashMapAtomicAdd(expr, expr->getSubExpr(), expr->isIncrementOp() ? "1" : "-1");
+    return true;
+  }
+
   if(m_kernelMode)
   {
     clang::Expr* subExpr = expr->getSubExpr();
@@ -320,6 +379,14 @@ bool kslicer::CudaRewriter::VisitUnaryExprOrTypeTraitExpr_Impl(clang::UnaryExprO
 
 bool kslicer::CudaRewriter::VisitCompoundAssignOperator_Impl(clang::CompoundAssignOperator* expr) 
 { 
+  const std::string op = std::string(expr->getOpcodeStr());
+  if((op == "+=" || op == "-=") && kslicer::GetHashMapSubscript(expr->getLHS()) != nullptr) // 'm_hist[key] += 1' ==> 'atomicAdd(&(ubo->m_hist[key]), ...)'
+  {
+    const std::string rhsText = RecursiveRewrite(expr->getRHS());
+    RewriteHashMapAtomicAdd(expr, expr->getLHS(), (op == "+=") ? rhsText : "-(" + rhsText + ")");
+    return true;
+  }
+
   if(m_kernelMode)
   {
     return FunctionRewriter2::VisitCompoundAssignOperator_Impl(expr);
