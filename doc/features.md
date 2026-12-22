@@ -60,7 +60,7 @@ pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C
 | `persistent_rays` | Persistent rays in RTV megakernels (`-persistent 1`) | 🧪 | 🧪 | ❔ | ❔ | — ⁰ |
 | `indirect_dispatch` | Dispatch size computed on GPU (loop bound is a class member) | ✅ | ✅ | ✅ | ✅ | 059, 057 |
 | `reorder_loops` | `-reorderLoops YX` for 2D kernels | ✅ | ✅ | ✅ | ✅ | 059, app 05, app 24 |
-| `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | 🟡¹⁵ | ❔ | app 04, 055 |
+| `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | ✅ | ❔ | app 04, 055 |
 | `timestamps` | GPU time of kernels, `GetExecutionTime` (`-timestamps 1`) | ✅ | ✅ | ✅ | ❔ | app 05, app 28 |
 | `setters` | Setter functions that pass GPU objects to the class (`[[kslicer::setter]]`). **Deprecated** (2026-12-22): not supported on any back end and will be removed together with its tests; until then Slang and GLSL still generate it | ❌ | ❌ | ❌ | ❌ | 004, 005 |
 | `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ❌ | ✅ | 018, 019 |
@@ -80,13 +80,11 @@ too (021); buffers of them passed by pointer from arguments of control functions
 or `float4`.
 Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
-¹⁵ CUDA: app 04 works; app 09 (`WarpReduceSum` of a type without an overload) and 055 (hash map) fail to compile.
-
 ### Algorithms and service functions
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `reduction` | Reduction to a class member (`+=`, `min`, `max`, `LiteMath::min/max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | 🟡¹⁶ | ✅ | 003, 101, 102, 109, app 04 |
+| `reduction` | Reduction to a class member (`+=`, `min`, `max`, `LiteMath::min/max`), also over arrays (`m_arr[k] += x`, constant or computed `k`) | ✅ | ✅ | ✅ | ✅ | 003, 101, 102, 109, app 04 |
 | `reduce_add` | `LiteMath::ReduceAdd` into a buffer | ✅ | ❌ | ✅ | ❔ | 045 |
 | `scan` | `std::exclusive_scan`, `std::inclusive_scan` | ✅ | ✅ | ❌ | ✅ | 023, 024 |
 | `sort` | `std::sort` with a lambda comparator | ✅ | ✅ | ❌ | 🟡¹² | 025, 026 |
@@ -104,8 +102,6 @@ separately on NVIDIA GeForce RTX 4090 (2026-12-20).
 ¹² ISPC: 026 works; 025 sorts `uint2` given by pointer from arguments of the control function, which has another layout in
 ISPC (see ¹⁰).
 ¹³ ISPC: 042 works; 054 (`InterlockedAdd3f` is not declared for ISPC) and 045 (`ReduceAdd`) fail to compile.
-¹⁶ CUDA: app 04 works; 003 (shared memory of a vector type initialized by a scalar) and 109 (locals of the control
-function) fail to compile, 102 (reduction to elements of member arrays) gives zeros.
 
 ### Data, memory and textures
 
@@ -178,8 +174,8 @@ test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
 | `member_func` | Calling non-kernel member functions of the main class | ✅ | ✅ | ✅ | ✅ | 044, app 18 |
 | `free_func` | Free `static`/`inline` functions, forward declarations | ✅ | ✅ | ✅ | ❔ | 058 |
-| `struct_pod` | Structs of POD fields, aggregate initialization | ✅ | ✅ | 🟡¹⁷ | ❔ | 020 |
-| `struct_member_func` | Member functions of user structs (`const`, modifying, `static`), free functions called from them; methods not called from kernels (host-only code) are not copied to shaders | ✅ | ❌ | 🟡¹⁸ | ❔ | 061, 107, 108 |
+| `struct_pod` | Structs of POD fields, aggregate initialization | ✅ | ✅ | ✅ | ❔ | 020 |
+| `struct_member_func` | Member functions of user structs (`const`, modifying, `static`), free functions called from them; methods not called from kernels (host-only code) are not copied to shaders | ✅ | ❌ | ✅ | ❔ | 061, 107, 108 |
 | `constructors` | Constructors of user structs, initializer lists, direct initialization `Ray ray(a, b, c);` | ✅ | ❌ | ✅ | ❔ | 040, 110 |
 | `class_access` | User types declared with `class` and access specifiers (`public:`, `private:`) | ✅ | ❔ | ✅ | ❔ | 110 |
 | `const_ref_locals` | Local constant references `const T& x = expr;` (a copy in Slang) | ✅ | ❔ | ✅ | ❔ | 110 |
@@ -197,11 +193,11 @@ test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 | `implicit_casts` | Implicit conversions between scalar types | ✅ | ✅ | ✅ | ❔ | 032 |
 | `litemath` | LiteMath vectors and matrices (`float4`, `float4x4`, `dot`, ...) | ✅ | ✅ | ✅ | ✅ | 031, 043, 050 |
 | `complex` | `complex` numbers from LiteMath | ✅ | ✅ | ✅ | ❔ | 028 |
-| `std_math` | `std::min`, `std::max`, `std::abs`, `std::sqrt`, ... (as declared in `TINYSTL/`) | ✅ | ✅ | 🟡¹⁹ | ✅ | 061, 046 |
+| `std_math` | `std::min`, `std::max`, `std::abs`, `std::sqrt`, ... (as declared in `TINYSTL/`) | ✅ | ✅ | ✅ | ✅ | 061, 046 |
 | `loop_bounds` | Arbitrary start and end expressions of the thread loops | ✅ | ✅ | ✅ | ❔ | 001, 002 |
 | `loop_break` | `break` out of a loop over kernels in an RTV control function | ✅ | ✅ | ❌ | 🧪 | 067, app 03 |
-| `multi_loop` | Several consecutive thread loops in one IPV kernel | ✅ | ❌ | ❌ | ❔ | 063 |
-| `kernel_locals` | Locals declared before the thread loop, used inside it | ✅ | ❌ | ❌ | ❔ | 062 |
+| `multi_loop` | Several consecutive thread loops in one IPV kernel | ✅ | ❌ | ✅ | ❔ | 063 |
+| `kernel_locals` | Locals declared before the thread loop, used inside it | ✅ | ❌ | ✅ | ❔ | 062 |
 | `threadlocal_array` | Local arrays, `[[threadlocal]]` for large ones | ✅ | ✅ | ✅ | ❔ | 033 |
 | `vec_data_ptr` | Passing `m_vec.data()` of member vectors to kernels | ✅ | ✅ | ✅ | ✅ | 027 |
 | `ptr_cast_args` | Pointer casts in arguments of kernel calls: `(T*)ptr`, `reinterpret_cast<const T*>(m_vec.data())`, `static_cast`; one buffer may be passed to a kernel several times with different element types (offsets are separate arguments) | ✅ | ✅ | ✅ | ✅ | 091 |
@@ -209,11 +205,6 @@ test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 | `nested_global_ptr` | Pointers to buffers passed through several function calls | ✅ | ✅ | ✅ | ❔ | 074, 076 |
 | `global_ptr_copies` | Automatic copies of functions called with different buffers | ✅ | ✅ | ✅ | ❔ | 078 |
 
-¹⁷ CUDA: structs in buffers and in the UBO work (009–015, 021, 111); 020 fails to compile (`too many initializer values`
-in the copy of the struct for kernels).
-¹⁸ CUDA: 107 and 108 work; 061 fails to link: methods defined out of the struct are not copied to device code.
-¹⁹ CUDA: 043, 050 work; 061 fails (¹⁸), 046 needs ray tracing; in apps 27 and 30 `using LiteMath::floor` of the kernels
-header hides the scalar `floor(float)`.
 
 **Not supported in kernels** on any back end: recursion; calling kernels from kernels and control
 functions from control functions; `new`/`malloc`, local `std::vector` and `std::string`;

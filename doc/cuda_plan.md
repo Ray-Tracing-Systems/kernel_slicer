@@ -79,29 +79,40 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (ktest of 2026-12-22, after stage 3)
+## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **57 OK, 69 SKIP**, no failures; `compute-sanitizer`: 0 errors on
-all 57. Skipped variants, by the first error (the reason is in their `"skip"`):
+not planned): `python3 ktest.py -b cuda -s all` gives **66 OK, 60 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+`compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
-| C2 | RTV: thread index (`tid`, `tidX`) declared twice (the loop variable of the control function and of the kernel) | 051, 057, 067, apps 01-03, 21 (stage 8 for megakernel) |
-| C4 | locals of control functions used in kernels are lost (`invGamma`, `scale`) | 062, 063, 109 |
+| C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21 |
 | C5 | scan, sort: `std::exclusive_scan`, `std::sort` are left in host code | 023-026 |
-| C7 | composition (`m_pRayTraceImpl_*`, `Evaluate` undefined); virtual functions (`IMaterial`, `IShape`); `-with_buffer_reference` (`AllBufferReferences`) | 018, 099, 100; 069, apps 10, 13; 039, app 26 |
+| C7 | composition (`m_pRayTraceImpl_*`, `Evaluate` undefined); virtual functions (`IMaterial`, `IShape`); `-with_buffer_reference` (`AllBufferReferences`) | 018, 099, 100; 069, apps 10, 13, 27; 039, app 26 |
 | C8 | fp16: `half_float::half` operators are host only (053), wrong results of conversions (022, 070) | 022, 053, 070 |
 | C11 | hash map: `device_vector` has no `find` | 055, 056 |
 | C12 | LiteNN: `LiteMath::as_half` is not in `LiteMathCU.h`, no LiteNN layers for CUDA; block expansion with LiteNN | 071-073, 095, 104, 105, 112 |
-| C13 | `too many initializer values` in the copy of a struct | 020 |
 | C14 | block expansion: kernel called without the launch of a block (`invalid use of member function`) | 030, 092-094, 096, 097 |
-| C15 | reductions: shared memory of a vector type initialized by a scalar (`float4 = FLT_MAX`, 003); `WarpReduceSum` for a type without overload (app 09); reduction to elements of member arrays gives zeros (102) | 003, 102, app 09 |
-| C16 | `using LiteMath::floor` hides the scalar `::floor(float)` (LiteMath has only vector overloads) | apps 27, 30 |
-| C17 | methods of structs defined out of the struct are not copied to device code (nvlink: undefined reference) | 061 |
 | T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
 | R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
 | H | `main.cpp` uses hand-written Vulkan code (GPU wrapper functions, reads of device buffers, visualization) | 002, 064, apps 06, 19 |
+
+Fixed in stage 4 (2026-12-22):
+
+- C4: locals of IPV kernels declared before the loop are placed into the UBO (`ubo->Kernel_x`, the code is shared with
+  Slang: `RewriteLocalVarsInUBO`, `LocalVarInUBOAccess`); a kernel of several loops calls the launches of all its parts
+  (062, 063, 109).
+- C15: shared memory of reductions is initialized with `static_cast<T>(init)`; per-component `atomicAdd/Min/Max` for
+  LiteMath vectors; reduction to elements of member arrays writes all elements; `WarpReduce*` for any type, with
+  `__syncwarp()` (no lockstep since Volta); `localId` of 2D kernels in the templates was `threadIdx.x + W*blockIdx.y`,
+  now `threadIdx.y` as in the rewritten code (003, 102, app 09).
+- `a = LiteMath::min(a, b)` in a kernel was rewritten as `operator=(...)` (the `::` of the arguments was taken for a
+  qualified call) (109).
+- C13: constant arrays of the class are copied with their size, as `static KSLICER_DEV const T name[N]` (020).
+- C16: for functions of the C++ math library which LiteMath has only in vector versions (`floor`, `ceil`, ...), the
+  kernels header adds `using std::floor;` after `using LiteMath::floor;` (app 30; app 27 is C7).
+- C17: methods defined out of the struct are copied after the struct as `KSLICER_DEV inline` (061).
 
 C3 of the previous triage: 032 was a functional cast `unsigned int(x)` of the thread index (fixed: `static_cast`), 057
 is C2, 004 and 005 are setters (deprecated, see below).
@@ -111,10 +122,10 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4 in the order of its list: first C2 (RTV kernels of `templates_cuda/gen_class.cu` declare the thread index
-   once more: 051, 057, 067, apps 01-03, 21), then C4, C13, C16, C17; after them C5 (CUB), C15, C14, H, then C7, C11,
-   C8, C12 by demand. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 57 OK, 69 SKIP); `--no-skip` shows the current first error of the
+1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C13, C15, C16, C17 are
+   done; next C5 (CUB), C14, H, then C7, C11, C8, C12 by demand. C2 is not cheap (RTV is not implemented for CUDA at
+   all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
+2. Check: `python3 ktest.py -b cuda -s all` (now 66 OK, 60 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -218,10 +229,10 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 
 (C1, C3, C6, C9, C10 of the first triage are done by stages 2 and 3.)
 
-- C2, C4, C13, C16, C17 — cheap (C2 also unblocks `memcpy` in 057 and the RTV samples);
+- C4, C13, C16, C17 — done (2026-12-22); C2 turned out to be the absence of RTV for CUDA: stage 8;
 - C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceRadixSort`/`DeviceMergeSort`); checked on
   millions of elements, random sizes, many runs;
-- reductions C15 (vector types, member arrays, warp intrinsics for all types);
+- reductions C15 (vector types, member arrays, warp reductions for all types) — done (2026-12-22);
 - block expansion C14 (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch;
 - H: CUDA versions of the hand-written host code of 002, 064, apps 06, 19 (or the tests rewritten to the usual form);
 - composition, inheritance, virtual functions (C7), hash map (C11), fp16 (C8), LiteNN (C12, without cooperative
@@ -293,6 +304,11 @@ Now one launch per kernel, control function on the host. Megakernel: all kernels
 `__global__` (`-megakernel 1`, as on Vulkan and ISPC); wavefront: separate kernels with payload buffers, persistent
 threads as an option. Tests 051, 067, apps 02, 03, 07, 16, 17, 20; `"megakernel": true` in `ktest.json`. Then the new
 HydraCore3 on CUDA in both modes, compared with Vulkan.
+
+The ordinary RTV mode (`-megakernel 0`, one launch per kernel) does not exist for CUDA either (C2, found in stage 4): the
+kernels of `gen_class.cu` declare the thread index once more, locals of the control function are passed to kernels as
+`&temp` instead of per-thread buffers, the thread counts (`iNumElementsX`) are not defined. It is the wavefront mode
+of this stage and is done first (051, 057, 067, apps 01-03, 21).
 
 ### Stage 9. Ray tracing through OptiX
 
