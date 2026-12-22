@@ -79,19 +79,19 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (ktest of 2026-12-23, after stage 6)
+## Current state (ktest of 2026-12-23, after the software part of stage 8)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
 stage 10); 27 of them also have a `cuda_async` variant (`-cuda_async 1`): `python3 ktest.py -b cuda -s all` gives
-**130 OK (103 `cuda` + 27 `cuda_async`; 7 WARN, the same as Vulkan), 25 SKIP**, no failures (after stage 3: 57 OK, 69
-SKIP; after stage 4b: 118 OK, 31 SKIP); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102,
-app 09; textures: 066, 007, 115). Skipped variants, by the first error (the reason is in their `"skip"`):
+**133 OK (106 `cuda` + 27 `cuda_async`; 7 WARN, the same as Vulkan), 22 SKIP**, no failures (after stage 3: 57 OK, 69
+SKIP; after stage 4b: 118 OK, 31 SKIP; after stage 6: 130 OK, 25 SKIP); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102,
+app 09; textures: 066, 007, 115; ray tracing: 046, 065, app 18). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
 | C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 9 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
 | C7 | virtual functions get a pointer to the main class (`const TestClass* pStorage`, `TestClass` is undefined in kernels); also RTV (C2) | apps 13, 26 |
-| R | ray tracing (stage 8; RTV ones after stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
+| R | ray tracing: RTV ones after stage 9, app 36 with the graphics pipeline (stage 10); 046, 065, app 18 work with software ray tracing (stage 8) | 019, 035-038, apps 07, 16, 17, 20 |
 
 Fixed in stage 4 (2026-12-22):
 
@@ -166,14 +166,14 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 8 is the next (ray tracing: software BVH first, then OptiX; IPV tests 046, 065, app 18 and the ray tracing part
-   of app 36 first). Stages 4, 4b, 5 and 6 are done (4: except the pointer to the main class in virtual functions of C7,
+1. Stage 8 continues with OptiX (the software part is done: 046, 065, app 18; the OptiX SDK headers are to be installed
+   by the user). The ray tracing part of app 36 goes with its graphics pipeline (stage 10). Stages 4, 4b, 5 and 6 are done (4: except the pointer to the main class in virtual functions of C7,
    apps 13, 26, with stage 9; 4b: not checked on CUDA 11 and with HIP, neither is installed here; 5: item 3 only by
    demand). C2 is not cheap (RTV is not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
    CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 130 OK, 25 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
+2. Check: `python3 ktest.py -b cuda -s all` (now 133 OK, 22 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc,cuda -s all` (719 runs, statuses of
-   `ktest_logs/20261222_234933`).
+   `ktest_logs/20261223_001838`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
 4. After the merge of `cuda` into `master` (decision of the user, 2026-12-22):
    - a test of composition (`composClasses`) with IPV kernels, so that composition is checked on CUDA without RTV (all
@@ -514,3 +514,16 @@ the runtime wrapper maps to `hip*` calls).
   - Tests: 006-008, 066, apps 14, 15 work (`cuda_async` variants of 007, 066, app 14), new test 115 (`float` image
     written by a kernel and sampled, RGBA8 texture with two samplers, input and output images of the control function;
     all back ends but ISPC). Slang, GLSL, ISPC: the same statuses as before (719 runs with CUDA).
+- 2026-12-23: stage 8, software ray tracing done (composition, `"composClasses"`).
+  - kslicer: a composed `ISceneObject` member is no longer rejected on CUDA (only hardware ray tracing is: a member which
+    is not composed or has an intersection shader); member functions of the composed class keep `p->x` for pointer
+    arguments on CUDA (`NeedToRewriteMemberExpr` turned it into `p.x`, as for GLSL/Slang where they are `inout`);
+    `typedef struct X Y;` of the kernels header is written as `struct X; typedef struct X Y;`, otherwise the host
+    compiler, which sees the user headers too, takes the host `::X` (app 18, `RandomGen`).
+  - Templates: parameters of `Launch_` functions are `kslicerSizeX/Y/Z` (`a_sizeX` of 046 collided with them);
+    `InitCUDA()` replaces an implementation of the composed member of another type (Embree of app 18) by the composed
+    class, as the Vulkan code replaces it by `VulkanRTX`; the host header includes the header of the composed class if
+    the main header does not (`PrefixDataInclude`).
+  - Tests: 046 (`BFRayTrace` with an intersection function), 065 (`CommitAppendedData`, re-allocations of BVH data),
+    app 18 (new `kmake_sw.json` with `BVH2CommonRT`, the `cuda` variant uses it); CMakeLists of them include
+    `kslicer_cuda.cmake` before `add_subdirectory(RayTracing)` (CrossRT gets `CUDA_MATH`). `compute-sanitizer`: 0 errors.

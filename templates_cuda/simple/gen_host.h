@@ -7,6 +7,9 @@
 #include <array>
 {% endif %}
 #include "{{MainInclude}}"
+{% if HasPrefixData and PrefixDataInclude != "" %}
+#include "{{PrefixDataInclude}}" // data of the composed implementation are copied to the device
+{% endif %}
 {% for Include in AdditionalIncludes %}
 #include "{{Include}}"
 {% endfor %}

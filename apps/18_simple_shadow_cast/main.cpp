@@ -5,8 +5,13 @@
 #include "Image2d.h"
 #include "ArgParser.h"
 
+#ifdef USE_VULKAN
 #include "vk_context.h"
 std::shared_ptr<TestClass> CreateTestClass_Generated(int a_maxThreads, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#endif
+#if defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated(int a_maxThreads); // software ray tracing (kmake_sw.json)
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<TestClass> CreateTestClass_ISPC(int a_maxThreads);
 #endif
@@ -30,9 +35,13 @@ int main(int argc, const char** argv)
   bool isISPC = args.hasOption("--ispc");
   if(onGPU)
   {
+    #ifdef USE_VULKAN
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto ctx = vk_utils::globalContextGet(enableValidationLayers, a_preferredDeviceId);
     pImpl = CreateTestClass_Generated( WIN_WIDTH*WIN_HEIGHT, ctx, WIN_WIDTH*WIN_HEIGHT);
+    #else
+    pImpl = CreateTestClass_Generated( WIN_WIDTH*WIN_HEIGHT);
+    #endif
   }
   #ifdef USE_ISPC
   else if(isISPC)
@@ -63,7 +72,9 @@ int main(int argc, const char** argv)
   std::cout << "CastSingleRay(ovrh) = " << timings[3]              << " ms " << std::endl;
 
   pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::globalContextDestroy();
+  #endif
   return 0;
 }
 

@@ -281,7 +281,7 @@ namespace {{DevNamespace}}
   {% endif %}
   {% for Kernel in Kernels %}
 
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
   {
     {% if Kernel.HasLoopInit %}
     {{Kernel.OriginalName}}_Init<<<1, 1{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
@@ -291,9 +291,9 @@ namespace {{DevNamespace}}
     {% else %}
     dim3 block({{Kernel.WGSizeX}}, {{Kernel.WGSizeY}}, {{Kernel.WGSizeZ}});
     {% if Kernel.EnableBlockExpansion %}
-    dim3 grid(a_sizeX, a_sizeY, a_sizeZ); // sizes of the loop of blocks
+    dim3 grid(kslicerSizeX, kslicerSizeY, kslicerSizeZ); // sizes of the loop of blocks
     {% else %}
-    dim3 grid((a_sizeX + block.x - 1) / block.x, (a_sizeY + block.y - 1) / block.y, (a_sizeZ + block.z - 1) / block.z);
+    dim3 grid((kslicerSizeX + block.x - 1) / block.x, (kslicerSizeY + block.y - 1) / block.y, (kslicerSizeZ + block.z - 1) / block.z);
     {% endif %}
     {{Kernel.OriginalName}}<<<grid, block{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}

@@ -122,7 +122,7 @@ std::shared_ptr<{{MainClassMakerInterface}}> Create{{ctorDecl.ClassName}}{{MainC
 void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
 {
   {% if HasPrefixData %}
-  if({{PrefixDataName}} == nullptr)
+  if({{PrefixDataName}} == nullptr || dynamic_cast<{{PrefixDataClass}}*>({{PrefixDataName}}->UnderlyingImpl(0)) == nullptr) // the code of kernels is that of '{{PrefixDataClass}}'
     {{PrefixDataName}} = std::make_shared<{{PrefixDataClass}}>();
   {% endif %}
   m_stream     = kslicer_cuda::CreateStream();

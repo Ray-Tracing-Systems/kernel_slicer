@@ -132,7 +132,7 @@ namespace {{DevNamespace}}
   // copies from the device wait for it
   {% endif %}
   {% for Kernel in Kernels %}
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t a_sizeX, uint32_t a_sizeY, uint32_t a_sizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
   {% endfor %}
   {% if length(CudaServiceCalls) > 0 %}
 

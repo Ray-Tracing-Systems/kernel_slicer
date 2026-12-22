@@ -1858,8 +1858,10 @@ int main(int argc, const char **argv)
     {
       if(!unsupported.empty())
         break;
-      if(member.kind == kslicer::DATA_KIND::KIND_ACCEL_STRUCT)
-        unsupported = "ray tracing (member '" + member.name + "')";
+      // software ray tracing through composition ("composClasses": BVH2CommonRT, BFRayTrace, ...) is ordinary code of kernels
+      const bool composed = inputCodeInfo.composPrefix.find(kslicer::CleanTypeName(member.containerDataType)) != inputCodeInfo.composPrefix.end();
+      if(member.kind == kslicer::DATA_KIND::KIND_ACCEL_STRUCT && (!composed || member.hasIntersectionShader))
+        unsupported = "hardware ray tracing (member '" + member.name + "'; software ray tracing through \"composClasses\" is supported)";
     }
     if(!unsupported.empty())
     {

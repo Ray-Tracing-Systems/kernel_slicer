@@ -1,0 +1,20 @@
+{
+    "mainClass": "TestClass",
+    "composClasses": [{"interface": "ISceneObject", "implementation": "BVH2CommonRT"}], // software ray tracing, BVH data are member vectors
+    "options": {},
+    "source": [
+        "test_class.cpp",
+        "../RayTracing/BVH2CommonRT.cpp"
+    ],
+    "includeProcess": [
+        "../RayTracing"
+    ],
+    "includeIgnore": [
+        "../LiteMath",
+        "../LiteMathAux"
+    ],
+    "defines": {
+        "KERNEL_SLICER": ""
+    },
+    "end": ""
+}

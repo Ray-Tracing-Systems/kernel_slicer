@@ -140,7 +140,7 @@ arguments of kernels and control functions (copied by `<Func>GPU`; with `-cuda_a
 takes images of members only), `ICombinedImageSampler` members (`std::shared_ptr` or pointer) and vectors of them. Formats:
 `float`, `float2`, `float4`, `uint32_t`/`uchar4` (RGBA8, also sRGB), `ushort4`, `uint16_t`, `uint8_t`, `uint4`; layouts of the
 host are converted to rows. `img[c].x` (a member of a texel of a non-const image) does not compile; `ITexture2D`, `-halfTex`
-and app 20 (ray tracing, stage 8 of [cuda_plan.md](cuda_plan.md)) are not supported.
+and app 20 (RTV kernels, stage 9 of [cuda_plan.md](cuda_plan.md)) are not supported.
 
 ### Graphics pipeline
 
@@ -170,18 +170,23 @@ CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [c
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `rt_query_hw` | `ISceneObject::RayQuery_*` with hardware ray queries | ✅ | ✅ | ❌ | 🧪⁵ | 019, 065, app 16, app 18, app 36 |
-| `rt_bvh_sw` | Software BVH traversal compiled from C++ | ✅ | ✅ | ❌ | ❔ | 046, 065 |
+| `rt_query_hw` | `ISceneObject::RayQuery_*` with hardware ray queries | ✅ | ✅ | ❌²⁰ | 🧪⁵ | 019, 065, app 16, app 18, app 36 |
+| `rt_bvh_sw` | Software BVH traversal compiled from C++ | ✅ | ✅ | ✅²⁰ | ❔ | 046, 065, app 18 (CUDA: `kmake_sw.json`) |
 | `rt_pipeline` | Vulkan ray tracing pipeline (`-enable_ray_tracing_pipeline 1`) | ❌ | ✅ | ❌ | ❌ | 035, 036, 037, app 17 |
-| `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | ❌ | ❔ | 046, 035–038 |
+| `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | 🟡²⁰ | ❔ | 046, 035–038 |
 | `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ❌ | ✅ | app 16, app 17, app 36 |
-| `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ❌ | ❔ | 065 |
+| `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ✅²⁰ | ❔ | 065 |
 | `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | 🧪¹⁷ | ❔ | 069, app 10, app 13, app 27 |
 | `callable_shaders` | Virtual functions as callable shaders (`-enable_callable_shaders 1`) | ❌ | ✅ | ❌ | ❌ | app 26, app 27 |
 
 ⁵ With Embree on the CPU: IPV kernels (app 18, app 36) and RTV kernels (app 07).
 ⁶ The current interface (046) works; the older `-intersectionShader` configs (035–038) fail to compile.
 ⁷ app 16 and app 36 work, app 17 needs `rt_pipeline`.
+²⁰ CUDA: software ray tracing through composition (`"composClasses"`: `BVH2CommonRT`, or a C++ class with an
+intersection function as `BFRayTrace` of 046): 046, 065 (`CommitAppendedData`), app 18 (with `kmake_sw.json`; the generated
+class replaces an implementation of `m_pAccelStruct` of another type, e.g. Embree, by `BVH2CommonRT`). Hardware ray tracing
+(OptiX) is stage 8 of [cuda_plan.md](cuda_plan.md), not done; RTV tests (019, 035–038, apps 07, 16, 17) wait for stage 9,
+app 36 for the graphics pipeline (stage 10).
 ¹⁷ CUDA: experimental support (the dispatch by `m_tag` and the copying of objects may change). 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
 use RTV kernels, not implemented for CUDA yet (stage 9 of `doc/cuda_plan.md`), app 13 also passes the main class to
 virtual functions.

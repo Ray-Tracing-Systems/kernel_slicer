@@ -664,6 +664,14 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
   data["HasPrefixData"]      = (a_classInfo.composPrefix.size() != 0);
   data["PrefixDataName"]     = prefixDataName;
   data["PrefixDataClass"]    = a_composImplName;
+  data["PrefixDataInclude"]  = ""; // header of the implementation if the main class header does not include it (CUDA host code uses its data)
+  if(a_classInfo.composImplASTNode != nullptr && !IsVisibleFromMainClassHeader(a_classInfo.composImplASTNode, a_classInfo, compiler))
+  {
+    const clang::SourceManager& sm = compiler.getSourceManager();
+    const auto* pFile = sm.getFileEntryForID(sm.getFileID(sm.getExpansionLoc(a_classInfo.composImplASTNode->getLocation())));
+    if(pFile != nullptr)
+      data["PrefixDataInclude"] = std::filesystem::path(pFile->getName().str()).filename().u8string(); // its folder is in include paths of CrossRT
+  }
   data["ShaderFolderPrefix"] = a_classInfo.shaderFolderPrefix;
 
   ///////////////////////////////////////////////////////////////////////////

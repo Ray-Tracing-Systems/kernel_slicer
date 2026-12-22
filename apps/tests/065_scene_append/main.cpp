@@ -11,13 +11,19 @@
 #define JSON_LOG_IMPLEMENTATION
 #include "JSONLog.hpp"
 
+#include "BVH2CommonRT.h"
+#ifdef USE_VULKAN
 #include "vk_context.h"
 #include "vk_utils.h"
 #include "vk_buffers.h"
-#include "BVH2CommonRT.h"
 #include "test_class_generated.h"
 std::shared_ptr<SceneAppend> CreateSceneAppend_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures SceneAppend_Generated_ListRequiredDeviceFeatures();
+#endif
+#if defined(USE_CUDA)
+#include "test_class_generated_cuda.h"
+std::shared_ptr<SceneAppend> CreateSceneAppend_Generated();
+#endif
 
 static constexpr uint32_t WIDTH  = 512;
 static constexpr uint32_t HEIGHT = 512;
@@ -62,6 +68,7 @@ static float4x4 MakeMatrix(std::mt19937& a_gen)
          LiteMath::rotate4x4X(angle(a_gen)) * LiteMath::scale4x4(LiteMath::float3(scale(a_gen)));
 }
 
+#ifdef USE_VULKAN
 // Calls Render() via generated 'RenderCmd' with an output buffer bound only once, so bindings of
 // re-allocated member buffers and of re-created TLAS are updated only by CommitAppendedData()
 //
@@ -97,6 +104,19 @@ struct GPURenderer
   VkBuffer                m_buffer = VK_NULL_HANDLE;
   VkDeviceMemory          m_memory = VK_NULL_HANDLE;
 };
+#else
+struct GPURenderer // CUDA: Render() of the generated class does not re-copy member vectors, only CommitAppendedData() does
+{
+  GPURenderer(SceneAppend_Generated* a_pGen) : m_pGen(a_pGen) {}
+  std::vector<uint32_t> Render()
+  {
+    std::vector<uint32_t> image(WIDTH*HEIGHT);
+    m_pGen->Render(WIDTH, HEIGHT, image.data());
+    return image;
+  }
+  SceneAppend_Generated* m_pGen = nullptr;
+};
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -113,13 +133,19 @@ int main(int argc, const char** argv)
 
   std::shared_ptr<SceneAppend> pRef  = std::make_shared<SceneAppend>(); // CPU reference, gets the same operations
   std::shared_ptr<SceneAppend> pImpl = nullptr;
+  #ifdef USE_VULKAN
   vk_utils::VulkanContext      ctx;
+  #endif
   if(onGPU)
   {
+    #ifdef USE_VULKAN
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto features = SceneAppend_Generated_ListRequiredDeviceFeatures();
     ctx           = vk_utils::globalContextInit(features, enableValidationLayers, a_preferredDeviceId);
     pImpl         = CreateSceneAppend_Generated(ctx, WIDTH*HEIGHT);
+    #else
+    pImpl         = CreateSceneAppend_Generated();
+    #endif
     g_pGenerated  = dynamic_cast<SceneAppend_Generated*>(pImpl.get());
     auto pSoftwareImpl = dynamic_cast<BVH2CommonRT*>(pImpl->m_pAccelStruct->UnderlyingImpl(0));
     if(pSoftwareImpl != nullptr && pImpl->m_pAccelStruct->UnderlyingImpl(1) == pSoftwareImpl) // software ray tracing on GPU
@@ -171,7 +197,13 @@ int main(int argc, const char** argv)
     {
       pImpl->CommitDeviceData();
       if(onGPU)
+      {
+        #ifdef USE_VULKAN
         pRenderer = std::make_unique<GPURenderer>(g_pGenerated, ctx);
+        #else
+        pRenderer = std::make_unique<GPURenderer>(g_pGenerated);
+        #endif
+      }
     }
     else
       pImpl->CommitAppendedData();
@@ -238,8 +270,10 @@ int main(int argc, const char** argv)
   pRenderer    = nullptr;
   g_pGenerated = nullptr;
   pImpl        = nullptr;
+  #ifdef USE_VULKAN
   ctx          = vk_utils::VulkanContext{};
   if(onGPU)
     vk_utils::globalContextDestroy();
+  #endif
   return allOk ? 0 : 1;
 }

@@ -257,7 +257,7 @@ bool kslicer::FunctionRewriter2::NeedToRewriteMemberExpr(const clang::MemberExpr
         }
       }
     }
-    else if(!isKernel) // for common member functions
+    else if(!isKernel && !m_codeInfo->pShaderCC->IsCUDA()) // for common member functions; CUDA keeps pointer arguments
     {
       const std::string exprContent = GetRangeSourceCode(expr->getSourceRange(), m_compiler);
       auto pos = exprContent.find("->");

@@ -755,13 +755,18 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
     for(const auto& pair : kslicer::SortByKeysByLen(m_typesReplacement)) // longest first: "unsigned int" before "unsigned"
       ReplaceFirst(typeInCL, pair.first, pair.second);
     {
-      // typedefs are written before structs: 'typedef struct X Y;' also declares 'X'
+      // typedefs are written before structs: 'struct X;' declares 'X' of the device namespace. 'typedef struct X Y;' alone would
+      // refer to the host '::X' if the host compiler sees it too (host part of the generated class includes the user headers)
       const auto* pTypedef = clang::dyn_cast_or_null<clang::TypedefNameDecl>(a_decl.astNode);
       const auto* pRecord  = (pTypedef != nullptr) ? pTypedef->getUnderlyingType().getCanonicalType()->getAsRecordDecl() : nullptr;
       const bool userRecord = (pRecord != nullptr) && !pRecord->getName().empty() && !pRecord->getDeclContext()->getRedeclContext()->isNamespace(); // not LiteMath, std
       if(userRecord)
-        typeInCL = std::string(pRecord->isUnion() ? "union " : "struct ") + pRecord->getNameAsString();
-      result = "typedef " + typeInCL + " " + a_decl.name + ";";
+      {
+        const std::string recordDecl = std::string(pRecord->isUnion() ? "union " : "struct ") + pRecord->getNameAsString();
+        result = recordDecl + "; typedef " + recordDecl + " " + a_decl.name + ";";
+      }
+      else
+        result = "typedef " + typeInCL + " " + a_decl.name + ";";
     }
     break;
     default:
