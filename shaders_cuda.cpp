@@ -529,6 +529,23 @@ static void CollectMethodsCUDA(const clang::CXXRecordDecl* a_record, std::vector
   }
 }
 
+// methods of a struct which are only declared in it and defined out of it ('float SphereLight::Attenuation(float) const { ... }')
+//
+static void CollectOutOfLineMethodsCUDA(const clang::CXXRecordDecl* a_record, std::vector<const clang::FunctionDecl*>& a_defs)
+{
+  for(const clang::Decl* pDecl : a_record->decls())
+  {
+    if(pDecl->isImplicit())
+      continue;
+    const clang::FunctionDecl* pFunc = clang::dyn_cast<clang::FunctionDecl>(pDecl);
+    const clang::FunctionDecl* pDef  = nullptr;
+    if(pFunc != nullptr && clang::isa<clang::CXXMethodDecl>(pFunc) && pFunc->hasBody(pDef) && pDef != nullptr && pDef->isOutOfLine())
+      a_defs.push_back(pDef);
+    else if(const auto* pNested = clang::dyn_cast<clang::CXXRecordDecl>(pDecl))
+      CollectOutOfLineMethodsCUDA(pNested, a_defs);
+  }
+}
+
 std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, const clang::CompilerInstance& a_compiler, std::shared_ptr<kslicer::FunctionRewriter> a_pRewriter)
 {
   std::string typeInCL = a_decl.type;
@@ -562,6 +579,11 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
       for(auto p = offsets.rbegin(); p != offsets.rend(); ++p)
         originalText.insert(*p, "KSLICER_DEV ");
       result = originalText + ";";
+      std::vector<const clang::FunctionDecl*> outOfLine;
+      if(record != nullptr)
+        CollectOutOfLineMethodsCUDA(record, outOfLine);
+      for(const auto* pDef : outOfLine) // 'inline': the header is included in several translation units
+        result += "\n\n  KSLICER_DEV inline " + kslicer::GetRangeSourceCode(pDef->getSourceRange(), a_compiler);
     }
     break;
     case kslicer::DECL_IN_CLASS::DECL_CONSTANT:
@@ -573,6 +595,11 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
     {
       ReplaceFirst(typeInCL, "const ", "");
       result = "static constexpr " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
+    }
+    else if(a_decl.isArray) // device memory: a host array can not be read in kernels
+    {
+      ReplaceFirst(typeInCL, "const ", "");
+      result = "static KSLICER_DEV const " + typeInCL + " " + a_decl.name + "[" + std::to_string(a_decl.arraySize) + "] = " + originalText + ";";
     }
     else
       result = "static " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
