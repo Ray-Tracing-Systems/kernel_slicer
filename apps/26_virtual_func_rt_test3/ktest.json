@@ -4,6 +4,6 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true,
          "skip": "virtual functions / callable shaders are implemented only in GLSL back-end (found 2026-11-05)"},
         {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: RTV kernels are not implemented for CUDA (stage 8, C2); virtual functions get a pointer to the main class (C7), see doc/cuda_plan.md (found 2026-12-22)"}
+         "skip": "CUDA: RTV kernels are not implemented for CUDA (stage 9, C2); virtual functions get a pointer to the main class (C7), see doc/cuda_plan.md (found 2026-12-22)"}
     ]
 }

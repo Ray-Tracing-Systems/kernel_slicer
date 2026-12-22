@@ -2,8 +2,8 @@
 
 Status of 2026-12-21 (kslicer `5ac5cb4c`, CUDA 12.9, RTX 4090, driver 580). The goal: the CUDA back end
 (`-shaderCC cuda`) at the level of the ISPC back end — regular tests pass on CUDA in `ktest`, the CUDA column of
-[features.md](features.md) is filled with results. RTV megakernel/wavefront and ray tracing through OptiX are separate
-stages at the end.
+[features.md](features.md) is filled with results. Ray tracing through OptiX, RTV megakernel/wavefront and the graphics
+pipeline on a software rasterizer are separate stages at the end.
 
 ## Target design
 
@@ -82,15 +82,15 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 ## Current state (ktest of 2026-12-22, stage 4 in progress)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-not planned): `python3 ktest.py -b cuda -s all` gives **95 OK, 31 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
+stage 10): `python3 ktest.py -b cuda -s all` gives **95 OK, 31 SKIP**, no failures (after stage 3: 57 OK, 69 SKIP);
 `compute-sanitizer`: 0 errors on all of them (memcheck; racecheck for the reductions 003, 102, app 09). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
-| C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 8 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
+| C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 9 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
 | C7 | virtual functions get a pointer to the main class (`const TestClass* pStorage`, `TestClass` is undefined in kernels); also RTV (C2) | apps 13, 26 |
 | T | textures and images (stage 6) | 006-008, 066, apps 14, 15 |
-| R | ray tracing (stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
+| R | ray tracing (stage 8; RTV ones after stage 9) | 019, 035-038, 046, 065, apps 07, 16-18, 20 |
 
 Fixed in stage 4 (2026-12-22):
 
@@ -167,7 +167,7 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 1. Stage 4, then stage 4b (simple synchronous code, default; see its section). Stage 4: C4, C5, C13, C14, C15, C16, C17, H are
    done; the rest of stage 4 (the pointer to the main class in virtual functions of C7) is by demand, so the next is stage 4b. C2 is not cheap (RTV is not implemented for CUDA at
-   all) and moves to stage 8. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
+   all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the CUDA column of `features.md`.
 2. Check: `python3 ktest.py -b cuda -s all` (now 95 OK, 31 SKIP); `--no-skip` shows the current first error of the
    skipped ones. After a change of shared code also `-b slang,glsl,ispc -s all` (547 runs, statuses of
    `ktest_logs/20261221_224835`).
@@ -238,8 +238,8 @@ Done (see Progress).
 1. `tests_common.cmake`: `CUDA_MATH` for all files of a CUDA build, `CMAKE_CUDA_ARCHITECTURES native` before
    `enable_language(CUDA)` if not set, `--expt-relaxed-constexpr` (`std::min/max` in device code). Sources of the new
    generated files in `add_kslicer_test` are added in stage 2.
-2. kslicer: a clear error for features the CUDA back end does not have (graphics pipeline, textures until stage 6,
-   ray tracing until stage 9) instead of a crash in the template (G) or a failure of nvcc; `requireFeatures` reports
+2. kslicer: a clear error for features the CUDA back end does not have (graphics pipeline until stage 10, textures until
+   stage 6, ray tracing until stage 8) instead of a crash in the template (G) or a failure of nvcc; `requireFeatures` reports
    them from `features.md`, where they are ❌ for CUDA.
 
 ### Stage 2. New generated code
@@ -272,7 +272,7 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 
 (C1, C3, C6, C9, C10 of the first triage are done by stages 2 and 3.)
 
-- C4, C13, C16, C17 — done (2026-12-22); C2 turned out to be the absence of RTV for CUDA: stage 8;
+- C4, C13, C16, C17 — done (2026-12-22); C2 turned out to be the absence of RTV for CUDA: stage 9;
 - C5: scan and sort with CUB (`cub::DeviceScan`, `cub::DeviceMergeSort`) — done (2026-12-22);
 - reductions C15 (vector types, member arrays, warp reductions for all types) — done (2026-12-22);
 - block expansion C14 (030, 092-097): `__shared__`, `__syncthreads()`, block size of the launch — done (2026-12-22);
@@ -285,7 +285,7 @@ In the order of the table, each fix enables CUDA variants of its tests and updat
 Request of the user (2026-12-22): a separate set of templates which generates the simplest possible CUDA code, an option
 **on by default**. It must not need a recent CUDA: no streams, graphs, events, stream-ordered allocation; a synchronous
 version of the class. In particular it must work with old versions of CUDA and with CUDA clones such as HIP. The code of
-stages 2-3 (streams, `<Func>Cmd(stream, ...)`, graph capture) becomes the non-default variant, stage 7 develops it.
+stages 2-3 (streams, `<Func>Cmd(stream, ...)`, graph capture) becomes the non-default variant, stage 11 develops it.
 
 Design (agreed with the user on 2026-12-22):
 
@@ -307,8 +307,8 @@ Design (agreed with the user on 2026-12-22):
 - ktest: the `cuda` variants test the default (simple) code, `cuda_async` variants (`"options": {"-cuda_async": 1}`)
   the other one on a subset of tests.
 
-Order: after stage 4 (its fixes are mostly in the kernel code shared by both variants), before stages 6-9, so that
-textures, megakernel and OptiX are implemented with both variants in mind.
+Order: after stage 4 (its fixes are mostly in the kernel code shared by both variants), before stages 6-11, so that
+textures, OptiX, megakernel and the graphics pipeline are implemented with both variants in mind.
 
 ### Stage 5. Vulkan shaders for any host layout
 
@@ -332,14 +332,28 @@ is made by kslicer with dummy padding fields. With CUDA alignment many structs m
 addressing) and surface objects for writes, or buffers with software sampling as in ISPC; arrays of textures. Tests 006,
 007, 008, 066, apps 14, 15, 20.
 
-### Stage 7. CUDA Graphs and asynchronous execution
+Order changed by the user on 2026-12-22: ray tracing (now stage 8) before RTV (now stage 9), since several tests and
+samples trace rays in one ordinary kernel; the graphics pipeline is planned as stage 10; CUDA Graphs (was stage 7) moved
+to the end as stage 11 and may be not done. There is no stage 7 now.
 
-`<Func>Cmd` with stream capture works from stage 2. This stage makes it convenient and fully asynchronous: helpers to
-capture a control function into a graph (or a kslicer option), several pinned staging buffers for plain members (now
-`UpdatePlainMembers` waits for the stream before writing the staging), update of graph parameters
-(`cudaGraphExecUpdate`), several streams; a test which compares graph and direct execution and measures them.
+### Stage 8. Ray tracing through OptiX
 
-### Stage 8. RTV megakernel and wavefront
+`ISceneObject` (CrossRT) for CUDA: software BVH first (`rt_bvh_sw`, the C++ BVH traversal through composition, a
+reference), then OptiX 7+ (`libnvoptix.so` is in the driver; the headers of the OptiX SDK are not on this machine: `pbrt-v4/src/pbrt/gpu/optix/optix.h` is a file of pbrt, not of the SDK; the headers are needed, e.g. from the OptiX SDK or the public repository NVIDIA/optix-dev): GAS/IAS from
+`AddGeom_Triangles3f`/`AddInstance`, `RayQuery_NearestHit`/`AnyHit` in kernels become `optixTrace` from raygen programs
+launched with `optixLaunch`, custom primitives as intersection programs, instances, scene append. OptiX programs are
+device code too, so they fit the split of host and device files. Tests 019, 035-038, 046, 065, apps 01, 16-18, 20,
+HydraCore3.
+
+First the tests and samples which trace rays in ordinary (IPV) kernels and do not need RTV: 046, 065, app 18, the ray
+tracing part of app 36 (its graphics pipeline is stage 10). The others use RTV kernels and are finished after stage 9:
+019, 035-038, apps 07, 16, 17, 20 (app 20 also needs textures of stage 6).
+
+### Stage 9. RTV megakernel and wavefront
+
+Composition (`composClasses`) is an important feature which must work on every back end (the user, 2026-12-22): its
+CUDA mark is 🟡 only because all its tests (018, 019, 099, 100) use RTV kernels, so RTV is needed for it as well; a test
+of composition with IPV kernels would check it on CUDA before this stage. Virtual functions stay experimental.
 
 Now one launch per kernel, control function on the host. Megakernel: all kernels of a control function joined into one
 `__global__` (`-megakernel 1`, as on Vulkan and ISPC); wavefront: separate kernels with payload buffers, persistent
@@ -351,19 +365,35 @@ kernels of `gen_class.cu` declare the thread index once more, locals of the cont
 `&temp` instead of per-thread buffers, the thread counts (`iNumElementsX`) are not defined. It is the wavefront mode
 of this stage and is done first (051, 057, 067, apps 01-03, 21).
 
-### Stage 9. Ray tracing through OptiX
+### Stage 10. Graphics pipeline on a software rasterizer on GPU
 
-`ISceneObject` (CrossRT) for CUDA: software BVH first (`rt_bvh_sw`, the C++ BVH traversal through composition, a
-reference), then OptiX 7+ (`libnvoptix.so` is in the driver; the headers of the OptiX SDK are not on this machine: `pbrt-v4/src/pbrt/gpu/optix/optix.h` is a file of pbrt, not of the SDK; the headers are needed, e.g. from the OptiX SDK or the public repository NVIDIA/optix-dev): GAS/IAS from
-`AddGeom_Triangles3f`/`AddInstance`, `RayQuery_NearestHit`/`AnyHit` in kernels become `optixTrace` from raygen programs
-launched with `optixLaunch`, custom primitives as intersection programs, instances, scene append. OptiX programs are
-device code too, so they fit the split of host and device files. Tests 019, 035-038, 046, 065, apps 01, 16-18, 20,
-HydraCore3.
+Request of the user (2026-12-22): the graphics pipeline (`LiteRS`, `apps/LiteMath/raster.h`) is needed on CUDA too,
+based on a software rasterizer on GPU, as ISPC does it on CPU (`GPDrawsISPC` of `templates_ispc/`): draws of control
+functions call `Draw`/`DrawInstanced` of `LiteRS::Pipeline::backend`, the generated class implements them with kernels.
+
+- vertex shader: a kernel over vertices (instances), writes `LiteRS::Vertex<V>` to a device buffer;
+- setup: a kernel over triangles: clipping, culling (`cullMode`, `frontFace`), `LiteRS::detail::Triangle<V>` with the
+  same layout as the C++ one (`static_assert`, as ISPC), polygon modes of `raster.h` (fill, line, point);
+- binning: triangles to screen tiles (counts, prefix sum, lists in the order of primitives);
+- rasterization: a block per tile, a thread per pixel (or a small group of pixels), triangles of the tile in the order of
+  primitives, so that the depth test and blending give the result of the C++ implementation; the pixel shader is called
+  inline, depth test, depth write, blending, not interpolated data (flat varyings);
+- render targets and depth are device buffers; indirect draws (`DrawIndirect`) through the device-side size, as indirect
+  dispatch;
+- tests 080-090, 103, apps 31-36; the result is compared with the C++ `LiteRS` (as for ISPC); `features.md` rows of the
+  graphics pipeline get their CUDA marks.
+
+### Stage 11. CUDA Graphs and asynchronous execution (may be not done)
+
+`<Func>Cmd` with stream capture works from stage 2. This stage makes it convenient and fully asynchronous: helpers to
+capture a control function into a graph (or a kslicer option), several pinned staging buffers for plain members (now
+`UpdatePlainMembers` waits for the stream before writing the staging), update of graph parameters
+(`cudaGraphExecUpdate`), several streams; a test which compares graph and direct execution and measures them.
 
 ### Not planned
 
-Graphics pipeline on CUDA (error message, ❌), cooperative vectors, HIP/MUSA on hardware (no hardware here; the
-generator should keep `hip` working where it is cheap: the runtime wrapper maps to `hip*` calls).
+Cooperative vectors, HIP/MUSA on hardware (no hardware here; the generator should keep `hip` working where it is cheap:
+the runtime wrapper maps to `hip*` calls).
 
 ## Progress
 

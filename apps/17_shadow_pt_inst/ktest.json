@@ -4,7 +4,7 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true,
          "skip": "ray tracing pipeline is not supported by Slang back-end: host code loads *.glsl.spv (found 2026-11-05)"},
         {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: ray tracing is not supported yet (stage 9 of doc/cuda_plan.md) (found 2026-12-22)"}
+         "skip": "CUDA: ray tracing is not supported yet (stage 8 of doc/cuda_plan.md) (found 2026-12-22)"}
     ],
     "requires": ["../resources/HydraCore"]
 }

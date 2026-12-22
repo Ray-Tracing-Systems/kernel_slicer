@@ -80,7 +80,7 @@ too (021); buffers of them passed by pointer from arguments of control functions
 or `float4`.
 
 ¹⁵ CUDA: data members and calls of the composed classes are translated, but 018, 019, 099 and 100 use RTV kernels, which
-are not implemented for CUDA yet (stage 8 of `doc/cuda_plan.md`).
+are not implemented for CUDA yet (stage 9 of `doc/cuda_plan.md`).
 Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
 ### Algorithms and service functions
@@ -137,6 +137,7 @@ kernel arguments and `ITexture2D` are not supported.
 Vertex and pixel shaders `kernelVS_/kernelPS_` with `LiteRS` commands in control functions
 (`apps/LiteMath/raster.h`, compatibility include in `apps/LiteMathAux/raster.h`, plan: [graphics_pipeline_plan.md](graphics_pipeline_plan.md)). Vulkan 1.0 by default, Vulkan 1.3 with `-gp_dynamic_rendering 1`; tests check both. ISPC: vertex and pixel shaders and
 rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS::DrawBackend`).
+CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [cuda_plan.md](cuda_plan.md)).
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
@@ -171,7 +172,7 @@ rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS:
 ⁶ The current interface (046) works; the older `-intersectionShader` configs (035–038) fail to compile.
 ⁷ app 16 and app 36 work, app 17 needs `rt_pipeline`.
 ¹⁷ CUDA: experimental support (the dispatch by `m_tag` and the copying of objects may change). 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
-use RTV kernels, not implemented for CUDA yet (stage 8 of `doc/cuda_plan.md`), app 13 also passes the main class to
+use RTV kernels, not implemented for CUDA yet (stage 9 of `doc/cuda_plan.md`), app 13 also passes the main class to
 virtual functions.
 
 ## 2. C++ language features
