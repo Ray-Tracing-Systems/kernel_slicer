@@ -28,8 +28,10 @@ struct KernelArgs
 };
 
 [shader("vertex")]
-GPVertexOut main(uint a_vertexId : SV_VertexID, {% if Kernel.GPInstanced %}uint a_instanceId : SV_InstanceID, {% endif %}uniform KernelArgs kgenArgs)
+GPVertexOut main(uint a_vertexId : SV_VertexID, {% if Kernel.GPInstanced %}uint a_instanceId : SV_InstanceID, {% endif %}uniform KernelArgs kgenArgs,
+                 out float a_pointSize : SV_PointSize)
 {
+  a_pointSize = 1.0f; // LiteRS::PolygonMode::POINT draws vertices as pixels
   GPVertexOut res;
   res.pos = {{Kernel.GPFuncName}}(a_vertexId{% if Kernel.GPInstanced %}, a_instanceId{% endif %}{% for UserArg in Kernel.UserArgs %}, kgenArgs.{{UserArg.Name}}{% endfor %}{% if Kernel.GPHasVaryings %}, res.v{% endif %}{% if Kernel.GPHasFlat %}, res.f{% endif %});
   return res;

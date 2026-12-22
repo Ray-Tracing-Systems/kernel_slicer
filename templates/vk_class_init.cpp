@@ -2368,6 +2368,9 @@ VkPhysicalDeviceFeatures2 {{MainClassName}}{{MainClassSuffix}}::ListRequiredDevi
   features2.features.shaderInt64   = {{GlobalUseInt64}};
   features2.features.shaderFloat64 = {{GlobalUseFloat64}};
   features2.features.shaderInt16   = {{GlobalUseInt16}};
+  {% if HasGraphics %}
+  features2.features.fillModeNonSolid = VK_TRUE; // graphics pipeline: LiteRS::PolygonMode::LINE and POINT
+  {% endif %}
   
   void** ppNext = &features2.pNext;
   {% if HasRTXAccelStruct or ForceRayGen or UseCallable or HasIntersectionShaders %}

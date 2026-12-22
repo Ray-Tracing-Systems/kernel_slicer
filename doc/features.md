@@ -156,6 +156,7 @@ CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [c
 | `gp_resize` | `ResizeGraphicsTargets()` after host image resize, before recording commands; preserves scene buffers and updates target descriptors | ✅ | ✅ | ❌ | ❔ | 080 |
 | `gp_raw_uint4` | Raw `Image2D<uint4>` attachments (`RGBA32_UINT`), `uint4` pixel outputs, mixed float/uint MRT and `clearUintColor`; integer attachments ignore blending | ✅ | ✅ | ❌ | ❌ | 082 |
 | `gp_flat_varyings` | Not interpolated data of shaders: `VS(..., V* a_out, F* a_flat)`, `PS(const V& a_in, const F& a_flat)`; fields of `F` (`int`, `uint`, `int2-4`, `uint2-4`, float types) are taken from the first vertex of a triangle (Vulkan provoking vertex), also after clipping; integer fields in `V` are an error | ✅ | ✅ | ❌ | ✅ | 103 |
+| `gp_polygon_mode` | `LiteRS::Pipeline::polygonMode` (`FILL`, `LINE`, `POINT`, wireframe and points of triangles after culling): baked into Vulkan pipelines (`fillModeNonSolid`, point size 1), `ResizeGraphicsTargets()` recreates them after a change; Vulkan lines may differ from the DDA of LiteRS by one pixel; ISPC draws lines and points by C++ LiteRS | ✅ | ✅ | ❌ | ✅ | 113 |
 
 ### Ray tracing and virtual functions
 

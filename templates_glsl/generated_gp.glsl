@@ -42,6 +42,7 @@ layout(location = 0) out {{Kernel.GPVaryings}} gpVaryings; // output of vertex s
 {% endif %}
 void main()
 {
+  gl_PointSize = 1.0; // LiteRS::PolygonMode::POINT draws vertices as pixels
   {% if Kernel.GPHasFlat %}
   {{Kernel.GPVaryings}} varyings;
   {{Kernel.GPFlat}} flatData;

@@ -177,10 +177,6 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 4. After the merge of `cuda` into `master` (decision of the user, 2026-12-22):
    - a test of composition (`composClasses`) with IPV kernels, so that composition is checked on CUDA without RTV (all
      its tests 018, 019, 099, 100 use RTV now); composition must work on every back end;
-   - `LiteRS::Pipeline::polygonMode` (line and point modes of `raster.h`, LiteMath 2362a12 of another author) in the
-     Vulkan graphics pipeline: `templates/inc_gp_vulkan.cpp` always sets `VK_POLYGON_MODE_FILL`, so Slang/GLSL draw
-     filled triangles where the C++ `LiteRS` draws lines or points (needs `fillModeNonSolid`; the point size of
-     `raster.h`); no test uses these modes yet. ISPC already gives such draws to the C++ `LiteRS` (dae2cd22).
 5. App 05 has untracked `test_class_cuda_cuda.*` from a generation before the fix of the `_cuda` suffix: stale, not
    built, can be deleted.
 
@@ -336,6 +332,10 @@ is made by kslicer with dummy padding fields. With CUDA alignment many structs m
    generated without `CUDA_MATH` is built with it (or the other way), the build fails with a message to run kslicer with
    the same defines, instead of wrong results.
 3. Optional, by demand: shaders for both layouts in one generation (two sets of SPIR-V, chosen by `CUDA_MATH`).
+4. Done (moved here from "after the merge" by the user, 2026-12-22): `LiteRS::Pipeline::polygonMode` in the Vulkan
+   graphics pipeline. The pipeline state and its recreation in `ResizeGraphicsTargets()` after a change of the mode came
+   from master (38177d11, another author); `fillModeNonSolid` and the point size 1 in vertex shaders (Slang
+   `SV_PointSize`, GLSL `gl_PointSize`) were added here; test 113.
 
 ### Stage 6. Textures and images
 
@@ -468,3 +468,8 @@ the runtime wrapper maps to `hip*` calls).
     118 OK, 31 SKIP; `compute-sanitizer` memcheck of the simple variant: 0 errors on 003, 023, 025, 055, 059, 064, 069, 092, 102.
   - Not checked: CUDA 11 (only CUDA 12.9 is installed; `std::sort` uses `cub::DeviceMergeSort`, which older CUB may
     not have) and HIP (no hipcc).
+- 2026-12-22: stage 5, item 4 (polygon modes of the Vulkan graphics pipeline): master merged into `cuda` (38177d11:
+  `polygonMode` from the pipeline state, pipelines recreated by `ResizeGraphicsTargets()`), plus `fillModeNonSolid` and
+  the point size; test 113 (lines with back face culling and points into two targets, then a change of the mode to fill
+  and back): Slang, GLSL (all `_dr`/`_ol`/mega variants) and ISPC pass, 0 messages of the validation layers. Vulkan lines
+  are not the DDA of LiteRS (285 against 250 pixels of one triangle): the test compares them within one pixel.
