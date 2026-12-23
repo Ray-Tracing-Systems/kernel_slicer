@@ -14,6 +14,8 @@
 #include <cfloat>
 #include <mutex>
 
+typedef uint32_t uint;
+
 template<typename T> inline size_t ReduceAddInit(std::vector<T>& a_vec, size_t a_targetSize) { return a_vec.size(); }
 template<typename T> inline void   ReduceAddComplete(std::vector<T>& a_vec) { }
 
