@@ -262,7 +262,7 @@ function(add_kslicer_test exe_name)
         # message(STATUS "x = ${x}")
     endif()
 
-    target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external)
+    target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external ../../LiteMathAux)
 
     if(MSVC)
         target_compile_options(${exe_name} PRIVATE -openmp:llvm)
