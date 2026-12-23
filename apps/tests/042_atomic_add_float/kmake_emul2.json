@@ -3,6 +3,7 @@
     "baseClasses"   : [],           // specify all base clases in  reverse order from leaf to root
     "composClasses" : {},           // specify all classes for composition pattern 
     "options" : {
+        "-new_rawname": "1",
         "-pattern"      : "ipv",
         "-shaderCC"     : "slang",
         "-atomicf_emul" : 2,       // emulate float atomics via CAS on 'uint' view of the same buffer (no spirv_asm)

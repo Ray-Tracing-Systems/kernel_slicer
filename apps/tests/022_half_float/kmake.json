@@ -1,6 +1,7 @@
 {
     "mainClass": "HalfTest",
     "options": {
+        "-new_rawname": "1",
         "-forceEnableHalf": 1
     },
     "source": [

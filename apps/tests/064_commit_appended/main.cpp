@@ -13,7 +13,7 @@
 #include "vk_context.h"
 #include "vk_utils.h"
 #include "vk_buffers.h"
-#include "test_class_generated.h"
+#include "AppendTest_generated.h"
 std::shared_ptr<AppendTest> CreateAppendTest_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures AppendTest_Generated_ListRequiredDeviceFeatures();
 

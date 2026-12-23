@@ -21,8 +21,8 @@ public:
   Sorter(){}
 
   virtual void Reserve(size_t n) { m_testData.resize(n); }
-  virtual void Sort(const TestData* a_data   __attribute__((size("a_size"))), unsigned int a_size,
-                          TestData* a_outExc __attribute__((size("a_size"))));
+  virtual void Sort(const TestData* a_data   [[size("a_size")]], unsigned int a_size,
+                          TestData* a_outExc [[size("a_size")]]);
 
   virtual void kernel1D_CopyData(const TestData* a_in, TestData* a_out, unsigned int a_size);                        
 

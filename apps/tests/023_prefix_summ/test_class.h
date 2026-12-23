@@ -14,9 +14,9 @@ class PrefSummTest
 public:
   PrefSummTest(){}
 
-  virtual void PrefixSumm(const int* a_data  __attribute__((size("a_size"))), unsigned int a_size,
-                          int* a_outExc __attribute__((size("a_size"))), 
-                          int* a_outInc __attribute__((size("a_size"))));
+  virtual void PrefixSumm(const int* a_data  [[size("a_size")]], unsigned int a_size,
+                          int* a_outExc [[size("a_size")]], 
+                          int* a_outInc [[size("a_size")]]);
 
   virtual void kernel1D_Test(const int* a_data, unsigned int a_size);                        
 

@@ -9,6 +9,7 @@
                           }
                         }], // specify all classes for composition pattern 
     "options" : {
+        "-new_rawname": "1",
         "-pattern"     : "ipv",
         "-reorderLoops": "YX",
         "-shaderCC"    : "glsl"

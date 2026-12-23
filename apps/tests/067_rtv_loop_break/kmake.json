@@ -1,6 +1,7 @@
 {
     "mainClass": "LoopBreak",
     "options": {
+        "-new_rawname": "1",
         "-pattern": "rtv"
     },
     "source": ["test_class.cpp"],

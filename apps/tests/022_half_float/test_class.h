@@ -44,7 +44,7 @@ public:
     std::cout << "sizeof(TestBox) = " << sizeof(TestBox) << std::endl;
   }
 
-  virtual void Test(float* a_data __attribute__((size("a_size*14"))), unsigned int a_size);
+  virtual void Test(float* a_data [[size("a_size*14")]], unsigned int a_size);
   void kernel1D_Test(float* a_data, unsigned int a_size);
 
   std::vector<TestBox> m_data;

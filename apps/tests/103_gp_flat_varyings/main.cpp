@@ -8,7 +8,7 @@
 
 #ifdef USE_VULKAN
 #include "vk_context.h"
-#include "test_class_generated.h"
+#include "FlatRender_generated.h"
 std::shared_ptr<FlatRender> CreateFlatRender_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures FlatRender_Generated_ListRequiredDeviceFeatures();
 #endif

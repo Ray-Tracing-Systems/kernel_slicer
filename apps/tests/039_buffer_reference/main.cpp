@@ -11,7 +11,7 @@
 
 #include "vk_context.h"
 std::shared_ptr<VectorTest> CreateVectorTest_Generated(size_t a_size, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
-#include "test_class_generated.h"
+#include "VectorTest_generated.h"
 
 int main(int argc, const char** argv)
 {
