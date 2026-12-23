@@ -279,8 +279,22 @@ function(add_kslicer_test exe_name)
     )
     target_link_libraries(${exe_name} PRIVATE tests_common CrossRT tests_common embree3)
 
-    file(COPY ../../RayTracing/bin_win64/embree3.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
-    file(COPY ../../RayTracing/bin_win64/tbb12.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(
+        TARGET ${exe_name}
+        POST_BUILD
+        COMMAND cmake -E copy
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/bin_win64/embree3.dll"
+        "$<TARGET_FILE_DIR:${exe_name}>"
+    )
+    add_custom_command(
+        TARGET ${exe_name}
+        POST_BUILD
+        COMMAND cmake -E copy
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/bin_win64/tbb12.dll"
+        "$<TARGET_FILE_DIR:${exe_name}>"
+    )
 
+    # file(COPY ../../RayTracing/bin_win64/embree3.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+    # file(COPY ../../RayTracing/bin_win64/tbb12.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
     set_target_properties(${exe_name} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endfunction()
