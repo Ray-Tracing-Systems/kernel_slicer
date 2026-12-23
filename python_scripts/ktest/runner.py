@@ -244,7 +244,10 @@ def run_and_compare(run, ctx, log, state):
         state['cpu_done'] = True
     _remove_outputs(folder, gpu_only=True)
     with ctx.gpu_sem:
-        rc, _ = _execute(base + [GPU_FLAG[run.backend]], folder, log, ctx.timeout)
+        rc, out = _execute(base + [GPU_FLAG[run.backend]], folder, log, ctx.timeout)
+        if 'ERROR_EXTENSION_NOT_PRESENT' in out:
+            log.write('VK_ERROR_EXTENSION_NOT_PRESENT')
+            return SKIP
     if rc != 0:
         run.messages.append(f'GPU run: exit code {rc}')
         return FAIL
