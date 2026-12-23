@@ -11,6 +11,12 @@
 #include <omp.h>
 
 typedef unsigned uint;
+#ifdef _MSC_VER
+namespace half_float {
+  class half;
+}
+#define __fp16 half_float::half
+#endif
 
 #include "{{MainInclude}}"
 {% for Include in AdditionalIncludes %}

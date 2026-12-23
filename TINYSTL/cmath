@@ -1,6 +1,12 @@
 #ifndef STD_CMATH_H
 #define STD_CMATH_H
 
+// MSVC only functions
+int _finite(double x);
+int _finitef(float x);
+int _isnan(double x);
+int _isnanf(float x);
+
 float fmax(float a, float b);
 float fmin(float a, float b);
 

@@ -211,6 +211,7 @@ function(add_kslicer_test exe_name)
 
         # ../../LiteMath/Image2d.cpp
     )
+    target_compile_definitions(${exe_name} PRIVATE HALFFLOAT)
 
     file(GLOB config_files "kmake*.json")
     list(GET config_files 0 config_file)
@@ -246,7 +247,7 @@ function(add_kslicer_test exe_name)
         # enable_language(CUDA)
         # find_package(CUDAToolkit REQUIRED)
         add_library(${exe_name}_cuda STATIC)
-        target_compile_definitions(${exe_name}_cuda PUBLIC CUDA_MATH USE_CUDA CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
+        target_compile_definitions(${exe_name}_cuda PUBLIC CUDA_MATH HALFFLOAT USE_CUDA CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
         target_sources(${exe_name}_cuda PRIVATE ${class}_generated.cu)
         target_link_libraries(${exe_name}_cuda PUBLIC CUDA::cudart)
         target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
