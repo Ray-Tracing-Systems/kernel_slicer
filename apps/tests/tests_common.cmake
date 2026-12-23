@@ -212,7 +212,9 @@ function(add_kslicer_test exe_name)
         # ../../LiteMath/Image2d.cpp
     )
 
-    file(READ "kmake.json" config)
+    file(GLOB config_files "kmake*.json")
+    list(GET config_files 0 config_file)
+    file(READ ${config_file} config)
 
     string(JSON class GET ${config} mainClass)
 
