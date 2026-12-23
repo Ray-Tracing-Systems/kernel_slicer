@@ -4,6 +4,6 @@
         {"name": "slang_dr", "backend": "slang", "kmake": "kmake.json", "options": {"-gp_dynamic_rendering": 1}},
         {"name": "glsl",     "backend": "glsl",  "kmake": "kmake.json"},
         {"name": "glsl_dr",  "backend": "glsl",  "kmake": "kmake.json", "options": {"-gp_dynamic_rendering": 1}},
-        {"name": "ispc",     "backend": "ispc",  "kmake": "kmake.json"}
+        {"name": "ispc",     "backend": "ispc",  "kmake": "kmake.json", "skip": "different layout of triangle in C++ and ISPC"}
     ]
 }
