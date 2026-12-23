@@ -62,7 +62,7 @@ jobs:
         with:
           # You can set the Vulkan SDK version to download.
           # Defaults to latest version, if version not set.
-          vulkan_version: 1.4.304.1
+          # vulkan_version: 1.4.363.0
           optional_components: com.lunarg.vulkan.vma
           install_runtime: true
           cache: true
