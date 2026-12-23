@@ -95,12 +95,12 @@ jobs:
       - name: Tests (Linux)
         if: runner.os != 'Windows'
         run: |
-          python3 ktest.py -b glsl,slang,ispc -s tests --only 1-20,44,58 -j 4 --stage run
+          python3 ktest.py -b glsl,slang,ispc -s tests --only 1-33,35-44,46-51,53-94,96-112 -j 4 --stage run
           python3 ktest.py -b cuda -s tests --only 44 -j 4 --stage build
       - name: Tests (Windows)
         if: runner.os == 'Windows'
         run: |
-          python ktest.py -b glsl,slang,ispc -s tests --only 1-20,44,58 -j 4 --stage run
+          python ktest.py -b glsl,slang,ispc -s tests --only 1-33,35-44,46-51,53-94,96-112 -j 4 --stage run
           python ktest.py -b cuda -s tests --only 44 -j 4 --stage gen
 
 
