@@ -39,6 +39,12 @@ endif()
 set(KSLICER_CUDA_CMAKE_DIR ${CMAKE_CURRENT_LIST_DIR})
 
 add_compile_definitions(CUDA_MATH USE_CUDA)
+# without it nvcc computes division, sqrt and math functions exactly (IEEE) and keeps denormals, while Vulkan shaders (the main
+# back end) use relaxed precision: with fast math the CUDA code is up to 2 times faster (HydraCore3 path tracing, the same images)
+option(KSLICER_CUDA_FAST_MATH "nvcc --use_fast_math for kernels: approximate division, sqrt and functions, denormals are flushed to zero" ON)
+if(KSLICER_CUDA_FAST_MATH)
+  add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math>)
+endif()
 # LiteMath has constexpr host functions which are called from device code
 add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
 

@@ -170,7 +170,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. The new HydraCore3 on CUDA in both RTV modes, compared with Vulkan. Stage 9 (RTV wavefront and megakernel) is done:
+1. HydraCore3 on CUDA works in both RTV modes (2026-12-24, see Progress; report in HydraCore3
+   `profiling_results/cuda/`). Its real-time modes need the graphics pipeline (stage 10): the CUDA configs define
+   `DISABLE_RASTERIZATION`. Stage 9 (RTV wavefront and megakernel) is done:
    018, 019, 051, 057, 067, 099, 100, apps 01-03, 07, 16, 17, 20, 21 in both modes. Left for later: custom primitives with OptiX (intersection programs, 046 `kmake_rq.json`), motion blur, C7 (apps 10,
    13, 26, 035-038; virtual functions are experimental: ask the user before working on them). The ray tracing part of
    app 36 goes with its graphics pipeline (stage 10). Stage 4b is not checked on CUDA 11 and with HIP, neither is
@@ -621,3 +623,25 @@ the runtime wrapper maps to `hip*` calls).
     `cuda_async` variants of 019 and 067. `-b cuda -s all`: 172 OK, 14 SKIP; 750 runs of `-b slang,glsl,ispc,cuda -s all`
     (`ktest_logs/20261224_140101`): Slang, GLSL, ISPC have the statuses of `ktest_logs/20261224_132601`. Not done:
     persistent threads (`-persistent 1`).
+- 2026-12-24: the new HydraCore3 (`DefferedShading_V1`, gml_private) on CUDA, megakernel and wavefront, hardware ray
+  tracing with OptiX; configs `kmake/ds_mega_cuda.json`, `kmake/ds_wave_cuda.json`, CMake `-DUSE_CUDA=ON`.
+  - Translator: `megakernelPrePass` (checks of the wavefront pass before the megakernel are not reported), zero
+    initializers of payload locals, `using float4 = float4;` of user code is not copied (`IsLiteMathSelfAliasCUDA`),
+    the final overrider of a virtual function in all kernels (one `.cu`: `RandomGenId` of `Integrator` and
+    `Integrator_BPT` were both defined), constants as device variables (`KSLICER_DEV_VAR`: `std::max(x, EPS)` takes a
+    reference), OptiX launch parameters as bytes (`int2` arguments have constructors), `kslicer_add_cuda` for a static
+    library. Vulkan: layout `static_assert`s only for structs which are copied to the device (CamParameters of Hydra is
+    smaller under `KERNEL_SLICER`). RayTracing: `cbvh_fat` with HALFFLOAT and CUDA_MATH.
+  - `KSLICER_CUDA_FAST_MATH` (nvcc `--use_fast_math`), ON by default (the user: Vulkan is the main back end, its shaders
+    use relaxed precision): path tracing of Hydra is 1.4-2.2 times faster, the images are the same.
+  - Race in the CUB `ReduceAdd`: several calls in a kernel share `TempStorage`, a barrier was missing (045 failed in
+    about 8 % of runs).
+  - Speed, RTX 4090, 11 scenes of `scenes/benchmark`, `mispt`, 1024 spp, relative to the Vulkan megakernel: CUDA
+    megakernel 1.08 (geometric mean; 0.56 Classroom ... 1.99 Staircase 2: faster with 1-3 lights, 1.7-2 times slower with
+    many lights), the same with IEEE math 1.82, CUDA wavefront 2.19 (memory bound). PSNR against Vulkan 40-69 dB.
+    Probable reason (GPU counters are not accessible, ERR_NVGPUCTRPERM): `optixTrace` is a continuation call, live
+    state of the raygen program goes to the stack (up to 352 bytes), Vulkan ray query is inline.
+  - Tests: CUDA builds compile `LiteMath/Image2d.cpp` themselves. The prebuilt `tests_common` is compiled without
+    `CUDA_MATH`, and there `LiteImage::Sampler` has another layout (float4 is aligned to 4, not 16), so the CPU
+    reference of 066 sampled with NEAREST instead of LINEAR. Only a `-b cuda` run showed it: in a run with several
+    back ends ktest takes the CPU image of the Vulkan build.
