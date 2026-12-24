@@ -731,4 +731,6 @@ the runtime wrapper maps to `hip*` calls).
   and racecheck: 0 errors. The C++ reference runs with `cpu.multithreaded = false`: its multithreaded mode clips DDA
   lines by bins of 64x64, the GPU clips them by the scissor (as the single threaded C++).
   The host waits for the GPU once per batch of a draw: it reads the number of (tile, triangle) pairs and of triangles
-  of clipping to size buffers and the radix sort (an internal read of sizes, not of draw counts).
+  of clipping to size buffers and the radix sort (an internal read of sizes, not of draw counts). **[agreed]** the user
+  keeps this read in the first version (simplicity and correctness first); buffers of fixed capacity with an overflow
+  flag or an own binning without sizes on the host are for stage 11 (CUDA Graphs) or if measurements show the wait.
