@@ -16,12 +16,12 @@
 #include "vk_context.h"
 #include "vk_utils.h"
 #include "vk_buffers.h"
-#include "test_class_generated.h"
+#include "SceneAppend_generated.h"
 std::shared_ptr<SceneAppend> CreateSceneAppend_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures SceneAppend_Generated_ListRequiredDeviceFeatures();
 #endif
 #if defined(USE_CUDA)
-#include "test_class_generated_cuda.h"
+#include "SceneAppend_generated_cuda.h"
 std::shared_ptr<SceneAppend> CreateSceneAppend_Generated();
 #endif
 

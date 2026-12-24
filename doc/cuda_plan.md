@@ -527,3 +527,12 @@ the runtime wrapper maps to `hip*` calls).
   - Tests: 046 (`BFRayTrace` with an intersection function), 065 (`CommitAppendedData`, re-allocations of BVH data),
     app 18 (new `kmake_sw.json` with `BVH2CommonRT`, the `cuda` variant uses it); CMakeLists of them include
     `kslicer_cuda.cmake` before `add_subdirectory(RayTracing)` (CrossRT gets `CUDA_MATH`). `compute-sanitizer`: 0 errors.
+- 2026-12-24: master merged into `cuda` (tests 21-112 use `add_kslicer_test` of `apps/tests/tests_common.cmake` and
+  `-new_rawname 1`: generated files are `<MainClass>_generated*`, CUDA ones `<MainClass>_generated_cuda*`). The CUDA
+  part of `tests_common.cmake` is `kslicer_cuda.cmake` (`CUDA_MATH` for all files, `kslicer_add_cuda`) plus
+  `LiteMathAux` for `neural.h`; 046 and 065 keep their own CMakeLists (CrossRT must be compiled with `CUDA_MATH`, the
+  prebuilt `tests_common` library is not). `kslicer_cuda.cmake`: without a GPU (CI) `CMAKE_CUDA_ARCHITECTURES` is
+  `75-virtual` instead of `native`. The ISPC skips of 080, 081, 083, 084, 087, 103 (layout of `Triangle`) are removed:
+  dae2cd22 fixed it in `cuda`. Test 045 did not compile on master with the old CUDA back end; in `cuda` it passes. 719
+  runs: the same statuses as `ktest_logs/20261223_001838` (stale build folders of the tests with new CMakeLists had to be
+  deleted: `CrossRT_LIB_DEPENDS` of the old CMakeCache).

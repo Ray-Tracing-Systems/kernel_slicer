@@ -1,6 +1,7 @@
 {
     "mainClass": "TestClass",
     "options": {
+        "-new_rawname": "1",
         "-composInterface": "ISceneObject",
         "-composImplementation": "BFRayTrace",
         "-intersectionShader": [

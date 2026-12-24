@@ -10,7 +10,7 @@
 
 #include "vk_context.h"
 std::shared_ptr<TestClass> CreateTestClass_Generated(int w, int h, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated); 
-#include "test_class_generated.h"
+#include "TestClass_generated.h"
 
 int main(int argc, const char** argv)
 {

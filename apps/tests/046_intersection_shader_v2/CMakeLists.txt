@@ -48,9 +48,9 @@ set(MAIN_SOURCE main.cpp
                 ../../LiteScene/hydraxml.cpp
                 ../../LiteScene/cmesh4.cpp)
 
-set(VK_SOURCE test_class_generated.cpp
-              test_class_generated_ds.cpp
-              test_class_generated_init.cpp
+set(VK_SOURCE TestClass_generated.cpp
+              TestClass_generated_ds.cpp
+              TestClass_generated_init.cpp
               ../../vkutils/vk_utils.cpp
               ../../vkutils/vk_copy.cpp
               ../../vkutils/vk_context.cpp
@@ -71,7 +71,7 @@ if(USE_VULKAN)
 endif()
 add_executable(testapp ${SOURCE})
 if(USE_CUDA)
-  kslicer_add_cuda(testapp test_class_generated_cuda)
+  kslicer_add_cuda(testapp TestClass_generated_cuda)
 endif()
 
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

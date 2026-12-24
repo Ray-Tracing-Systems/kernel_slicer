@@ -13,8 +13,8 @@ class Sorter
 public:
   Sorter(){}
 
-  virtual void Sort(const uint2* a_data   __attribute__((size("a_size"))), unsigned int a_size,
-                          uint2* a_outExc __attribute__((size("a_size"))));
+  virtual void Sort(const uint2* a_data   [[size("a_size")]], unsigned int a_size,
+                          uint2* a_outExc [[size("a_size")]]);
 
   virtual void kernel1D_CopyData(const uint2* a_in, uint2* a_out, unsigned int a_size);                        
 

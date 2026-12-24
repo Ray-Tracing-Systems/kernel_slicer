@@ -12,6 +12,7 @@
                         }
                         }], // specify all classes for composition pattern 
     "options" : {
+        "-new_rawname": "1",
         "-pattern"    : "rtv",
         "-shaderCC"   : "glsl",
         "-megakernel" : 0,

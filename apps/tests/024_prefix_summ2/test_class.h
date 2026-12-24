@@ -11,8 +11,8 @@ public:
   
   virtual void Resize(size_t n) { m_internalData.resize(n); }
 
-  virtual void PrefixSumm(const int* a_data  __attribute__((size("a_size"))), unsigned int a_size,
-                          int* a_outExc __attribute__((size("a_size"))));
+  virtual void PrefixSumm(const int* a_data  [[size("a_size")]], unsigned int a_size,
+                          int* a_outExc [[size("a_size")]]);
 
   virtual void kernel1D_CopyData(const int* a_data, unsigned int a_size);                        
 

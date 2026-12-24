@@ -1,6 +1,7 @@
 {
     "mainClass": "VectorTest",
     "options": {
+        "-new_rawname": "1",
         "-with_buffer_reference": [
             "all"
         ]

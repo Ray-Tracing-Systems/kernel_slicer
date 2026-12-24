@@ -10,8 +10,12 @@ set(CMAKE_CXX_STANDARD 17)
 
 set(CMAKE_CUDA_STANDARD 17)
 
+# set(CMAKE_CUDA_FLAGS "-O")
+# if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+# set(CMAKE_CUDA_ARCHITECTURES 86)
+# endif()
 if(USE_CUDA)
-    include(${CMAKE_CURRENT_LIST_DIR}/../kslicer_cuda.cmake)
+    include(${CMAKE_CURRENT_LIST_DIR}/../kslicer_cuda.cmake) # CUDA_MATH and USE_CUDA for all files, nvcc options
 endif()
 
 find_package(OpenMP REQUIRED)
@@ -205,8 +209,11 @@ function(add_kslicer_test exe_name)
 
         # ../../LiteMath/Image2d.cpp
     )
+    target_compile_definitions(${exe_name} PRIVATE HALFFLOAT)
 
-    file(READ "kmake.json" config)
+    file(GLOB config_files "kmake*.json")
+    list(GET config_files 0 config_file)
+    file(READ ${config_file} config)
 
     string(JSON class GET ${config} mainClass)
 
@@ -230,10 +237,13 @@ function(add_kslicer_test exe_name)
     elseif(USE_CUDA)
         # host class: compiled by the host compiler; kernels and the runtime: by nvcc (see apps/kslicer_cuda.cmake)
         kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
-        target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
+        target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external ../../LiteMathAux) # LiteMathAux: neural.h of LiteNN
+
+        # get_target_property(x CUDA::cudart MSVC_RUNTIME_LIBRARY)
+        # message(STATUS "x = ${x}")
     endif()
 
-    target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external)
+    target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external ../../LiteMathAux)
 
     if(MSVC)
         target_compile_options(${exe_name} PRIVATE -openmp:llvm)
@@ -250,8 +260,22 @@ function(add_kslicer_test exe_name)
     )
     target_link_libraries(${exe_name} PRIVATE tests_common CrossRT tests_common embree3)
 
-    file(COPY ../../RayTracing/bin_win64/embree3.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
-    file(COPY ../../RayTracing/bin_win64/tbb12.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(
+        TARGET ${exe_name}
+        POST_BUILD
+        COMMAND cmake -E copy
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/bin_win64/embree3.dll"
+        "$<TARGET_FILE_DIR:${exe_name}>"
+    )
+    add_custom_command(
+        TARGET ${exe_name}
+        POST_BUILD
+        COMMAND cmake -E copy
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/bin_win64/tbb12.dll"
+        "$<TARGET_FILE_DIR:${exe_name}>"
+    )
 
+    # file(COPY ../../RayTracing/bin_win64/embree3.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+    # file(COPY ../../RayTracing/bin_win64/tbb12.dll DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
     set_target_properties(${exe_name} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endfunction()

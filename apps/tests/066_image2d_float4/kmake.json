@@ -1,6 +1,7 @@
 {
     "mainClass": "TexFilter",
     "options": {
+        "-new_rawname": "1",
         "-reorderLoops": "YX"
     },
     "source": ["test_class.cpp"],

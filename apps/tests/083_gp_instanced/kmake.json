@@ -1,6 +1,7 @@
 {
     "mainClass": "InstancedQuads",
     "options": {
+        "-new_rawname": "1",
         "-reorderLoops": "YX"
     },
     "source": ["test_class.cpp"],

@@ -13,9 +13,14 @@
 include_guard(DIRECTORY)
 
 # must be set before enable_language(CUDA); 'all' does not compile CCCL headers of CUDA 12.9;
-# pass -DCMAKE_CUDA_ARCHITECTURES=... to build for other GPUs
+# pass -DCMAKE_CUDA_ARCHITECTURES=... to build for other GPUs. Without a GPU (CI) 'native' is not possible: Turing and newer
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES native)
+  execute_process(COMMAND nvidia-smi -L RESULT_VARIABLE KSLICER_NO_GPU OUTPUT_QUIET ERROR_QUIET)
+  if(KSLICER_NO_GPU EQUAL 0)
+    set(CMAKE_CUDA_ARCHITECTURES native)
+  else()
+    set(CMAKE_CUDA_ARCHITECTURES 75-virtual)
+  endif()
 endif()
 enable_language(CUDA)
 find_package(CUDAToolkit REQUIRED)

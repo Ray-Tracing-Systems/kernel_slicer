@@ -3,6 +3,7 @@
     "baseClasses"   : [],
     "composClasses" : {},           // hardware ray tracing: 'm_pAccelStruct' is replaced with VulkanRTX (wrapped with RTX_Proxy)
     "options" : {
+        "-new_rawname": "1",
         "-shaderCC"     : "slang",
         "-reorderLoops" : "YX",
         "-bothrt"       : 1,
