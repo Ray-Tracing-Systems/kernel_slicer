@@ -1,0 +1,12 @@
+{
+    "mainClass"     : "FlyingRender",
+    "options" : {
+        "-shaderCC"    : "slang",
+        "-reorderLoops": "YX"
+    },
+    "source" : ["flying.cpp"],
+    "includeProcess" : ["../RayTracing"],
+    "includeIgnore"  : ["../LiteMath", "../LiteMathAux", "../LiteScene", "../utils", "../../TINYSTL"],
+    "defines" : {"KERNEL_SLICER": ""},
+    "end" : ""
+}
