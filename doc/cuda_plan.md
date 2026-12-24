@@ -187,6 +187,7 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
    `--no-skip` shows the current first error of the skipped ones. After a change of shared code also
    `-b slang,glsl,ispc,cuda -s all` (statuses of the last full run, see Progress).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
+   Stage 12 (LiteNN with tensor cores) is for later, when the user decides; its variants are not agreed.
 4. After the merge of `cuda` into `master` (decision of the user, 2026-12-22):
    - a test of composition (`composClasses`) with IPV kernels: all its tests 018, 019, 099, 100 use RTV kernels;
      composition must work on every back end;
@@ -513,10 +514,25 @@ capture a control function into a graph (or a kslicer option), several pinned st
 `UpdatePlainMembers` waits for the stream before writing the staging), update of graph parameters
 (`cudaGraphExecUpdate`), several streams; a test which compares graph and direct execution and measures them.
 
+### Stage 12. LiteNN with tensor cores (later; added 2026-12-24 by the user, not started)
+
+Now (C12) kernels call `neural.h` as ordinary loops (fp32 accumulation, fp16 rounding as on the CPU): results are
+right, but tensor cores are not used (`nn_coop_vec` 🟡, `bev_nn_block` 🧪 in `features.md`). Variants to choose from
+when the stage starts (not agreed yet):
+1. `LinearForwardBlock` of block expansion kernels (095) on tensor cores through WMMA / `mma.sync` (fp16 inputs, fp32
+   accumulation), the analog of `-coop_matrix 1` of Slang: the batch of vectors is already in shared memory.
+2. `LinearForward*` and `MLPForward4LeakyReLU` of ordinary kernels (a vector per thread: 071-073, 104, 105, 112, the
+   analog of cooperative vectors of Slang): vectors of the threads of a warp are gathered into a matrix and multiplied
+   by `mma.sync`; threads of a warp which do not call the layer (divergence) need a fallback to the loop.
+3. Cooperative vectors of OptiX (`optixCoopVec*`): only in OptiX programs (`<name>_optix.cu`), so only for kernels
+   which trace rays; the weights need the layout of OptiX.
+Checks: the same results as the CPU within fp16 rounding (the tests above), time against the loops and against Slang
+with cooperative vectors on the same GPU.
+
 ### Not planned
 
-Cooperative vectors, HIP/MUSA on hardware (no hardware here; the generator should keep `hip` working where it is cheap:
-the runtime wrapper maps to `hip*` calls).
+HIP/MUSA on hardware (no hardware here; the generator should keep `hip` working where it is cheap: the runtime wrapper
+maps to `hip*` calls).
 
 ## Progress
 
