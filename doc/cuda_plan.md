@@ -801,3 +801,10 @@ the runtime wrapper maps to `hip*` calls).
   CUDA 5.2 FPS (190 ms of `Render`), frames of Vulkan and CUDA differ in 0.06-0.18% of pixels (edges of shadows and
   reflections). Videos (10 s, FPS on the frames, split screen Vulkan | CUDA) were made by ffmpeg for the user, they
   are not in the repository.
+- 2026-12-24, stage 10, step 6 (first optimization, chosen by the user): the bounding box of a filled triangle is
+  reduced to the pixels whose centers are in it, so a small triangle between pixel centers is culled in setup, before
+  binning (LINE/POINT keep the old box). Images do not change (`raster_test_cuda`: 300 scenes x 2, 4 large, 3 overlap
+  scenes equal to C++ bit for bit; frames of app 37 as before). App 37, FullHD, ~63M triangles: CUDA 193 -> 77 ms per
+  frame (5.2 -> 13 FPS), `RasterKernel` 116 -> 13 ms; now `SetupKernel` (VS of 3 corners of every triangle) takes
+  39 ms. A separate VS pass and a small triangle path are not done (user: they are not simpler, a VS pass needs more
+  memory). The ktest run is done by the user.

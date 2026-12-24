@@ -351,8 +351,17 @@ namespace kslicer_rs
       const int64_t maxX = Max64(X[0], Max64(X[1], X[2]));
       const int64_t minY = Min64(Y[0], Min64(Y[1], Y[2]));
       const int64_t maxY = Max64(Y[0], Max64(Y[1], Y[2]));
-      const Rect    bbox = Rect{ int(FloorDiv(minX, SUBPIXEL_ONE)),     int(FloorDiv(minY, SUBPIXEL_ONE)),
-                                 int(FloorDiv(maxX, SUBPIXEL_ONE)) + 1, int(FloorDiv(maxY, SUBPIXEL_ONE)) + 1 };
+      Rect bbox = Rect{ int(FloorDiv(minX, SUBPIXEL_ONE)),     int(FloorDiv(minY, SUBPIXEL_ONE)),
+                        int(FloorDiv(maxX, SUBPIXEL_ONE)) + 1, int(FloorDiv(maxY, SUBPIXEL_ONE)) + 1 };
+      if(a_st.polygonMode == POLY_FILL)
+      {
+        // a filled triangle covers only pixels whose centers are in its bounding box: pixels x with
+        // minX <= x*ONE + ONE/2 <= maxX; a small triangle between pixel centers gets an empty box and is culled here, before
+        // binning (lines and points of LINE/POINT modes may cover pixels without centers in the box: their box stays)
+        constexpr int64_t HALF = SUBPIXEL_ONE/2;
+        bbox = Rect{ int(FloorDiv(minX - HALF + SUBPIXEL_ONE - 1, SUBPIXEL_ONE)), int(FloorDiv(minY - HALF + SUBPIXEL_ONE - 1, SUBPIXEL_ONE)),
+                     int(FloorDiv(maxX - HALF, SUBPIXEL_ONE)) + 1,                int(FloorDiv(maxY - HALF, SUBPIXEL_ONE)) + 1 };
+      }
       t.bbox = IntersectD(bbox, a_st.scissor);
       return (t.bbox.x0 < t.bbox.x1 && t.bbox.y0 < t.bbox.y1);
     }
