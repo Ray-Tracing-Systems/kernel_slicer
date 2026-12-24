@@ -466,4 +466,52 @@ namespace kslicer_cuda
     res.m_channels = a_img.channels;
     return res;
   }
+{% if HasOptix %}
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  //////////////////////////////////////// hardware ray tracing (OptiX) //////////////////////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  // 'm_pAccelStruct->RayQuery_NearestHit(pos, dir)' of kernels ==> 'kslicer_cuda::RayQuery_NearestHit<CRT_Hit>(<handle>, pos, dir)'.
+  // optixTrace works only in OptiX programs: kernels which trace rays are raygen programs of the '_optix' file of the class
+  // (KSLICER_OPTIX_PROGRAMS); member functions are compiled into both files, so in ordinary kernels these functions trap.
+  // Payload: t, primId, instId, geomId, two barycentric coordinates (see __closesthit__kslicer)
+  typedef unsigned long long accel_handle; // OptixTraversableHandle
+
+  #if defined(KSLICER_OPTIX_PROGRAMS)
+  template<typename Hit>
+  __device__ inline Hit RayQuery_NearestHit(accel_handle a_scene, LiteMath::float4 a_posAndNear, LiteMath::float4 a_dirAndFar)
+  {
+    unsigned int t = __float_as_uint(a_dirAndFar.w), primId = 0xFFFFFFFFu, instId = 0xFFFFFFFFu, geomId = 0xFFFFFFFFu, u = 0, v = 0;
+    optixTrace(a_scene, ::make_float3(a_posAndNear.x, a_posAndNear.y, a_posAndNear.z), ::make_float3(a_dirAndFar.x, a_dirAndFar.y, a_dirAndFar.z),
+               a_posAndNear.w, a_dirAndFar.w, 0.0f, OptixVisibilityMask(255), OPTIX_RAY_FLAG_DISABLE_ANYHIT,
+               0, 1, 0, // SBT offset and stride of hit groups, miss program 0
+               t, primId, instId, geomId, u, v);
+    Hit hit;
+    hit.t         = __uint_as_float(t);
+    hit.primId    = primId;
+    hit.instId    = instId;
+    hit.geomId    = geomId;
+    hit.coords[0] = __uint_as_float(v);
+    hit.coords[1] = __uint_as_float(u);
+    hit.coords[2] = 1.0f - __uint_as_float(u) - __uint_as_float(v);
+    hit.coords[3] = 0.0f;
+    return hit;
+  }
+
+  __device__ inline bool RayQuery_AnyHit(accel_handle a_scene, LiteMath::float4 a_posAndNear, LiteMath::float4 a_dirAndFar)
+  {
+    unsigned int hit = 1; // miss program 1 sets 0
+    optixTrace(a_scene, ::make_float3(a_posAndNear.x, a_posAndNear.y, a_posAndNear.z), ::make_float3(a_dirAndFar.x, a_dirAndFar.y, a_dirAndFar.z),
+               a_posAndNear.w, a_dirAndFar.w, 0.0f, OptixVisibilityMask(255),
+               OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT,
+               0, 1, 1, hit);
+    return hit != 0;
+  }
+  #elif defined(__CUDACC__)
+  template<typename Hit>
+  __device__ inline Hit RayQuery_NearestHit(accel_handle, LiteMath::float4, LiteMath::float4) { __trap(); return Hit(); }
+  __device__ inline bool RayQuery_AnyHit(accel_handle, LiteMath::float4, LiteMath::float4) { __trap(); return false; }
+  #endif
+  {% endif %}
 };

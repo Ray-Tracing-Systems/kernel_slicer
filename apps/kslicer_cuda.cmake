@@ -9,6 +9,11 @@
 # kslicer_cuda_rt.cu from the same folder are compiled by nvcc into the static library <target>_cuda.
 # CUDA_MATH and USE_CUDA are defined for all files of the folder, so the host code and the kernels see the same
 # LiteMath types (LiteMath.h includes LiteMathCU.h).
+#
+# Hardware ray tracing: if kslicer generated <name>_optix.cu (kernels which trace rays), it is compiled to OptiX IR
+# (CUDA_OPTIX_COMPILATION) and embedded into the target as the array <name>_optix_ir (kslicer_embed.cmake). The OptiX
+# SDK headers are searched in OptiX_INSTALL_DIR (CMake or environment variable) and /opt/optix; if they are found,
+# USE_OPTIX is set ON, so include this file before add_subdirectory(RayTracing): CrossRT then has OptixRT.
 
 include_guard(DIRECTORY)
 
@@ -25,6 +30,12 @@ endif()
 enable_language(CUDA)
 find_package(CUDAToolkit REQUIRED)
 set(CMAKE_CUDA_STANDARD 17)
+
+find_path(OptiX_INCLUDE_DIR optix.h HINTS ${OptiX_INSTALL_DIR}/include $ENV{OptiX_INSTALL_DIR}/include /opt/optix/include)
+if(OptiX_INCLUDE_DIR AND NOT DEFINED USE_OPTIX)
+  set(USE_OPTIX ON)
+endif()
+set(KSLICER_CUDA_CMAKE_DIR ${CMAKE_CURRENT_LIST_DIR})
 
 add_compile_definitions(CUDA_MATH USE_CUDA)
 # LiteMath has constexpr host functions which are called from device code
@@ -44,6 +55,32 @@ function(kslicer_add_cuda target name)
     target_compile_options(${target}_cuda PRIVATE -Xcompiler=/Zc:preprocessor)
   endif()
   target_sources(${target} PRIVATE ${name}.cpp)
+  # kslicer writes <name>_optix.cu or removes it: configure again after each run of kslicer (it rewrites <name>_kernels.h)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${name}_kernels.h)
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${name}_optix.cu)
+    if(NOT OptiX_INCLUDE_DIR)
+      message(FATAL_ERROR "kslicer_add_cuda: ${name}_optix.cu needs OptiX, but optix.h is not found: set OptiX_INSTALL_DIR to the folder of the OptiX SDK")
+    endif()
+    if(CMAKE_VERSION VERSION_LESS 3.27)
+      message(FATAL_ERROR "kslicer_add_cuda: ${name}_optix.cu needs CMake 3.27 or newer (CUDA_OPTIX_COMPILATION)")
+    endif()
+    get_filename_component(base ${name} NAME)
+    string(MAKE_C_IDENTIFIER "${base}_optix_ir" symbol)  # the same name as OptixModule in tr_host_cuda.cpp
+    add_library(${target}_optix OBJECT ${name}_optix.cu)
+    set_target_properties(${target}_optix PROPERTIES CUDA_OPTIX_COMPILATION ON)
+    target_include_directories(${target}_optix PRIVATE ${OptiX_INCLUDE_DIR} $<TARGET_PROPERTY:${target}_cuda,INCLUDE_DIRECTORIES>)
+    set(embedded ${CMAKE_CURRENT_BINARY_DIR}/${symbol}.cpp)
+    add_custom_command(OUTPUT ${embedded}
+      COMMAND ${CMAKE_COMMAND} -DINPUT=$<TARGET_OBJECTS:${target}_optix> -DOUTPUT=${embedded} -DNAME=${symbol} -P ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
+      DEPENDS ${target}_optix $<TARGET_OBJECTS:${target}_optix> ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
+      COMMENT "Embedding OptiX IR of ${name}_optix.cu" VERBATIM)
+    target_sources(${target}_cuda PRIVATE ${embedded})
+    target_include_directories(${target}_cuda PUBLIC ${OptiX_INCLUDE_DIR})
+    target_link_libraries(${target}_cuda PUBLIC ${CMAKE_DL_LIBS})
+    if(TARGET CrossRT) # OptixRT: the OptiX function table (static libraries: after ${target}_cuda in the link line)
+      target_link_libraries(${target}_cuda PUBLIC CrossRT)
+    endif()
+  endif()
   # not target_link_libraries: the target may already use either of its signatures
   set_property(TARGET ${target} APPEND PROPERTY LINK_LIBRARIES ${target}_cuda)
 endfunction()

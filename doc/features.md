@@ -170,7 +170,7 @@ CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [c
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `rt_query_hw` | `ISceneObject::RayQuery_*` with hardware ray queries | ✅ | ✅ | ❌²⁰ | 🧪⁵ | 019, 065, app 16, app 18, app 36 |
+| `rt_query_hw` | `ISceneObject::RayQuery_*` with hardware ray queries | ✅ | ✅ | 🟡²⁰ | 🧪⁵ | 019, 065, app 16, app 18, app 36 |
 | `rt_bvh_sw` | Software BVH traversal compiled from C++ | ✅ | ✅ | ✅²⁰ | ❔ | 046, 065, app 18 (CUDA: `kmake_sw.json`) |
 | `rt_pipeline` | Vulkan ray tracing pipeline (`-enable_ray_tracing_pipeline 1`) | ❌ | ✅ | ❌ | ❌ | 035, 036, 037, app 17 |
 | `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | 🟡²⁰ | ❔ | 046, 035–038 |
@@ -185,7 +185,11 @@ CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [c
 ²⁰ CUDA: software ray tracing through composition (`"composClasses"`: `BVH2CommonRT`, or a C++ class with an
 intersection function as `BFRayTrace` of 046): 046, 065 (`CommitAppendedData`), app 18 (with `kmake_sw.json`; the generated
 class replaces an implementation of `m_pAccelStruct` of another type, e.g. Embree, by `BVH2CommonRT`). Hardware ray tracing
-(OptiX) is stage 8 of [cuda_plan.md](cuda_plan.md), not done; RTV tests (019, 035–038, apps 07, 16, 17) wait for stage 9,
+with OptiX (CUDA only, not HIP; needs the OptiX SDK headers, see `apps/kslicer_cuda.cmake`): kernels which use a not composed
+acceleration structure become raygen programs of `<name>_optix.cu`, the generated class wraps the scene of the user in
+`RTX_Proxy` with `OptixRT` (CrossRT with `USE_OPTIX`): 065 (`kmake_hw.json`), app 18 (`kmake.json`), triangle meshes only
+(custom primitives of 046 `kmake_rq.json` are an error), no block expansion, reductions or indirect dispatch in such kernels.
+RTV tests (019, apps 07, 16, 17) wait for stage 9, 035–038 for the pointer to the composed class in virtual functions (C7),
 app 36 for the graphics pipeline (stage 10).
 ¹⁷ CUDA: experimental support (the dispatch by `m_tag` and the copying of objects may change). 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
 use RTV kernels, not implemented for CUDA yet (stage 9 of `doc/cuda_plan.md`), app 13 also passes the main class to

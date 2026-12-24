@@ -6,6 +6,7 @@
 #include <set>
 #include <tuple>
 #include <algorithm>
+#include <cctype>
 
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/MacroInfo.h"
@@ -14,6 +15,7 @@
 //   test_class_generated_cuda.h/.cpp     -- host class, compiled by the host compiler with user headers;
 //   test_class_generated_cuda_kernels.h -- copies of structs and the UBO, declarations of launch functions (both compilers);
 //   test_class_generated_cuda.cu        -- kernels and launch functions, compiled by nvcc;
+//   test_class_generated_cuda_optix.cu  -- kernels which trace rays (OptiX raygen programs), compiled to OptiX IR;
 //   kslicer_cuda_rt.h/.cu               -- runtime common for all classes: memory, streams, graphs, events.
 //
 void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json jsonHost, kslicer::MainClassInfo& a_mainClass, const kslicer::TextGenSettings& a_settings)
@@ -264,11 +266,76 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
     jsonHost["StructChecks"].push_back(check);
   }
 
+  // hardware ray tracing (OptiX): kernels which use an acceleration structure member (not composed: software ray tracing
+  // is ordinary code) are raygen programs of '<base>_optix.cu', compiled to OptiX IR and embedded into the program
+  // (apps/kslicer_cuda.cmake), launched by optixLaunch (templates_cuda/gen_optix.cu)
+  //
+  std::set<std::string> accelNames;
+  jsonHost["CudaAccelStructs"] = std::vector<nlohmann::json>();
+  for(const auto& member : a_mainClass.dataMembers)
+  {
+    const bool composed = a_mainClass.composPrefix.find(kslicer::CleanTypeName(member.containerDataType)) != a_mainClass.composPrefix.end();
+    if(member.kind != kslicer::DATA_KIND::KIND_ACCEL_STRUCT || composed || accelNames.count(member.name) != 0)
+      continue;
+    nlohmann::json accel;
+    accel["Name"]  = member.name;
+    accel["Index"] = accelNames.size();
+    jsonHost["CudaAccelStructs"].push_back(accel);
+    accelNames.insert(member.name);
+  }
+  std::set<std::string> optixKernels;
+  for(auto& kernel : jsonHost["KernelList"])
+  {
+    bool isOptix = false;
+    if(kernel.contains("RTXNames"))
+      for(const auto& name : kernel["RTXNames"])
+        isOptix = isOptix || accelNames.count(name.get<std::string>()) != 0;
+    kernel["IsOptix"] = isOptix;
+    if(!isOptix)
+      continue;
+    kernel["OptixIndex"] = optixKernels.size(); // its raygen record in the shader binding table
+    optixKernels.insert(kernel["Name"].get<std::string>());
+    const bool hasReduction = (kernel.contains("SubjToRed") && !kernel["SubjToRed"].empty()) || (kernel.contains("ArrsToRed") && !kernel["ArrsToRed"].empty());
+    if(kernel["EnableBlockExpansion"].get<bool>() || kernel["IsIndirect"].get<bool>() || hasReduction || kernel["IsSingleThreaded"].get<bool>())
+      std::cout << "[kslicer]: error, CUDA: kernel '" << kernel["Name"].get<std::string>() << "' traces rays with OptiX, which does not support "
+                << "block expansion, reductions, indirect dispatch and single thread kernels in it" << std::endl;
+    for(auto& arg : kernel["OriginalArgs"]) // fields of launch parameters
+    {
+      std::string type = arg["Type"].get<std::string>();
+      ReplaceFirst(type, "__restrict__", "");
+      arg["FieldType"] = type;
+    }
+  }
+  for(auto& kernel : jsonHost["Kernels"])
+  {
+    kernel["IsOptix"] = false;
+    for(const auto& k : jsonHost["KernelList"])
+      if(k["IsOptix"].get<bool>() && k["Name"] == kernel["OriginalName"])
+      {
+        kernel["IsOptix"]    = true;
+        kernel["OptixIndex"] = k["OptixIndex"];
+      }
+  }
+  jsonHost["OptixKernelsNum"] = optixKernels.size();
+  jsonHost["HasOptix"]       = !optixKernels.empty();
+  std::string optixModule = baseName + "_optix_ir"; // the symbol of the embedded OptiX IR (kslicer_add_cuda in apps/kslicer_cuda.cmake)
+  for(auto& c : optixModule)
+    if(!std::isalnum((unsigned char)c))
+      c = '_';
+  if(std::isdigit((unsigned char)optixModule[0])) // as string(MAKE_C_IDENTIFIER) of CMake
+    optixModule = "_" + optixModule;
+  jsonHost["OptixModule"]    = optixModule;
+  jsonHost["OptixFile"]      = baseName + "_optix" + ext;
+
   const std::filesystem::path folder = basePath.parent_path();
   kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.h",  folder / "kslicer_cuda_rt.h",                jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.cu", folder / ("kslicer_cuda_rt" + ext),         jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_kernels.h",      basePath.string() + "_kernels.h",           jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_class.cu",       basePath.string() + ext,                    jsonHost);
+  if(jsonHost["HasOptix"].get<bool>())
+    kslicer::ApplyJsonToTemplate("templates_cuda/gen_optix.cu",     basePath.string() + "_optix" + ext,         jsonHost);
+  else // kslicer_add_cuda compiles '<base>_optix.cu' if it exists: a file of an earlier run (other kmake.json) must not stay
+    std::filesystem::remove(basePath.string() + "_optix" + ext);
   const std::string hostFolder = a_mainClass.cudaAsync ? "templates_cuda/" : "templates_cuda/simple/"; // the host class differs
   kslicer::ApplyJsonToTemplate(hostFolder + "gen_host.h",           basePath.string() + ".h",                   jsonHost);
   kslicer::ApplyJsonToTemplate(hostFolder + "gen_host.cpp",         basePath.string() + ".cpp",                 jsonHost);

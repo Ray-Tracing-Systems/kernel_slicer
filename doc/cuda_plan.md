@@ -79,19 +79,19 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (ktest of 2026-12-23, after the software part of stage 8)
+## Current state (ktest of 2026-12-24, after stage 8 with OptiX)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-stage 10); 27 of them also have a `cuda_async` variant (`-cuda_async 1`): `python3 ktest.py -b cuda -s all` gives
-**133 OK (106 `cuda` + 27 `cuda_async`; 7 WARN, the same as Vulkan), 22 SKIP**, no failures (after stage 3: 57 OK, 69
-SKIP; after stage 4b: 118 OK, 31 SKIP; after stage 6: 130 OK, 25 SKIP); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102,
-app 09; textures: 066, 007, 115; ray tracing: 046, 065, app 18). Skipped variants, by the first error (the reason is in their `"skip"`):
+stage 10); 27 of them also have a `cuda_async` variant (`-cuda_async 1`), app 18 and 065 also `cuda_hw` (OptiX):
+`python3 ktest.py -b cuda -s all` gives **136 OK (7 WARN, the same as Vulkan), 22 SKIP**, no failures (after stage 3:
+57 OK, 69 SKIP; after stage 4b: 118 OK, 31 SKIP; after stage 6: 130 OK, 25 SKIP; after stage 8 software: 133 OK); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102,
+app 09; textures: 066, 007, 115; ray tracing: 046, 065, app 18, OptiX: app 18). Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
 |---|-------|-------|
 | C2 | RTV is not implemented for CUDA: the thread index (`tid`, `tidX`) is declared twice, locals of the control function are passed as `&temp`, `iNumElementsX` is undefined; this is the wavefront mode, moved to stage 9 | 051, 057, 067, apps 01-03, 21; with C7 done: 018, 099, 100, app 10 |
 | C7 | virtual functions get a pointer to the main class (`const TestClass* pStorage`, `TestClass` is undefined in kernels); also RTV (C2) | apps 13, 26 |
-| R | ray tracing: RTV ones after stage 9, app 36 with the graphics pipeline (stage 10); 046, 065, app 18 work with software ray tracing (stage 8) | 019, 035-038, apps 07, 16, 17, 20 |
+| R | ray tracing: RTV ones after stage 9 (019, apps 07, 16, 17, 20), 035-038 after C7, app 36 with the graphics pipeline (stage 10); 046, 065, app 18 work with software ray tracing, 065 and app 18 with OptiX too (stage 8) | 019, 035-038, apps 07, 16, 17, 20 |
 
 Fixed in stage 4 (2026-12-22):
 
@@ -166,14 +166,15 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 8 continues with OptiX (the software part is done: 046, 065, app 18; the OptiX SDK headers are to be installed
-   by the user). The ray tracing part of app 36 goes with its graphics pipeline (stage 10). Stages 4, 4b, 5 and 6 are done (4: except the pointer to the main class in virtual functions of C7,
+1. Stage 9 (RTV megakernel and wavefront). Stage 8 is done for IPV kernels (software ray tracing: 046, 065, app 18; OptiX:
+   065, app 18); left for later: custom primitives with OptiX (intersection programs, 046 `kmake_rq.json`), motion blur,
+   the RTV tests of ray tracing (with stage 9). The ray tracing part of app 36 goes with its graphics pipeline (stage 10). Stages 4, 4b, 5 and 6 are done (4: except the pointer to the main class in virtual functions of C7,
    apps 13, 26, with stage 9; 4b: not checked on CUDA 11 and with HIP, neither is installed here; 5: item 3 only by
    demand). C2 is not cheap (RTV is not implemented for CUDA at all) and moves to stage 9. After each fix: remove the `"skip"` of its variants, update the
    CUDA column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 133 OK, 22 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
-   skipped ones. After a change of shared code also `-b slang,glsl,ispc,cuda -s all` (719 runs, statuses of
-   `ktest_logs/20261223_001838`).
+2. Check: `python3 ktest.py -b cuda -s all` (now 136 OK, 22 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant); `--no-skip` shows the current first error of the
+   skipped ones. After a change of shared code also `-b slang,glsl,ispc,cuda -s all` (722 runs, statuses of
+   `ktest_logs/20261224_122727`).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
 4. After the merge of `cuda` into `master` (decision of the user, 2026-12-22):
    - a test of composition (`composClasses`) with IPV kernels, so that composition is checked on CUDA without RTV (all
@@ -378,6 +379,11 @@ First the tests and samples which trace rays in ordinary (IPV) kernels and do no
 tracing part of app 36 (its graphics pipeline is stage 10). The others use RTV kernels and are finished after stage 9:
 019, 035-038, apps 07, 16, 17, 20 (app 20 also needs textures of stage 6).
 
+Done (see Progress): software ray tracing and OptiX for IPV kernels with triangle meshes. Not done: custom primitives
+(intersection programs; `-shaderCC cuda` rejects a not composed acceleration structure with an intersection shader),
+motion blur (`AddInstanceMotion` takes the first matrix), OptiX kernels with block expansion, reductions or indirect
+dispatch (an error of kslicer), HIP (OptiX is CUDA only). OptiX 9.1 needs a newer driver than 580 (ABI version), 9.0 works.
+
 ### Stage 9. RTV megakernel and wavefront
 
 Composition (`composClasses`) is an important feature which must work on every back end (the user, 2026-12-22): its
@@ -536,3 +542,29 @@ the runtime wrapper maps to `hip*` calls).
   dae2cd22 fixed it in `cuda`. Test 045 did not compile on master with the old CUDA back end; in `cuda` it passes. 719
   runs: the same statuses as `ktest_logs/20261223_001838` (stale build folders of the tests with new CMakeLists had to be
   deleted: `CrossRT_LIB_DEPENDS` of the old CMakeCache).
+- 2026-12-24: stage 8, OptiX (hardware ray tracing) for IPV kernels.
+  - kslicer: `RayQuery_NearestHit/AnyHit(Motion)` of a not composed acceleration structure member become
+    `kslicer_cuda::RayQuery_*(kslicerAccel_<member>, ...)` (`CudaRewriter`); kernels which use such members (`RTXNames`)
+    are OptiX raygen programs `__raygen__<kernel>` of the new `<base>_optix.cu` (`templates_cuda/gen_optix.cu`), the
+    other kernels stay in `<base>.cu`; kslicer removes `<base>_optix.cu` of an earlier run if there are no such kernels.
+    Only custom primitives (an intersection shader) of such a member are rejected now.
+  - Device code: launch parameters `kslicerOptixParams` (the UBO pointer, traversable handles, arguments of each OptiX
+    kernel); `ubo` and `kslicerAccel_<member>` are macros of them in the OptiX module; `RayQuery_*` are `optixTrace` with
+    6 payload values there (t, primId, instance index, `instanceId` = geomId, barycentrics) and `__trap()` in ordinary
+    kernels. One hit group (closest hit), miss programs for nearest and any hit (`TERMINATE_ON_FIRST_HIT`). The atomics
+    of the kernels are shared by both files (`templates_cuda/inc_atomics.cu`).
+  - Host: the pipeline (module, program groups, SBT with one raygen record per kernel) is created by
+    `CreateOptix(context, m_uboDev)` in `InitCUDA()`, which also wraps the scene of the user in `RTX_Proxy` with
+    `OptixRT` (as `VulkanRTX` for Vulkan); `UpdateOptixScenes()` before each OptiX kernel takes the handles after
+    `CommitScene()`. Both template sets (simple and `-cuda_async 1`).
+  - CrossRT (submodule RayTracing): `OptixRT` (`USE_OPTIX`, GAS per geometry, IAS in `CommitScene`), driver API only:
+    `cuda_runtime.h` brings CUDA vector types which collide with `using LiteMath::float4` of `CrossRT.h`.
+  - CMake (`apps/kslicer_cuda.cmake`): finds the OptiX headers (`OptiX_INSTALL_DIR`, `/opt/optix`) and sets `USE_OPTIX`
+    for CrossRT; `kslicer_add_cuda` compiles `<name>_optix.cu` to OptiX IR (`CUDA_OPTIX_COMPILATION`, CMake 3.27) and
+    embeds it (`apps/kslicer_embed.cmake`: bin2c of CUDA writes C with internal linkage); configuring depends on
+    `<name>_kernels.h`, so a new run of kslicer with or without OptiX kernels is picked up.
+  - Tests: app 18 `cuda_hw`, `cuda_hw_async` (`kmake.json`: 109 pixels of 1M differ from Embree by at most 3),
+    065 `cuda_hw` (`kmake_hw.json`); `compute-sanitizer`: 0 errors. Skip reasons of 019, 035-038, apps 07, 16, 17, 20
+    are updated (RTV, C7).
+  722 runs of `-b slang,glsl,ispc,cuda -s all` (`ktest_logs/20261224_122727`): the same statuses as before, plus the 3
+  new OptiX variants (OK).

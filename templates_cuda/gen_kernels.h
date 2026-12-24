@@ -131,8 +131,35 @@ namespace {{DevNamespace}}
   // one launch function per kernel: the sizes of its loops, then the arguments of the kernel; the launch is asynchronous,
   // copies from the device wait for it
   {% endif %}
+  {% if HasOptix %}
+  // hardware ray tracing: kernels which trace rays are OptiX raygen programs ({{OptixFile}}), they get their arguments,
+  // the UBO and the scenes from launch parameters
+  struct OptixLaunchParams
+  {
+    UniformBufferObjectData* ubo;
+    {% for Accel in CudaAccelStructs %}
+    kslicer_cuda::accel_handle {{Accel.Name}};
+    {% endfor %}
+    {% for Kernel in KernelList %}
+    {% if Kernel.IsOptix %}
+    struct
+    {
+      {% for Arg in Kernel.OriginalArgs %}
+      {{Arg.FieldType}} {{Arg.Name}};
+      {% endfor %}
+    } {{Kernel.Name}};
+    {% endif %}
+    {% endfor %}
+  };
+
+  // the pipeline of OptiX programs of one object: a_optixContext is OptixDeviceContext of the scene (OptixRT::DeviceContext)
+  void* CreateOptix(void* a_optixContext, UniformBufferObjectData* a_uboDev);
+  void  DestroyOptix(void* a_optix);
+  void  SetOptixScene(void* a_optix, int a_accelId, kslicer_cuda::accel_handle a_scene); // OptixRT::TraversableHandle after CommitScene
+
+  {% endif %}
   {% for Kernel in Kernels %}
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}{% if Kernel.IsOptix %}void* a_optix, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
   {% endfor %}
   {% if length(CudaServiceCalls) > 0 %}
 

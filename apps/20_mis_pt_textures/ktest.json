@@ -3,7 +3,7 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true},
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json", "options": {"-pattern": "rtv"}, "megakernel": true},
         {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
-         "skip": "CUDA: ray tracing is not supported yet (stage 8 of doc/cuda_plan.md) (found 2026-12-22)"}
+         "skip": "CUDA: RTV kernels are not implemented for CUDA (stage 9), see doc/cuda_plan.md (C2); CMakeLists.txt of the app has no USE_CUDA yet (found 2026-12-24)"}
     ],
     "requires": ["../resources/HydraCore"]
 }

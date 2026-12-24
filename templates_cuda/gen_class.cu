@@ -16,7 +16,20 @@
 #include <hipcub/hipcub.hpp>
 {% endif %}
 #include <cfloat>
+{% if HasOptix %}
+#include <iostream>
+#include <vector>
+#include <optix.h>
+#include <optix_stubs.h>
+#include <optix_stack_size.h>
+{% endif %}
 #include "{{KernelsHeader}}"
+{% if HasOptix %}
+
+// OptiX IR of {{OptixFile}}, embedded by kslicer_add_cuda (apps/kslicer_cuda.cmake)
+extern const unsigned char {{OptixModule}}[];
+extern const size_t        {{OptixModule}}_size;
+{% endif %}
 
 namespace {{DevNamespace}}
 {
@@ -59,70 +72,7 @@ namespace {{DevNamespace}}
   template<typename T, typename IndexType> // TODO: pass block size via template parameter
   __device__ inline void ReduceAdd(kslicer_cuda::device_vector<T>& a_vec, IndexType offset, IndexType a_sizeAligned, T val) { ReduceAdd<T,IndexType>(a_vec, offset, val); }
 
-  __device__ inline float atomicMin(float* address, float val)
-  {
-    int* addr_as_int = (int*)address;
-    int old = *addr_as_int;
-    int expected;
-    do {
-      expected = old;
-      if(val >= __int_as_float(old))
-        break;
-      old = atomicCAS(addr_as_int, expected, __float_as_int(val));
-    } while (expected != old);
-    return __int_as_float(old);
-  }
-
-  __device__ inline float atomicMax(float* address, float val)
-  {
-    int* addr_as_int = (int*)address;
-    int old = *addr_as_int;
-    int expected;
-    do {
-      expected = old;
-      if(val <= __int_as_float(old))
-        break;
-      old = atomicCAS(addr_as_int, expected, __float_as_int(val));
-    } while (expected != old);
-    return __int_as_float(old);
-  }
-
-  // the overloads above hide ::atomicMin and ::atomicMax inside this namespace: bring the CUDA ones back
-  using ::atomicAdd;
-  using ::atomicMin;
-  using ::atomicMax;
-
-  // per-component atomics for LiteMath vectors (reduction of a vector member to the UBO)
-  template<typename S, int N, typename V> __device__ inline void atomicAddN(V* a_addr, const V& a_val) { S* p = reinterpret_cast<S*>(a_addr); const S* v = reinterpret_cast<const S*>(&a_val); for(int i=0;i<N;i++) atomicAdd(p+i, v[i]); }
-  template<typename S, int N, typename V> __device__ inline void atomicMinN(V* a_addr, const V& a_val) { S* p = reinterpret_cast<S*>(a_addr); const S* v = reinterpret_cast<const S*>(&a_val); for(int i=0;i<N;i++) atomicMin(p+i, v[i]); }
-  template<typename S, int N, typename V> __device__ inline void atomicMaxN(V* a_addr, const V& a_val) { S* p = reinterpret_cast<S*>(a_addr); const S* v = reinterpret_cast<const S*>(&a_val); for(int i=0;i<N;i++) atomicMax(p+i, v[i]); }
-  __device__ inline void atomicAdd(LiteMath::float2* a_addr, LiteMath::float2 a_val) { atomicAddN<float,2>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::float2* a_addr, LiteMath::float2 a_val) { atomicMinN<float,2>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::float2* a_addr, LiteMath::float2 a_val) { atomicMaxN<float,2>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::float3* a_addr, LiteMath::float3 a_val) { atomicAddN<float,3>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::float3* a_addr, LiteMath::float3 a_val) { atomicMinN<float,3>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::float3* a_addr, LiteMath::float3 a_val) { atomicMaxN<float,3>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::float4* a_addr, LiteMath::float4 a_val) { atomicAddN<float,4>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::float4* a_addr, LiteMath::float4 a_val) { atomicMinN<float,4>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::float4* a_addr, LiteMath::float4 a_val) { atomicMaxN<float,4>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::int2* a_addr, LiteMath::int2 a_val) { atomicAddN<int,2>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::int2* a_addr, LiteMath::int2 a_val) { atomicMinN<int,2>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::int2* a_addr, LiteMath::int2 a_val) { atomicMaxN<int,2>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::int3* a_addr, LiteMath::int3 a_val) { atomicAddN<int,3>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::int3* a_addr, LiteMath::int3 a_val) { atomicMinN<int,3>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::int3* a_addr, LiteMath::int3 a_val) { atomicMaxN<int,3>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::int4* a_addr, LiteMath::int4 a_val) { atomicAddN<int,4>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::int4* a_addr, LiteMath::int4 a_val) { atomicMinN<int,4>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::int4* a_addr, LiteMath::int4 a_val) { atomicMaxN<int,4>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::uint2* a_addr, LiteMath::uint2 a_val) { atomicAddN<unsigned int,2>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::uint2* a_addr, LiteMath::uint2 a_val) { atomicMinN<unsigned int,2>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::uint2* a_addr, LiteMath::uint2 a_val) { atomicMaxN<unsigned int,2>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::uint3* a_addr, LiteMath::uint3 a_val) { atomicAddN<unsigned int,3>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::uint3* a_addr, LiteMath::uint3 a_val) { atomicMinN<unsigned int,3>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::uint3* a_addr, LiteMath::uint3 a_val) { atomicMaxN<unsigned int,3>(a_addr, a_val); }
-  __device__ inline void atomicAdd(LiteMath::uint4* a_addr, LiteMath::uint4 a_val) { atomicAddN<unsigned int,4>(a_addr, a_val); }
-  __device__ inline void atomicMin(LiteMath::uint4* a_addr, LiteMath::uint4 a_val) { atomicMinN<unsigned int,4>(a_addr, a_val); }
-  __device__ inline void atomicMax(LiteMath::uint4* a_addr, LiteMath::uint4 a_val) { atomicMaxN<unsigned int,4>(a_addr, a_val); }
+  {% include "inc_atomics.cu" %}
   {% if UseSubGroups %}
 
   // reduction of sdata[0..63] by the first warp (tid < 32), the result is in sdata[0];
@@ -147,6 +97,9 @@ namespace {{DevNamespace}}
   template<typename T> __device__ void WarpReduceMax(T* sdata, int tid) { WarpReduce(sdata, tid, [](const T& a, const T& b) { return max(a, b); }); }
   {% endif %}
 
+  {% for Accel in CudaAccelStructs %}
+  #define kslicerAccel_{{Accel.Name}} kslicer_cuda::accel_handle(0) // rays are traced only by OptiX programs ({{OptixFile}})
+  {% endfor %}
   {% for MembFunc in AllMemberFunctions %}
   __device__ {{MembFunc.Decl}};
   {% endfor %}
@@ -156,6 +109,10 @@ namespace {{DevNamespace}}
   {% endfor %}
 
   {% for Kernel in KernelList %}
+  {% if Kernel.IsOptix %}
+  // '{{Kernel.Name}}' traces rays: it is the OptiX raygen program '__raygen__{{Kernel.Name}}' of {{OptixFile}}
+
+  {% else %}
   __global__ void {{Kernel.Name}}({%for Arg in Kernel.OriginalArgs %}{{Arg.Type}} {{Arg.Name}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %})
   {
     {% if Kernel.EnableBlockExpansion %}
@@ -257,6 +214,7 @@ namespace {{DevNamespace}}
   }
 
   {% endif %}
+  {% endif %} {# /* END of 'if Kernel.IsOptix' */ #}
   {% endfor %}
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   //////////////////////////////////////////// launch functions //////////////////////////////////////////////////////
@@ -279,7 +237,162 @@ namespace {{DevNamespace}}
     kslicer_SetContext<<<1, 1>>>(a_uboDev);
   }
   {% endif %}
+  {% if HasOptix %}
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  ////////////////////////////////// OptiX pipeline of kernels which trace rays //////////////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  static bool OptixCheck(OptixResult a_res, const char* a_call)
+  {
+    if(a_res != OPTIX_SUCCESS)
+      std::cout << "[{{MainClassName}}{{MainClassSuffix}}]: " << a_call << " failed with " << optixGetErrorName(a_res) << std::endl;
+    return a_res == OPTIX_SUCCESS;
+  }
+
+  struct alignas(OPTIX_SBT_RECORD_ALIGNMENT) OptixRecord { char header[OPTIX_SBT_RECORD_HEADER_SIZE]; };
+
+  struct OptixState
+  {
+    OptixDeviceContext             context  = nullptr;
+    OptixModule                    module   = nullptr;
+    OptixPipeline                  pipeline = nullptr;
+    std::vector<OptixProgramGroup> groups;           // raygen of each kernel, miss of RayQuery_NearestHit and RayQuery_AnyHit, the hit group
+    OptixRecord*                   records  = nullptr; // SBT records of 'groups' on the device
+    std::vector<OptixShaderBindingTable> sbt;        // of each kernel: its raygen record and the common ones
+    OptixLaunchParams              params    = {};   // the host copy of launch parameters
+    OptixLaunchParams*             paramsDev = nullptr;
+  };
+
+  void* CreateOptix(void* a_optixContext, UniformBufferObjectData* a_uboDev)
+  {
+    const char* raygens[{{OptixKernelsNum}}] = { {% for Kernel in KernelList %}{% if Kernel.IsOptix %}"__raygen__{{Kernel.Name}}", {% endif %}{% endfor %}};
+    const int   kernelsNum = {{OptixKernelsNum}};
+
+    auto* pState = new OptixState;
+    pState->context    = (OptixDeviceContext)a_optixContext;
+    pState->params.ubo = a_uboDev;
+
+    OptixModuleCompileOptions moduleOptions = {};
+    OptixPipelineCompileOptions pipelineOptions = {};
+    pipelineOptions.traversableGraphFlags            = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
+    pipelineOptions.numPayloadValues                 = 6; // see kslicer_cuda::RayQuery_NearestHit
+    pipelineOptions.numAttributeValues               = 2;
+    pipelineOptions.pipelineLaunchParamsVariableName = "kslicerOptixParams";
+    pipelineOptions.usesPrimitiveTypeFlags           = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
+    char   log[4096];
+    size_t logSize = sizeof(log);
+    if(!OptixCheck(optixModuleCreate(pState->context, &moduleOptions, &pipelineOptions, (const char*){{OptixModule}}, {{OptixModule}}_size,
+                                     log, &logSize, &pState->module), "optixModuleCreate"))
+    {
+      std::cout << log << std::endl;
+      return pState;
+    }
+
+    std::vector<OptixProgramGroupDesc> descs(kernelsNum + 3);
+    memset(descs.data(), 0, descs.size()*sizeof(OptixProgramGroupDesc));
+    for(int i = 0; i < kernelsNum; i++)
+    {
+      descs[i].kind                     = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+      descs[i].raygen.module            = pState->module;
+      descs[i].raygen.entryFunctionName = raygens[i];
+    }
+    descs[kernelsNum + 0].kind                     = OPTIX_PROGRAM_GROUP_KIND_MISS;
+    descs[kernelsNum + 0].miss.module              = pState->module;
+    descs[kernelsNum + 0].miss.entryFunctionName   = "__miss__kslicer";
+    descs[kernelsNum + 1].kind                     = OPTIX_PROGRAM_GROUP_KIND_MISS;
+    descs[kernelsNum + 1].miss.module              = pState->module;
+    descs[kernelsNum + 1].miss.entryFunctionName   = "__miss__kslicer_any";
+    descs[kernelsNum + 2].kind                     = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+    descs[kernelsNum + 2].hitgroup.moduleCH        = pState->module;
+    descs[kernelsNum + 2].hitgroup.entryFunctionNameCH = "__closesthit__kslicer";
+    OptixProgramGroupOptions groupOptions = {};
+    pState->groups.resize(descs.size());
+    logSize = sizeof(log);
+    OptixCheck(optixProgramGroupCreate(pState->context, descs.data(), uint32_t(descs.size()), &groupOptions, log, &logSize, pState->groups.data()), "optixProgramGroupCreate");
+
+    OptixPipelineLinkOptions linkOptions = {};
+    linkOptions.maxTraceDepth = 1; // rays are traced only by raygen programs
+    logSize = sizeof(log);
+    OptixCheck(optixPipelineCreate(pState->context, &pipelineOptions, &linkOptions, pState->groups.data(), uint32_t(pState->groups.size()),
+                                   log, &logSize, &pState->pipeline), "optixPipelineCreate");
+    OptixStackSizes stackSizes = {};
+    for(auto group : pState->groups)
+      optixUtilAccumulateStackSizes(group, &stackSizes, pState->pipeline);
+    uint32_t fromTraversal = 0, fromState = 0, continuation = 0;
+    optixUtilComputeStackSizes(&stackSizes, linkOptions.maxTraceDepth, 0, 0, &fromTraversal, &fromState, &continuation);
+    OptixCheck(optixPipelineSetStackSize(pState->pipeline, fromTraversal, fromState, continuation, 2), "optixPipelineSetStackSize"); // instances, triangles
+
+    std::vector<OptixRecord> records(pState->groups.size());
+    for(size_t i = 0; i < records.size(); i++)
+      optixSbtRecordPackHeader(pState->groups[i], &records[i]);
+    pState->records = (OptixRecord*)kslicer_cuda::Malloc(records.size()*sizeof(OptixRecord));
+    cudaMemcpy(pState->records, records.data(), records.size()*sizeof(OptixRecord), cudaMemcpyHostToDevice);
+    pState->sbt.resize(kernelsNum);
+    for(int i = 0; i < kernelsNum; i++)
+    {
+      OptixShaderBindingTable& sbt = pState->sbt[i];
+      memset(&sbt, 0, sizeof(sbt));
+      sbt.raygenRecord                = CUdeviceptr(pState->records + i);
+      sbt.missRecordBase              = CUdeviceptr(pState->records + kernelsNum);
+      sbt.missRecordStrideInBytes     = sizeof(OptixRecord);
+      sbt.missRecordCount             = 2;
+      sbt.hitgroupRecordBase          = CUdeviceptr(pState->records + kernelsNum + 2);
+      sbt.hitgroupRecordStrideInBytes = sizeof(OptixRecord);
+      sbt.hitgroupRecordCount         = 1;
+    }
+    pState->paramsDev = (OptixLaunchParams*)kslicer_cuda::Malloc(sizeof(OptixLaunchParams));
+    return pState;
+  }
+
+  void DestroyOptix(void* a_optix)
+  {
+    auto* pState = (OptixState*)a_optix;
+    if(pState == nullptr)
+      return;
+    if(pState->pipeline != nullptr)
+      optixPipelineDestroy(pState->pipeline);
+    for(auto group : pState->groups)
+      if(group != nullptr)
+        optixProgramGroupDestroy(group);
+    if(pState->module != nullptr)
+      optixModuleDestroy(pState->module);
+    kslicer_cuda::Free(pState->records);
+    kslicer_cuda::Free(pState->paramsDev);
+    delete pState;
+  }
+
+  void SetOptixScene(void* a_optix, int a_accelId, kslicer_cuda::accel_handle a_scene)
+  {
+    auto* pState = (OptixState*)a_optix;
+    {% for Accel in CudaAccelStructs %}
+    if(a_accelId == {{Accel.Index}})
+      pState->params.{{Accel.Name}} = a_scene;
+    {% endfor %}
+  }
+  {% endif %}
   {% for Kernel in Kernels %}
+  {% if Kernel.IsOptix %}
+
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_optix, uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
+  {
+    auto* pState = (OptixState*)a_optix;
+    {% for Arg in Kernel.OriginalArgs %}
+    pState->params.{{Kernel.OriginalName}}.{{Arg.Name}} = {{Arg.LaunchArg}};
+    {% endfor %}
+    {% if CudaAsync %}
+    // a copy from pageable memory: 'params' can be changed after the return; the launches of one object share 'paramsDev',
+    // so they must be in one stream (m_currStream of the object)
+    cudaMemcpyAsync(pState->paramsDev, &pState->params, sizeof(OptixLaunchParams), cudaMemcpyHostToDevice, S(a_stream));
+    OptixCheck(optixLaunch(pState->pipeline, S(a_stream), CUdeviceptr(pState->paramsDev), sizeof(OptixLaunchParams), &pState->sbt[{{Kernel.OptixIndex}}],
+                           kslicerSizeX, kslicerSizeY, kslicerSizeZ), "optixLaunch({{Kernel.OriginalName}})");
+    {% else %}
+    cudaMemcpy(pState->paramsDev, &pState->params, sizeof(OptixLaunchParams), cudaMemcpyHostToDevice);
+    OptixCheck(optixLaunch(pState->pipeline, 0, CUdeviceptr(pState->paramsDev), sizeof(OptixLaunchParams), &pState->sbt[{{Kernel.OptixIndex}}],
+                           kslicerSizeX, kslicerSizeY, kslicerSizeZ), "optixLaunch({{Kernel.OriginalName}})");
+    {% endif %}
+  }
+  {% else %}
 
   void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
   {
@@ -301,6 +414,7 @@ namespace {{DevNamespace}}
     {{Kernel.OriginalName}}_Finish<<<1, 1{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({%for Arg in Kernel.OriginalArgs %}{{Arg.LaunchArg}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %});
     {% endif %}
   }
+  {% endif %}
   {% endfor %}
   {% if length(CudaServiceCalls) > 0 %}
 

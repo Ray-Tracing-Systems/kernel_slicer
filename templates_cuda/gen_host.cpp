@@ -131,11 +131,37 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
     ev = kslicer_cuda::CreateEvent();
   m_uboHost = ({{DevNamespace}}::UniformBufferObjectData*)kslicer_cuda::MallocHost(sizeof({{DevNamespace}}::UniformBufferObjectData));
   m_uboDev  = ({{DevNamespace}}::UniformBufferObjectData*)kslicer_cuda::Malloc(sizeof({{DevNamespace}}::UniformBufferObjectData));
+  {% if HasOptix %}
+  {% for Accel in CudaAccelStructs %}
+  {
+    auto pOptix = std::shared_ptr<ISceneObject>(CreateOptixRT());
+    if(pOptix == nullptr)
+    {
+      std::cout << "[{{MainClassName}}{{MainClassSuffix}}]: error, OptiX can not be initialized, '{{Accel.Name}}' can not trace rays on the device" << std::endl;
+      exit(1);
+    }
+    if({{Accel.Name}} != nullptr) // the user implementation stays for the CPU code of the class, as with VulkanRTX
+      {{Accel.Name}} = std::make_shared<RTX_Proxy>({{Accel.Name}}, pOptix);
+    else
+      {{Accel.Name}} = pOptix;
+  }
+  {% endfor %}
+  m_optix = {{DevNamespace}}::CreateOptix(OptixOf({{ CudaAccelStructs.0.Name }})->DeviceContext(), m_uboDev);
+  {% endif %}
   memset((void*)m_uboHost, 0, sizeof({{DevNamespace}}::UniformBufferObjectData));
   {% for Image in CudaImages %}
   m_imagesOnDevice.push_back(&{{Image.Name}}_dev);
   {% endfor %}
 }
+{% if HasOptix %}
+
+void {{MainClassName}}{{MainClassSuffix}}::UpdateOptixScenes()
+{
+  {% for Accel in CudaAccelStructs %}
+  {{DevNamespace}}::SetOptixScene(m_optix, {{Accel.Index}}, OptixOf({{Accel.Name}})->TraversableHandle());
+  {% endfor %}
+}
+{% endif %}
 {% if HasCudaTextures %}
 
 std::vector<kslicer_cuda::sampler_desc> {{MainClassName}}{{MainClassSuffix}}::SamplersOfClass() const
@@ -172,6 +198,9 @@ std::vector<kslicer_cuda::sampler_desc> {{MainClassName}}{{MainClassSuffix}}::Sa
     kslicer_cuda::DestroyImage(tex);
   kslicer_cuda::Free({{Tex.Name}}_handles.m_data);
   {% endfor %}
+  {% if HasOptix %}
+  {{DevNamespace}}::DestroyOptix(m_optix);
+  {% endif %}
   kslicer_cuda::Free(m_uboDev);
   kslicer_cuda::FreeHost(m_uboHost);
   for(auto& ev : m_events)

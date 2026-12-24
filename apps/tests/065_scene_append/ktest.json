@@ -4,6 +4,7 @@
         {"name": "slang_hw", "backend": "slang", "kmake": "kmake_hw.json"},
         {"name": "glsl_sw", "backend": "glsl", "kmake": "kmake_sw.json"},
         {"name": "glsl_hw", "backend": "glsl", "kmake": "kmake_hw.json"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake_sw.json"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake_sw.json"},
+        {"name": "cuda_hw", "backend": "cuda", "kmake": "kmake_hw.json"}
     ]
 }

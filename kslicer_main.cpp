@@ -1858,10 +1858,11 @@ int main(int argc, const char **argv)
     {
       if(!unsupported.empty())
         break;
-      // software ray tracing through composition ("composClasses": BVH2CommonRT, BFRayTrace, ...) is ordinary code of kernels
+      // software ray tracing through composition ("composClasses": BVH2CommonRT, BFRayTrace, ...) is ordinary code of kernels,
+      // hardware ray tracing of triangles is OptiX (see templates_cuda/gen_optix.cu)
       const bool composed = inputCodeInfo.composPrefix.find(kslicer::CleanTypeName(member.containerDataType)) != inputCodeInfo.composPrefix.end();
-      if(member.kind == kslicer::DATA_KIND::KIND_ACCEL_STRUCT && (!composed || member.hasIntersectionShader))
-        unsupported = "hardware ray tracing (member '" + member.name + "'; software ray tracing through \"composClasses\" is supported)";
+      if(member.kind == kslicer::DATA_KIND::KIND_ACCEL_STRUCT && !composed && member.hasIntersectionShader)
+        unsupported = "custom primitives of hardware ray tracing (member '" + member.name + "')";
     }
     if(!unsupported.empty())
     {

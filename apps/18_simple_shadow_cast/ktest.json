@@ -3,6 +3,8 @@
         {"name": "slang", "backend": "slang", "kmake": "kmake.json"},
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json"},
         {"name": "ispc", "backend": "ispc", "kmake": "kmake.json", "options": {"-ispc_threads": 0}},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake_sw.json"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake_sw.json"},
+        {"name": "cuda_hw", "backend": "cuda", "kmake": "kmake.json"},
+        {"name": "cuda_hw_async", "backend": "cuda", "kmake": "kmake.json", "options": {"-cuda_async": 1}}
     ]
 }

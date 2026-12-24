@@ -13,6 +13,10 @@
 {% for Include in AdditionalIncludes %}
 #include "{{Include}}"
 {% endfor %}
+{% if HasOptix %}
+#include "OptixRT.h" // hardware ray tracing: acceleration structures of OptiX (CrossRT with USE_OPTIX)
+#include "ProxyRT.h"
+{% endif %}
 #include "{{KernelsHeader}}"
 
 class {{MainClassName}}{{MainClassSuffix}} : public {{MainClassName}}
@@ -80,7 +84,10 @@ public:
   {% if Kernel.PartIndex == 0 %}
   void {{Kernel.OriginalDecl}}
   {
-    {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
+    {% if Kernel.IsOptix %}
+    UpdateOptixScenes(); // CommitScene() of the user re-creates the IAS
+    {% endif %}
+    {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, {% if Kernel.IsOptix %}m_optix, {% endif %}uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
     {% for Part in Kernels %}
     {% if Part.PartOf == Kernel.OriginalName %}
     {{DevNamespace}}::Launch_{{Part.OriginalName}}(m_currStream, uint32_t({{Part.tidX}}), uint32_t({{Part.tidY}}), uint32_t({{Part.tidZ}}){% for Arg in Part.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
@@ -163,4 +170,12 @@ protected:
 
   {{DevNamespace}}::UniformBufferObjectData* m_uboHost = nullptr; // pinned staging
   {{DevNamespace}}::UniformBufferObjectData* m_uboDev  = nullptr;
+  {% if HasOptix %}
+
+  // hardware ray tracing: the OptiX pipeline of kernels which trace rays ({{OptixFile}}); scenes of members are
+  // RTX_Proxy of the user implementation (CPU code of the class) and OptixRT (kernels)
+  void* m_optix = nullptr;
+  void  UpdateOptixScenes();
+  static OptixRT* OptixOf(const std::shared_ptr<ISceneObject>& a_scene) { return dynamic_cast<OptixRT*>(a_scene->UnderlyingImpl(1)); }
+  {% endif %}
 };

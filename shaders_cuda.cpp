@@ -238,6 +238,30 @@ bool kslicer::CudaRewriter::VisitCXXMemberCallExpr_Impl(clang::CXXMemberCallExpr
     return true;
   }
 
+  // hardware ray tracing (OptiX): 'm_pAccelStruct->RayQuery_NearestHit(p, d)' ==> 'kslicer_cuda::RayQuery_NearestHit<CRT_Hit>(kslicerAccel_m_pAccelStruct, p, d)';
+  // 'kslicerAccel_<member>' is the handle of the scene in launch parameters of OptiX programs (templates_cuda/gen_optix.cu)
+  //
+  if(pMethod != nullptr && pCallee != nullptr && kslicer::IsAccelStruct(kslicer::CleanTypeName(f->getObjectType().getAsString())) && WasNotRewrittenYet(f))
+  {
+    const clang::Expr* base = pCallee->getBase()->IgnoreImpCasts();
+    if(const auto* pOp = clang::dyn_cast<clang::CXXOperatorCallExpr>(base)) // 'std::shared_ptr<ISceneObject>::operator->'
+      base = pOp->getArg(0)->IgnoreImpCasts();
+    const auto* pMember = clang::dyn_cast<clang::MemberExpr>(base);
+    const std::string method = pMethod->getNameAsString();
+    const bool nearest = (method == "RayQuery_NearestHit" || method == "RayQuery_NearestHitMotion");
+    const bool any     = (method == "RayQuery_AnyHit"     || method == "RayQuery_AnyHitMotion");
+    if(pMember == nullptr || (!nearest && !any) || f->getNumArgs() < 2)
+    {
+      kslicer::PrintError("CUDA: only RayQuery_NearestHit and RayQuery_AnyHit of a member are supported for hardware ray tracing", f->getSourceRange(), m_compiler.getSourceManager());
+      return true;
+    }
+    std::string text = "kslicer_cuda::" + std::string(nearest ? "RayQuery_NearestHit<" + kslicer::CleanTypeName(f->getType().getAsString()) + ">" : "RayQuery_AnyHit");
+    text += "(kslicerAccel_" + pMember->getMemberDecl()->getNameAsString() + ", " + RecursiveRewrite(f->getArg(0)) + ", " + RecursiveRewrite(f->getArg(1)) + ")"; // no motion blur: 'time' is ignored
+    ReplaceText(f->getSourceRange(), text);
+    MarkRewritten(f);
+    return true;
+  }
+
   // virtual function of a hierarchy: 'p->Func(x)' ==> 'IShape_Func(p, x)', dispatch by tag (see GetHierarchiesCUDA)
   //
   if(pMethod != nullptr && pMethod->isVirtual() && pCallee != nullptr && !pCallee->hasQualifier() && WasNotRewrittenYet(f))
