@@ -19,6 +19,15 @@
 
 namespace {{DevNamespace}}
 {
+  {% if HasRTVCUDA %}
+  // thread flags of RTV kernels (wavefront): 'tFlagsMask' of a launch says which flags end the thread for this kernel
+  // and how a kernel which returns bool sets them
+  constexpr uint32_t KGEN_FLAG_RETURN            = 1;
+  constexpr uint32_t KGEN_FLAG_BREAK             = 2;
+  constexpr uint32_t KGEN_FLAG_DONT_SET_EXIT     = 4;
+  constexpr uint32_t KGEN_FLAG_SET_EXIT_NEGATIVE = 8;
+
+  {% endif %}
   // using-declarations (not 'using namespace'): inside this namespace they hide ::float4, ::make_float4, ::min, ...
   // which nvcc declares in every .cu file
   {% for Name in LiteMathNames %}
@@ -145,8 +154,13 @@ namespace {{DevNamespace}}
     struct
     {
       {% for Arg in Kernel.OriginalArgs %}
+      {% if not Kernel.IsRTV or not Arg.IsThreadId %}
       {{Arg.FieldType}} {{Arg.Name}};
+      {% endif %}
       {% endfor %}
+      {% if Kernel.IsRTV %}
+      uint iNumElementsX, iNumElementsY, iNumElementsZ, tFlagsMask; // RTV: numbers of threads, see thread flags
+      {% endif %}
     } {{Kernel.Name}};
     {% endif %}
     {% endfor %}
@@ -159,7 +173,7 @@ namespace {{DevNamespace}}
 
   {% endif %}
   {% for Kernel in Kernels %}
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}{% if Kernel.IsOptix %}void* a_optix, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %});
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}{% if Kernel.IsOptix %}void* a_optix, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsRTV %}, uint32_t a_tFlagsMask{% endif %});
   {% endfor %}
   {% if length(CudaServiceCalls) > 0 %}
 

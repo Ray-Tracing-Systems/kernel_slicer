@@ -5,9 +5,13 @@
 #include "Image2d.h"
 #include "ArgParser.h"
 
+#if defined(USE_VULKAN)
 #include "vk_context.h"
 #include "test_class_generated.h"
 std::shared_ptr<TestClass> CreateTestClass_Generated(int a_maxThreads, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#elif defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated(int a_maxThreads);
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -27,11 +31,15 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
   if(onGPU)
   {
+    #if defined(USE_VULKAN)
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     std::vector<const char*> requiredExtensions;
     auto deviceFeatures = TestClass_Generated::ListRequiredDeviceFeatures(requiredExtensions);
     auto ctx            = vk_utils::globalContextInit(requiredExtensions, enableValidationLayers, a_preferredDeviceId, &deviceFeatures);
     pImpl               = CreateTestClass_Generated( WIN_WIDTH*WIN_HEIGHT, ctx, WIN_WIDTH*WIN_HEIGHT);
+    #elif defined(USE_CUDA)
+    pImpl               = CreateTestClass_Generated( WIN_WIDTH*WIN_HEIGHT);
+    #endif
   }
   else
     pImpl = std::make_shared<TestClass>(WIN_WIDTH*WIN_HEIGHT);
@@ -111,7 +119,9 @@ int main(int argc, const char** argv)
   std::cout << "ShadowPathTraceBlock(ovrh) = " << timings[3]              << " ms " << std::endl;
 
   pImpl = nullptr;
-  vk_utils::globalContextDestroy();  
+  #if defined(USE_VULKAN)
+  vk_utils::globalContextDestroy();
+  #endif  
   return 0;
 }
 

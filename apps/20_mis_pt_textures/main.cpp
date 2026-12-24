@@ -2,12 +2,16 @@
 #include <fstream>
 
 #include "test_class.h"
-#include "test_class_generated.h"
 #include "ArgParser.h"
 
+#if defined(USE_VULKAN)
+#include "test_class_generated.h"
 #include "vk_context.h"
 std::shared_ptr<Integrator> CreateIntegrator_Generated(int a_maxThreads, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures Integrator_Generated_ListRequiredDeviceFeatures();
+#elif defined(USE_CUDA)
+std::shared_ptr<Integrator> CreateIntegrator_Generated(int a_maxThreads);
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -34,11 +38,15 @@ int main(int argc, const char** argv)
   bool onGPU = args.hasOption("--gpu");
   if(onGPU)
   {
+    #if defined(USE_VULKAN)
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto deviceFeatures = Integrator_Generated_ListRequiredDeviceFeatures();
     auto ctx            = vk_utils::globalContextInit(deviceFeatures, enableValidationLayers, a_preferredDeviceId);
     //auto ctx = vk_utils::globalContextGet(enableValidationLayers, a_preferredDeviceId);
     pImpl = CreateIntegrator_Generated( WIN_WIDTH*WIN_HEIGHT, ctx, WIN_WIDTH*WIN_HEIGHT);
+    #elif defined(USE_CUDA)
+    pImpl = CreateIntegrator_Generated( WIN_WIDTH*WIN_HEIGHT);
+    #endif
   }
   else
     pImpl = std::make_shared<Integrator>(WIN_WIDTH*WIN_HEIGHT);
@@ -177,7 +185,9 @@ int main(int argc, const char** argv)
   std::cout << "PathTraceBlock(ovrh) = " << timings[3]              << " ms " << std::endl;
 
   pImpl = nullptr;
-  vk_utils::globalContextDestroy();  
+  #if defined(USE_VULKAN)
+  vk_utils::globalContextDestroy();
+  #endif  
   return 0;
 }
 

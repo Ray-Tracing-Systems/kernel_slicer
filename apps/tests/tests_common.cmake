@@ -236,6 +236,11 @@ function(add_kslicer_test exe_name)
         )
     elseif(USE_CUDA)
         # host class: compiled by the host compiler; kernels and the runtime: by nvcc (see apps/kslicer_cuda.cmake)
+        if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${class}_generated_cuda_optix.cu AND NOT TARGET CrossRT_optix)
+            # kernels which trace rays with OptiX: OptixRT (CrossRT_optix), CrossRT is compiled here with CUDA_MATH
+            include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+            add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing ${CMAKE_BINARY_DIR}/RayTracing)
+        endif()
         kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
         target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external ../../LiteMathAux) # LiteMathAux: neural.h of LiteNN
 

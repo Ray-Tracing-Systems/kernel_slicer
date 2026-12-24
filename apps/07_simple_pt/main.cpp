@@ -8,13 +8,14 @@
 #include "Image2d.h"
 #include "ArgParser.h"
 
+#if defined(USE_VULKAN)
 #include "vk_copy.h"
-
-
 // the problem in this sample is that LoadScene should be called after InitVulkanObjects ... need to think.
-
 #include "vk_context.h"
 std::shared_ptr<TestClass> CreateTestClass_Generated(int a_maxThreads, vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
+#elif defined(USE_CUDA)
+std::shared_ptr<TestClass> CreateTestClass_Generated(int a_maxThreads);
+#endif
 #ifdef USE_ISPC
 std::shared_ptr<TestClass> CreateTestClass_ISPC(int a_maxThreads);
 #endif
@@ -39,9 +40,13 @@ int main(int argc, const char** argv)
   const std::string backendName = onGPU ? "gpu" : (onISPC ? "ispc" : "cpu");
   if(onGPU)
   {
+    #if defined(USE_VULKAN)
     unsigned int a_preferredDeviceId = args.getOptionValue<int>("--gpu_id", 0);
     auto ctx = vk_utils::globalContextGet(enableValidationLayers, a_preferredDeviceId);
     pImpl    = CreateTestClass_Generated(WIN_WIDTH*WIN_HEIGHT, ctx, WIN_WIDTH*WIN_HEIGHT);
+    #elif defined(USE_CUDA)
+    pImpl    = CreateTestClass_Generated(WIN_WIDTH*WIN_HEIGHT);
+    #endif
   }
   #ifdef USE_ISPC
   else if(onISPC)
@@ -90,6 +95,8 @@ int main(int argc, const char** argv)
   std::cout << "NaivePathTraceBlock(ovrh) = " << timings[3]              << " ms " << std::endl;
 
   pImpl = nullptr;
-  vk_utils::globalContextDestroy();  
+  #if defined(USE_VULKAN)
+  vk_utils::globalContextDestroy();
+  #endif  
   return 0;
 }

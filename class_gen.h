@@ -141,7 +141,7 @@ namespace kslicer
   public:
     
     MainFunctionRewriterCUDA(Rewriter &R, const clang::CompilerInstance& a_compiler, MainFuncInfo& a_mainFunc, const std::vector<InOutVarInfo>& a_args, MainClassInfo* a_pCodeInfo) : 
-                             m_rewriter(R), m_compiler(a_compiler), m_sm(R.getSourceMgr()), m_pCodeInfo(a_pCodeInfo), m_pFunc(a_mainFunc.Node) {}
+                             m_rewriter(R), m_compiler(a_compiler), m_sm(R.getSourceMgr()), m_pCodeInfo(a_pCodeInfo), m_pFunc(a_mainFunc.Node), m_pMainFunc(&a_mainFunc) {}
 
     MainClassInfo*   m_pCodeInfo = nullptr;
 
@@ -149,9 +149,18 @@ namespace kslicer
     bool VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f);
     bool VisitCallExpr(clang::CallExpr* f);  
     bool VisitVarDecl(clang::VarDecl* a_var);
+    bool VisitDeclStmt(clang::DeclStmt* a_decl);         // RTV
+    bool VisitUnaryOperator(clang::UnaryOperator* a_op); // RTV
+    bool VisitIfStmt(clang::IfStmt* a_if);               // RTV
 
   private:
     bool PassedToKernel(const clang::VarDecl* a_var) const;
+    bool IsWaveRTV() const; ///<! RTV control function with '-megakernel 0': executed on the host for all threads at once
+    bool IsKernelRTV(const clang::CXXMemberCallExpr* a_call) const;
+    const clang::VarDecl* PayloadVar(const clang::Expr* a_expr) const;
+    bool UsesPayload(const clang::Stmt* a_stmt) const;
+    std::string ThreadFlagsOfCall(const clang::CXXMemberCallExpr* a_call) const;
+    MainFuncInfo*                  m_pMainFunc = nullptr;
     std::string DevNamespace() const { return m_pCodeInfo->mainClassName + m_pCodeInfo->mainClassSuffix + "_DEV"; }
     std::string StreamArg()      const { return m_pCodeInfo->cudaAsync ? ", m_currStream" : ""; } ///<! the last argument of runtime calls ('-cuda_async 1')
     std::string StreamFirstArg() const { return m_pCodeInfo->cudaAsync ? "m_currStream, " : ""; } ///<! the first argument of launch functions

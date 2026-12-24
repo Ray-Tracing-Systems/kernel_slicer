@@ -112,6 +112,48 @@ namespace {{DevNamespace}}
   {% if Kernel.IsOptix %}
   // '{{Kernel.Name}}' traces rays: it is the OptiX raygen program '__raygen__{{Kernel.Name}}' of {{OptixFile}}
 
+  {% else if Kernel.IsRTV %}
+  // RTV kernel (wavefront): one launch for all threads of the control function, which is executed on the host;
+  // 'kgen_threadFlags' marks threads which finished, local variables of the control function are arrays of all threads
+  // ('*p' ==> 'p[offset]')
+  __global__ void {{Kernel.Name}}({% for Arg in Kernel.OriginalArgs %}{% if not Arg.IsThreadId %}{{Arg.Type}} {{Arg.Name}}, {% endif %}{% endfor %}uint iNumElementsX, uint iNumElementsY, uint iNumElementsZ, uint tFlagsMask)
+  {
+    const uint _threadID[3] = {
+      blockIdx.x * blockDim.x + threadIdx.x,
+      blockIdx.y * blockDim.y + threadIdx.y,
+      blockIdx.z * blockDim.z + threadIdx.z
+    };
+    {% for TID in Kernel.ThreadIds %}
+    const {{TID.Type}} {{TID.Name}} = static_cast<{{TID.Type}}>(_threadID[{{ loop.index }}]);
+    {% endfor %}
+    {% if Kernel.threadDim == 3 %}
+    if({{Kernel.threadName1}} >= iNumElementsX || {{Kernel.threadName2}} >= iNumElementsY || {{Kernel.threadName3}} >= iNumElementsZ)
+      return;
+    {% else if Kernel.threadDim == 2 %}
+    if({{Kernel.threadName1}} >= iNumElementsX || {{Kernel.threadName2}} >= iNumElementsY)
+      return;
+    {% else %}
+    if({{Kernel.threadName1}} >= iNumElementsX)
+      return;
+    {% endif %}
+    {% if Kernel.shouldCheckExitFlag %}
+    if((kgen_threadFlags[{{Kernel.ThreadOffset}}] & tFlagsMask) != 0)
+      return;
+    {% endif %}
+    {% if Kernel.IsBoolean %}
+    bool kgenExitCond = false;
+    do { // 'return x;' of the kernel is rewritten to '{ kgenExitCond = x; break; }'
+    {% endif %}
+    {{Kernel.Source}}
+    {% if Kernel.IsBoolean %}
+    } while(false);
+    // the result of the kernel ends the thread ('if(!kernel(...)) break;' or 'return;' in the control function)
+    const bool exitHappened = (tFlagsMask & KGEN_FLAG_SET_EXIT_NEGATIVE) != 0 ? !kgenExitCond : kgenExitCond;
+    if((tFlagsMask & KGEN_FLAG_DONT_SET_EXIT) == 0 && exitHappened)
+      kgen_threadFlags[{{Kernel.ThreadOffset}}] = ((tFlagsMask & KGEN_FLAG_BREAK) != 0) ? KGEN_FLAG_BREAK : KGEN_FLAG_RETURN;
+    {% endif %}
+  }
+
   {% else %}
   __global__ void {{Kernel.Name}}({%for Arg in Kernel.OriginalArgs %}{{Arg.Type}} {{Arg.Name}}{% if loop.index != Kernel.LastArgAll %}, {% endif %}{% endfor %})
   {
@@ -374,12 +416,20 @@ namespace {{DevNamespace}}
   {% for Kernel in Kernels %}
   {% if Kernel.IsOptix %}
 
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_optix, uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %})
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_optix, uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsRTV %}, uint32_t a_tFlagsMask{% endif %})
   {
     auto* pState = (OptixState*)a_optix;
     {% for Arg in Kernel.OriginalArgs %}
+    {% if not Kernel.IsRTV or not Arg.IsThreadId %}
     pState->params.{{Kernel.OriginalName}}.{{Arg.Name}} = {{Arg.LaunchArg}};
+    {% endif %}
     {% endfor %}
+    {% if Kernel.IsRTV %}
+    pState->params.{{Kernel.OriginalName}}.iNumElementsX = kslicerSizeX;
+    pState->params.{{Kernel.OriginalName}}.iNumElementsY = kslicerSizeY;
+    pState->params.{{Kernel.OriginalName}}.iNumElementsZ = kslicerSizeZ;
+    pState->params.{{Kernel.OriginalName}}.tFlagsMask    = a_tFlagsMask;
+    {% endif %}
     {% if CudaAsync %}
     // a copy from pageable memory: 'params' can be changed after the return; the launches of one object share 'paramsDev',
     // so they must be in one stream (m_currStream of the object)
@@ -391,6 +441,14 @@ namespace {{DevNamespace}}
     OptixCheck(optixLaunch(pState->pipeline, 0, CUdeviceptr(pState->paramsDev), sizeof(OptixLaunchParams), &pState->sbt[{{Kernel.OptixIndex}}],
                            kslicerSizeX, kslicerSizeY, kslicerSizeZ), "optixLaunch({{Kernel.OriginalName}})");
     {% endif %}
+  }
+  {% else if Kernel.IsRTV %}
+
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}, uint32_t a_tFlagsMask)
+  {
+    dim3 block({{Kernel.WGSizeX}}, {{Kernel.WGSizeY}}, {{Kernel.WGSizeZ}});
+    dim3 grid((kslicerSizeX + block.x - 1) / block.x, (kslicerSizeY + block.y - 1) / block.y, (kslicerSizeZ + block.z - 1) / block.z);
+    {{Kernel.OriginalName}}<<<grid, block{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({% for Arg in Kernel.OriginalArgs %}{% if not Arg.IsThreadId %}{{Arg.LaunchArg}}, {% endif %}{% endfor %}kslicerSizeX, kslicerSizeY, kslicerSizeZ, a_tFlagsMask);
   }
   {% else %}
 

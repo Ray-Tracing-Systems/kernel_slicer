@@ -68,8 +68,9 @@ public:
 
   {% for MainFunc in MainFunctions %}
   {% if MainFunc.CudaOverride %}
-  // the control function for CPU memory: copies data to the device and back, waits for the result
-  {{MainFunc.ReturnType}} {{MainFunc.Name}}({%for Arg in MainFunc.InOutVarsAll %}{%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %}) override;
+  // the control function for CPU memory: copies data to the device and back, waits for the result; RTV: '<Func>Block'
+  // runs it for all threads ('<Func>' of the base class is the code of one thread on the CPU)
+  {{MainFunc.ReturnType}} {{MainFunc.Name}}{% if MainFunc.IsRTV %}Block{% endif %}({%for Arg in MainFunc.InOutVarsAll %}{%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %}{% if MainFunc.IsRTV %}, uint32_t a_numPasses{% endif %}) override;
   {% endif %}
   // the same control function for device pointers: only puts copies and launches into a_stream, as '{{MainFunc.Name}}Cmd' with
   // VkCommandBuffer in Vulkan; it can be called between kslicer_cuda::BeginCapture and EndCapture to get a CUDA graph
@@ -79,7 +80,8 @@ public:
   kslicer_cuda::Stream GetStream() const { return m_stream; }
 
   // kernels: launch into the stream of the current control function; a kernel with several top level loops is
-  // launched as several kernels, one for each loop ('_PartN')
+  // launched as several kernels, one for each loop ('_PartN'); RTV kernels get 'a_tFlagsMask': which thread flags end a
+  // thread for this call (see <Func>Body)
   {% for Kernel in Kernels %}
   {% if Kernel.PartIndex == 0 %}
   void {{Kernel.OriginalDecl}}
@@ -87,7 +89,7 @@ public:
     {% if Kernel.IsOptix %}
     UpdateOptixScenes(); // CommitScene() of the user re-creates the IAS
     {% endif %}
-    {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, {% if Kernel.IsOptix %}m_optix, {% endif %}uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
+    {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, {% if Kernel.IsOptix %}m_optix, {% endif %}uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %}{% if Kernel.IsRTV %}, a_tFlagsMask{% endif %});
     {% for Part in Kernels %}
     {% if Part.PartOf == Kernel.OriginalName %}
     {{DevNamespace}}::Launch_{{Part.OriginalName}}(m_currStream, uint32_t({{Part.tidX}}), uint32_t({{Part.tidY}}), uint32_t({{Part.tidZ}}){% for Arg in Part.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});
@@ -170,6 +172,9 @@ protected:
 
   {{DevNamespace}}::UniformBufferObjectData* m_uboHost = nullptr; // pinned staging
   {{DevNamespace}}::UniformBufferObjectData* m_uboDev  = nullptr;
+  {% if HasRTVCUDA %}
+  uint32_t* kgen_threadFlags = nullptr; ///<! RTV: flags of threads of the current control function (device memory), see <Func>Body
+  {% endif %}
   {% if HasOptix %}
 
   // hardware ray tracing: the OptiX pipeline of kernels which trace rays ({{OptixFile}}); scenes of members are

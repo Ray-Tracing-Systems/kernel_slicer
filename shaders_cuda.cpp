@@ -295,8 +295,27 @@ bool kslicer::CudaRewriter::VisitCXXConstructExpr_Impl(clang::CXXConstructExpr* 
   return true; 
 } 
 
-bool kslicer::CudaRewriter::VisitCallExpr_Impl(clang::CallExpr* call)                    
-{ 
+bool kslicer::CudaRewriter::VisitCallExpr_Impl(clang::CallExpr* call)
+{
+  // RTV (wavefront): a payload pointer is an array of all threads; passed to a function as is, it is moved to the current thread:
+  // 'rndFloat4_Pseudo(a_gen)' ==> 'rndFloat4_Pseudo((a_gen + tid))'; '*a_gen' and 'a_gen->x' are rewritten to 'a_gen[tid]' elsewhere
+  //
+  if(m_kernelMode && !processFuncMember && m_pCurrKernel != nullptr && m_pCurrKernel->pattern == kslicer::PATTERN_TP::PATTERN_RTV &&
+     !m_codeInfo->megakernelRTV && m_fakeOffsetExp != "")
+  {
+    for(unsigned i=0;i<call->getNumArgs();i++)
+    {
+      auto pRef = clang::dyn_cast<clang::DeclRefExpr>(call->getArg(i)->IgnoreParenImpCasts());
+      if(pRef == nullptr || !clang::isa<clang::ParmVarDecl>(pRef->getDecl()) || !WasNotRewrittenYet(pRef))
+        continue;
+      const std::string argName = pRef->getDecl()->getNameAsString();
+      if(!NameNeedsFakeOffset(argName))
+        continue;
+      ReplaceText(pRef->getSourceRange(), "(" + argName + " + " + m_fakeOffsetExp + ")");
+      MarkRewritten(pRef);
+    }
+  }
+
   if(m_kernelMode && WasNotRewrittenYet(call) && !clang::isa<clang::CXXOperatorCallExpr>(call)) // 'a = LiteMath::min(a,b)' is processed in VisitCXXOperatorCallExpr
   {
     clang::FunctionDecl* fDecl = call->getDirectCallee();
@@ -440,6 +459,24 @@ bool kslicer::CudaRewriter::VisitDeclStmt_Impl(clang::DeclStmt* decl)
 { 
   RewriteLocalVarsInUBO(decl); // variables declared before the loop of IPV kernel are placed to UBO
   return true; 
+}
+
+bool kslicer::CudaRewriter::VisitReturnStmt_Impl(clang::ReturnStmt* ret)
+{
+  // RTV kernel which returns bool (wavefront): 'return expr;' ==> '{ kgenExitCond = expr; break; }', the kernel body is
+  // inside 'do { ... } while(false)' and the epilog sets thread flags (see 'gen_class.cu'), as for Slang
+  //
+  const bool inKernelBody = m_kernelMode && m_pCurrKernel != nullptr && m_pCurrFuncInfo == nullptr && !processFuncMember;
+  if(!inKernelBody || !m_pCurrKernel->isBoolTyped || m_pCurrKernel->pattern != kslicer::PATTERN_TP::PATTERN_RTV ||
+     m_codeInfo->megakernelRTV || ret->getRetValue() == nullptr || !WasNotRewrittenYet(ret))
+    return true;
+
+  if(kslicer::IsInsideLoopOrSwitch(ret, m_compiler.getASTContext()))
+    kslicer::PrintError("'return' inside a loop or switch of RTV kernel which returns bool is not supported, assign result to a variable and return it after the loop", ret->getSourceRange(), m_compiler.getSourceManager());
+  const std::string retExprText = RecursiveRewrite(ret->getRetValue());
+  ReplaceText(ret->getSourceRange(), "{ kgenExitCond = " + retExprText + "; break; }");
+  MarkRewritten(ret);
+  return true;
 }
 
 bool kslicer::CudaRewriter::VisitFloatingLiteral_Impl(clang::FloatingLiteral* expr) 
@@ -801,19 +838,16 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
 
 std::string kslicer::CudaCompiler::RTVGetFakeOffsetExpression(const kslicer::KernelInfo& a_funcInfo, const std::vector<kslicer::ArgFinal>& threadIds)
 {
+  // RTV: index of the thread in arrays of payload ('*p' ==> 'p[offset]') and of thread flags; the numbers of threads are
+  // arguments of RTV kernels (see 'gen_class.cu')
   std::string names[3];
   this->GetThreadSizeNames(names);
-
-  const std::string names0 = std::string("kgenArgs.") + names[0];
-  const std::string names1 = std::string("kgenArgs.") + names[1];
-  const std::string names2 = std::string("kgenArgs.") + names[2];
-
   if(threadIds.size() == 1)
     return threadIds[0].name;
   else if(threadIds.size() == 2)
-    return std::string("fakeOffset(") + threadIds[0].name + "," + threadIds[1].name + "," + names0 + ")";
+    return "(" + threadIds[0].name + " + " + threadIds[1].name + "*" + names[0] + ")";
   else if(threadIds.size() == 3)
-    return std::string("fakeOffset2(") + threadIds[0].name + "," + threadIds[1].name + "," + threadIds[2].name + "," + names0 + "," + names1 + ")";
+    return "(" + threadIds[0].name + " + (" + threadIds[1].name + " + " + threadIds[2].name + "*" + names[1] + ")*" + names[0] + ")";
   else
-    return "a_globalTID.x";
+    return "tid";
 } 

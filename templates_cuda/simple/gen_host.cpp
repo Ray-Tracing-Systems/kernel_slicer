@@ -9,6 +9,14 @@
 #include <string>
 #include <algorithm>
 #include <iostream>
+{% if HasRTVCUDA %}
+
+// flags of threads of RTV control functions (wavefront), see {{KernelsHeader}}
+using {{DevNamespace}}::KGEN_FLAG_RETURN;
+using {{DevNamespace}}::KGEN_FLAG_BREAK;
+using {{DevNamespace}}::KGEN_FLAG_DONT_SET_EXIT;
+using {{DevNamespace}}::KGEN_FLAG_SET_EXIT_NEGATIVE;
+{% endif %}
 
 // copies of structs for kernels must have the layout of the user structs: buffers and the UBO are copied as bytes
 {% for Check in StructChecks %}
@@ -479,6 +487,22 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
 
 {{MainFunc.ReturnType}} {{MainClassName}}{{MainClassSuffix}}::{{MainFunc.Name}}Body({%for Arg in MainFunc.InOutVarsAll %}{%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %})
 {
+  {% if MainFunc.IsWaveCUDA %}
+  // RTV (wavefront): this code runs once for all threads, every kernel call is one launch for all of them. Local variables
+  // which kernels get by pointers are arrays of all threads; finished threads are marked by flags, and kernels skip them
+  const size_t kgen_threadsNum = {{MainFunc.ThreadsNumCUDA}};
+  kslicer_cuda::local_vector<uint32_t> kgen_threadFlagsData(kgen_threadsNum); // zero: all threads are active
+  {% for Var in MainFunc.PayloadCUDA %}
+  kslicer_cuda::local_vector<{{Var.Type}}> {{Var.Name}}(kgen_threadsNum);
+  {% endfor %}
+  kgen_threadFlags = kgen_threadFlagsData.data();
+  [[maybe_unused]] const uint32_t outOfForFlags  = KGEN_FLAG_RETURN;
+  [[maybe_unused]] const uint32_t inForFlags     = KGEN_FLAG_RETURN | KGEN_FLAG_BREAK;
+  [[maybe_unused]] const uint32_t outOfForFlagsN = KGEN_FLAG_RETURN | KGEN_FLAG_SET_EXIT_NEGATIVE;
+  [[maybe_unused]] const uint32_t inForFlagsN    = KGEN_FLAG_RETURN | KGEN_FLAG_BREAK | KGEN_FLAG_SET_EXIT_NEGATIVE;
+  [[maybe_unused]] const uint32_t outOfForFlagsD = KGEN_FLAG_RETURN | KGEN_FLAG_DONT_SET_EXIT;
+  [[maybe_unused]] const uint32_t inForFlagsD    = KGEN_FLAG_RETURN | KGEN_FLAG_BREAK | KGEN_FLAG_DONT_SET_EXIT;
+  {% endif %}
   {{MainFunc.MainFuncTextCmd}}
 }
 
@@ -523,7 +547,7 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
 }
 {% if MainFunc.CudaOverride %}
 
-{{MainFunc.ReturnType}} {{MainClassName}}{{MainClassSuffix}}::{{MainFunc.Name}}({%for Arg in MainFunc.InOutVarsAll %}{%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %})
+{{MainFunc.ReturnType}} {{MainClassName}}{{MainClassSuffix}}::{{MainFunc.Name}}{% if MainFunc.IsRTV %}Block{% endif %}({%for Arg in MainFunc.InOutVarsAll %}{%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %}{% if MainFunc.IsRTV %}, uint32_t a_numPasses{% endif %})
 {
   typedef std::chrono::high_resolution_clock Clock;
   auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
@@ -553,6 +577,9 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
   kslicer_cuda::Sync();
   {% endif %}
   const auto t2 = Clock::now();
+  {% if MainFunc.IsRTV %}
+  for(uint32_t pass = 0; pass < a_numPasses; pass++)
+  {% endif %}
   {% if MainFunc.IsVoid %}
   {{MainFunc.Name}}GPU({%for Arg in MainFunc.InOutVarsAll %}{{Arg.Name}}{% if loop.index != MainFunc.InOutVarsLast %}, {% endif %}{% endfor %});
   {% else %}

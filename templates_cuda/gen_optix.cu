@@ -35,8 +35,16 @@ namespace {{DevNamespace}}
   extern "C" __global__ void __raygen__{{Kernel.Name}}()
   {
     {% for Arg in Kernel.OriginalArgs %}
+    {% if not Kernel.IsRTV or not Arg.IsThreadId %}
     {{Arg.Type}} {{Arg.Name}} = kslicerOptixParams.{{Kernel.Name}}.{{Arg.Name}};
+    {% endif %}
     {% endfor %}
+    {% if Kernel.IsRTV %}
+    const uint iNumElementsX = kslicerOptixParams.{{Kernel.Name}}.iNumElementsX; // RTV: numbers of threads and thread flags
+    const uint iNumElementsY = kslicerOptixParams.{{Kernel.Name}}.iNumElementsY;
+    const uint iNumElementsZ = kslicerOptixParams.{{Kernel.Name}}.iNumElementsZ;
+    const uint tFlagsMask    = kslicerOptixParams.{{Kernel.Name}}.tFlagsMask;
+    {% endif %}
     const ::uint3 _launchID = optixGetLaunchIndex(); // the launch has the sizes of the loops: no blocks
     const uint _threadID[3] = {_launchID.x, _launchID.y, _launchID.z};
     {% for TID in Kernel.ThreadIds %}
@@ -46,6 +54,22 @@ namespace {{DevNamespace}}
     const {{TID.Type}} {{TID.Name}} = {{TID.Start}} + static_cast<{{TID.Type}}>(_threadID[{{ loop.index }}])*{{TID.Stride}};
     {% endif %}
     {% endfor %}
+    {% if Kernel.IsRTV %}
+    {% if Kernel.threadDim == 3 %}
+    if({{Kernel.threadName1}} >= iNumElementsX || {{Kernel.threadName2}} >= iNumElementsY || {{Kernel.threadName3}} >= iNumElementsZ)
+      return;
+    {% else if Kernel.threadDim == 2 %}
+    if({{Kernel.threadName1}} >= iNumElementsX || {{Kernel.threadName2}} >= iNumElementsY)
+      return;
+    {% else %}
+    if({{Kernel.threadName1}} >= iNumElementsX)
+      return;
+    {% endif %}
+    {% if Kernel.shouldCheckExitFlag %}
+    if((kgen_threadFlags[{{Kernel.ThreadOffset}}] & tFlagsMask) != 0)
+      return;
+    {% endif %}
+    {% else %}
     {% if Kernel.threadDim == 3 %}
     if({{Kernel.threadName1}} >= {{Kernel.threadSZName1}} + {{Kernel.CondLE1}} || {{Kernel.threadName2}} >= {{Kernel.threadSZName2}} + {{Kernel.CondLE2}} || {{Kernel.threadName3}} >= {{Kernel.threadSZName3}} + {{Kernel.CondLE3}})
       return;
@@ -56,9 +80,20 @@ namespace {{DevNamespace}}
     if({{Kernel.threadName1}} >= {{Kernel.threadSZName1}} + {{Kernel.CondLE1}})
       return;
     {% endif %}
+    {% endif %}
+    {% if Kernel.IsBoolean and Kernel.IsRTV %}
+    bool kgenExitCond = false;
+    do { // 'return x;' of the kernel is rewritten to '{ kgenExitCond = x; break; }'
+    {{Kernel.Source}}
+    } while(false);
+    const bool exitHappened = (tFlagsMask & KGEN_FLAG_SET_EXIT_NEGATIVE) != 0 ? !kgenExitCond : kgenExitCond;
+    if((tFlagsMask & KGEN_FLAG_DONT_SET_EXIT) == 0 && exitHappened)
+      kgen_threadFlags[{{Kernel.ThreadOffset}}] = ((tFlagsMask & KGEN_FLAG_BREAK) != 0) ? KGEN_FLAG_BREAK : KGEN_FLAG_RETURN;
+    {% else %}
     {
     {{Kernel.Source}}
     }
+    {% endif %}
   }
   {% endif %}
   {% endfor %}

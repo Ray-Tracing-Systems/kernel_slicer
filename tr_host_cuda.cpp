@@ -149,6 +149,68 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   jsonHost["HasCudaImages"]   = hasImageArgs || !jsonHost["CudaImages"].empty();
   jsonHost["HasCudaTextures"] = jsonHost["HasCudaImages"].get<bool>() || !jsonHost["CudaTextures"].empty() || !jsonHost["CudaTextureArrays"].empty();
 
+  // RTV kernels (wavefront, '-megakernel 0'): the control function runs on the host for all threads at once, each kernel
+  // call is one launch for all of them. Kernels get the numbers of threads instead of thread indices, 'kgen_threadFlags'
+  // marks threads which finished (a 'return' or 'break' of the control function after a kernel which returns bool);
+  // local variables of the control function which kernels get by pointers (payload) are arrays of all threads, kernels
+  // access the element of their thread ('*p' ==> 'p[offset]', CudaCompiler::RTVGetFakeOffsetExpression)
+  //
+  for(const char* listName : {"KernelList", "Kernels"})
+    for(auto& kernel : jsonHost[listName])
+      for(auto& arg : kernel["OriginalArgs"])
+        if(arg["IsThreadFlags"].get<bool>())
+        {
+          arg["Type"]      = "uint32_t* __restrict__ ";
+          arg["IsPointer"] = true;
+        }
+  for(auto& kernel : jsonHost["Kernels"]) // host wrappers of RTV kernels: the control function passes the mask of thread flags
+  {
+    if(!kernel["IsRTV"].get<bool>())
+      continue;
+    std::string decl = kernel["OriginalDecl"].get<std::string>();
+    const size_t closing = decl.rfind(')');
+    if(closing == std::string::npos)
+      continue;
+    const bool noArgs = decl.find_last_not_of(" \t", closing - 1) == decl.find('(');
+    decl.insert(closing, noArgs ? "uint32_t a_tFlagsMask" : ", uint32_t a_tFlagsMask");
+    kernel["OriginalDecl"] = decl;
+  }
+  bool hasRTV = false;
+  for(const auto& kernel : jsonHost["KernelList"])
+    hasRTV = hasRTV || kernel["IsRTV"].get<bool>();
+  for(auto& func : jsonHost["MainFunctions"])
+  {
+    func["IsWaveCUDA"]     = false;
+    func["PayloadCUDA"]    = std::vector<nlohmann::json>();
+    func["ThreadsNumCUDA"] = "1";
+    for(const auto& cf : a_mainClass.mainFunc)
+    {
+      if(cf.Name != func["Name"].get<std::string>() || cf.pattern != kslicer::PATTERN_TP::PATTERN_RTV)
+        continue;
+      if(a_mainClass.megakernelRTV)
+      {
+        kslicer::PrintError("CUDA: RTV control function '" + cf.Name + "' with '-megakernel 1' is not supported yet (stage 9 of doc/cuda_plan.md), use '-megakernel 0'");
+        continue;
+      }
+      func["IsWaveCUDA"] = true;
+      std::string threadsNum;
+      for(const auto& var : cf.InOuts)
+        if(var.isThreadId)
+          threadsNum += (threadsNum.empty() ? "" : "*") + std::string("size_t(") + var.name + ")";
+      func["ThreadsNumCUDA"] = threadsNum.empty() ? std::string("1") : threadsNum;
+      for(const auto& var : cf.Locals)
+      {
+        if(var.second.name == "threadFlags")
+          continue;
+        nlohmann::json local;
+        local["Name"] = var.second.name;
+        local["Type"] = kslicer::CleanTypeName(var.second.type);
+        func["PayloadCUDA"].push_back(local);
+      }
+    }
+  }
+  jsonHost["HasRTVCUDA"] = hasRTV;
+
   // arguments of launch functions: pointers are passed as 'void*', the kernel gets them with the type of its copies of structs
   //
   // structs passed by value: the host passes its struct as the copy of the struct for kernels (the same layout)
@@ -593,8 +655,160 @@ static std::string AddCudaServiceCall(kslicer::MainClassInfo* a_pCodeInfo, kslic
   return a_call.funcName;
 }
 
+bool kslicer::MainFunctionRewriterCUDA::IsWaveRTV() const
+{
+  return m_pMainFunc != nullptr && m_pMainFunc->pattern == kslicer::PATTERN_TP::PATTERN_RTV && !m_pCodeInfo->megakernelRTV;
+}
+
+bool kslicer::MainFunctionRewriterCUDA::IsKernelRTV(const clang::CXXMemberCallExpr* a_call) const
+{
+  if(a_call->getMethodDecl() == nullptr)
+    return false;
+  auto pKernel = m_pCodeInfo->kernels.find(a_call->getMethodDecl()->getNameAsString());
+  return pKernel != m_pCodeInfo->kernels.end() && pKernel->second.pattern == kslicer::PATTERN_TP::PATTERN_RTV;
+}
+
+// a local variable of the RTV control function which is passed to kernels (payload): an array of all threads
+//
+const clang::VarDecl* kslicer::MainFunctionRewriterCUDA::PayloadVar(const clang::Expr* a_expr) const
+{
+  auto pRef = clang::dyn_cast<clang::DeclRefExpr>(a_expr->IgnoreParenImpCasts());
+  if(pRef == nullptr)
+    return nullptr;
+  auto pVar = clang::dyn_cast<clang::VarDecl>(pRef->getDecl());
+  if(pVar == nullptr || !pVar->hasLocalStorage() || clang::isa<clang::ParmVarDecl>(pVar))
+    return nullptr;
+  return (m_pMainFunc->Locals.find(pVar->getNameAsString()) != m_pMainFunc->Locals.end()) ? pVar : nullptr;
+}
+
+bool kslicer::MainFunctionRewriterCUDA::UsesPayload(const clang::Stmt* a_stmt) const
+{
+  if(a_stmt == nullptr)
+    return false;
+  if(auto pExpr = clang::dyn_cast<clang::Expr>(a_stmt); pExpr != nullptr && PayloadVar(pExpr) != nullptr)
+    return true;
+  for(const clang::Stmt* child : a_stmt->children())
+    if(UsesPayload(child))
+      return true;
+  return false;
+}
+
+// the mask of thread flags for a kernel call: the same rules as for Vulkan (MainFunctionRewriterVulkan) and ISPC
+//
+std::string kslicer::MainFunctionRewriterCUDA::ThreadFlagsOfCall(const clang::CXXMemberCallExpr* a_call) const
+{
+  const auto& kernel  = m_pCodeInfo->kernels.find(a_call->getMethodDecl()->getNameAsString())->second;
+  const auto callHash = kslicer::GetHashOfSourceRange(a_call->getSourceRange());
+  const auto p3       = m_pMainFunc->CallsInsideFor.find(callHash);
+  const auto p4       = m_pMainFunc->ExitExprIfCall.find(callHash);
+  std::string flags   = (p3 != m_pMainFunc->CallsInsideFor.end()) ? "inForFlags" : "outOfForFlags";
+  if(kernel.isBoolTyped && p4 == m_pMainFunc->ExitExprIfCall.end())
+    flags += "D";
+  else if(p3 != m_pMainFunc->CallsInsideFor.end() && p3->second.isNegative)
+    flags += "N";
+  else if(p3 == m_pMainFunc->CallsInsideFor.end() && p4 != m_pMainFunc->ExitExprIfCall.end() && p4->second.isNegative)
+    flags += "N";
+  return flags;
+}
+
+// RTV: 'float4 a, b;' passed to kernels as '&a' are arrays of all threads, declared at the beginning of '<Func>Body'
+//
+bool kslicer::MainFunctionRewriterCUDA::VisitDeclStmt(clang::DeclStmt* a_decl)
+{
+  if(!IsWaveRTV())
+    return true;
+  for(const clang::Decl* pDecl : a_decl->decls())
+  {
+    auto pVar = clang::dyn_cast<clang::VarDecl>(pDecl);
+    if(pVar == nullptr || m_pMainFunc->Locals.find(pVar->getNameAsString()) == m_pMainFunc->Locals.end())
+      return true;
+  }
+  for(const clang::Decl* pDecl : a_decl->decls())
+  {
+    auto pVar = clang::dyn_cast<clang::VarDecl>(pDecl);
+    if(pVar->hasInit() && !clang::isa<clang::CXXConstructExpr>(pVar->getInit()->IgnoreImplicit()))
+      kslicer::PrintError("CUDA: local variable '" + pVar->getNameAsString() + "' of RTV control function is passed to kernels and can not be initialized here: initialize it by a kernel", pVar->getSourceRange(), m_sm);
+  }
+  const std::string text = kslicer::GetRangeSourceCode(a_decl->getSourceRange(), m_compiler);
+  kslicer::ReplaceTextSafe(m_rewriter, a_decl->getSourceRange(), "// " + text + " -- arrays of all threads, see the beginning of the function");
+  return true;
+}
+
+// RTV: '&a' ==> 'a.data()', the kernel moves the pointer to the element of its thread
+//
+bool kslicer::MainFunctionRewriterCUDA::VisitUnaryOperator(clang::UnaryOperator* a_op)
+{
+  if(!IsWaveRTV() || a_op->getOpcode() != clang::UO_AddrOf)
+    return true;
+  if(auto pVar = PayloadVar(a_op->getSubExpr()))
+    kslicer::ReplaceTextSafe(m_rewriter, a_op->getSourceRange(), pVar->getNameAsString() + ".data()");
+  return true;
+}
+
+// RTV: 'if(!kernel_Step(tid, &x)) break;' ==> 'kernel_Step(tid, x.data(), inForFlagsN);': the kernel sets thread flags,
+// other kernels skip finished threads; 'if(isDead(x)) break;' with payload in condition is checked by kernels themselves
+//
+bool kslicer::MainFunctionRewriterCUDA::VisitIfStmt(clang::IfStmt* a_if)
+{
+  if(!IsWaveRTV())
+    return true;
+  const clang::Expr* cond = a_if->getCond()->IgnoreParenImpCasts();
+  if(auto pNot = clang::dyn_cast<clang::UnaryOperator>(cond); pNot != nullptr && pNot->getOpcode() == clang::UO_LNot)
+    cond = pNot->getSubExpr()->IgnoreParenImpCasts();
+
+  if(auto pCall = clang::dyn_cast<clang::CXXMemberCallExpr>(cond); pCall != nullptr && IsKernelRTV(pCall))
+  {
+    const std::string callText = m_rewriter.getRewrittenText(pCall->getSourceRange()); // with thread flags
+    const bool        braces   = clang::isa<clang::CompoundStmt>(a_if->getThen());     // 'break;' leaves its ';' after the range
+    kslicer::ReplaceTextSafe(m_rewriter, a_if->getSourceRange(), callText + (braces ? ";" : ""));
+    return true;
+  }
+
+  const clang::Stmt* pThen = a_if->getThen();
+  if(auto pBlock = clang::dyn_cast<clang::CompoundStmt>(pThen); pBlock != nullptr && pBlock->size() == 1)
+    pThen = pBlock->body_front();
+  const bool exitStmt = clang::isa<clang::BreakStmt>(pThen) || clang::isa<clang::ReturnStmt>(pThen) || clang::isa<clang::ContinueStmt>(pThen);
+  if(exitStmt && a_if->getElse() == nullptr && UsesPayload(a_if->getCond()))
+  {
+    const std::string text = kslicer::GetRangeSourceCode(a_if->getCond()->getSourceRange(), m_compiler);
+    kslicer::ReplaceTextSafe(m_rewriter, a_if->getSourceRange(), "{} // 'if(" + text + ") ...' is checked by kernels for every thread");
+  }
+  return true;
+}
+
 bool kslicer::MainFunctionRewriterCUDA::VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* f)
 {
+  if(IsWaveRTV() && IsKernelRTV(f)) // RTV kernel: the mask of thread flags is the last argument of its host wrapper
+  {
+    std::string text = m_rewriter.getRewrittenText(f->getSourceRange());
+    const size_t closing = text.rfind(')');
+    if(closing != std::string::npos)
+    {
+      std::string extra;
+      bool hasArgs = false;
+      for(unsigned i = 0; i < f->getNumArgs(); i++)
+      {
+        if(auto pDefault = clang::dyn_cast<clang::CXXDefaultArgExpr>(f->getArg(i))) // omitted arguments: before the mask
+          extra += ", " + kslicer::GetRangeSourceCode(pDefault->getExpr()->getSourceRange(), m_compiler);
+        else
+          hasArgs = true;
+      }
+      extra += ", " + ThreadFlagsOfCall(f);
+      auto& kernel = m_pCodeInfo->kernels.find(f->getMethodDecl()->getNameAsString())->second;
+      for(unsigned i = 0; i < f->getNumArgs() && i < kernel.args.size(); i++) // '&x' of payload: the kernel moves the pointer to its thread
+      {
+        auto pAddr = clang::dyn_cast<clang::UnaryOperator>(f->getArg(i)->IgnoreParenImpCasts());
+        if(pAddr != nullptr && pAddr->getOpcode() == clang::UO_AddrOf && PayloadVar(pAddr->getSubExpr()) != nullptr)
+          kernel.args[i].needFakeOffset = true;
+      }
+      if(!hasArgs)
+        extra = extra.substr(2);
+      text.insert(closing, extra);
+      kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), text);
+    }
+    return true;
+  }
+
   const std::string fname = f->getMethodDecl()->getNameInfo().getName().getAsString();
   if(fname == "clear" && kslicer::IsHashMapType(f->getObjectType())) // std::unordered_map member: the device table is cleared in the stream
   {

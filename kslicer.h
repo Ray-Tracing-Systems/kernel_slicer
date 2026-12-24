@@ -1163,6 +1163,7 @@ namespace kslicer
     bool VisitCompoundAssignOperator_Impl(clang::CompoundAssignOperator* expr) override;
     bool VisitBinaryOperator_Impl(clang::BinaryOperator* expr)                 override;
     bool VisitDeclRefExpr_Impl(clang::DeclRefExpr* expr)                       override;
+    bool VisitReturnStmt_Impl(clang::ReturnStmt* ret)                          override;
 
     // Also important functions to use(!)
     //

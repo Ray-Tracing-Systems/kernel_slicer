@@ -53,7 +53,7 @@ streams).
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
 | `ipv` | IPV kernels `kernel1D_/2D_/3D_` (parallel `for`) | ✅ | ✅ | ✅ | ✅ | 048, 043, app 05, app 25, app 30 |
-| `rtv` | RTV kernels `kernel_` (code of one thread, payload between kernels) | ✅ | ✅ | ❌ | 🧪¹⁰ | 051, 067, app 01, app 07 |
+| `rtv` | RTV kernels `kernel_` (code of one thread, payload between kernels) | ✅ | ✅ | 🧪²¹ | 🧪¹⁰ | 051, 067, app 01, app 07 |
 | `bev` | Block Expansion kernels `kernelBE1D_` with shared memory | 🧪 | 🧪 | 🧪 | 🧪 | 030, 092, 093, 094 |
 | `bev_nested` | Block Expansion: `[[parallel]]` loops inside ordinary loops and `if` of the block, variables of the block (each GPU thread has its own copy, statements that write memory are executed by one thread) | 🧪 | 🧪 | 🧪 | 🧪 | 092, 093, 094 |
 | `bev_2d` | Block Expansion 2D: `kernelBE2D_` with `template<uint bsizeX, uint bsizeY>`, 2D parallel loops (two nested `[[parallel]]`, the order of dimensions as for `kernel2D_` and `-reorderLoops`), 2D arrays of the block | 🧪 | 🧪 | 🧪 | 🧪 | 096 |
@@ -65,9 +65,9 @@ streams).
 | `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | ✅ | ❔ | app 04, 055 |
 | `timestamps` | GPU time of kernels, `GetExecutionTime` (`-timestamps 1`) | ✅ | ✅ | ✅ | ❔ | app 05, app 28 |
 | `setters` | Setter functions that pass GPU objects to the class (`[[kslicer::setter]]`). **Deprecated** (2026-12-22): not supported on any back end and will be removed together with its tests; until then Slang and GLSL still generate it | ❌ | ❌ | ❌ | ❌ | 004, 005 |
-| `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | 🟡¹⁵ | ✅ | 018, 019 |
-| `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | 🟡¹⁵ | ✅ | 099 |
-| `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | 🟡¹⁵ | ❔ | 100 |
+| `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ✅ | ✅ | 018, 019 |
+| `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | ✅ | ✅ | 099 |
+| `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | ✅ | ❔ | 100 |
 | `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ✅ | ✅ | 068 |
 | `commit_appended` | `CommitAppendedData()`: upload only appended elements (`appendGroups`) | ✅ | ✅ | ✅ | ❔ | 064, 065 |
 
@@ -79,11 +79,14 @@ streams).
 Persistent rays are not supported. ISPC `float2`, `float3`, `int2`, ... take 16 bytes: member vectors of such elements and
 of structures with such fields (also nested) are passed as copies in ISPC layout, POD members of such structures are converted
 too (021); buffers of them passed by pointer from arguments of control functions are reported as an error (025): use scalars
-or `float4`.
+or `float4`. Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
-¹⁵ CUDA: data members and calls of the composed classes are translated, but 018, 019, 099 and 100 use RTV kernels, which
-are not implemented for CUDA yet (stage 9 of `doc/cuda_plan.md`).
-Headers of `include/` written in C++ need `-ispc_process_include 1`.
+²¹ CUDA, RTV: wavefront mode only (`-megakernel 0`; `-megakernel 1` is an error of kslicer, stage 9 of
+[cuda_plan.md](cuda_plan.md)). `<Func>Block` runs the control function on the host for all threads at once: every kernel
+call is one launch for all threads, locals of the control function passed to kernels by pointer are arrays of all threads
+in GPU memory, finished threads (`return`, `break` of a loop of kernels) are marked by flags and skipped by the next
+kernels. Kernels which trace rays with a not composed acceleration structure are OptiX raygen programs (`rt_query_hw`).
+Tests: 018, 019, 051, 057, 067, 099, 100, apps 01, 02 (`-megakernel 0`), 03, 07, 16, 17, 20, 21.
 
 ### Algorithms and service functions
 
@@ -139,8 +142,8 @@ for `sample` (one for each `Sampler` member of the class: the sampler of `sample
 arguments of kernels and control functions (copied by `<Func>GPU`; with `-cuda_async 1` by the CPU version `<Func>`, `<Func>Cmd`
 takes images of members only), `ICombinedImageSampler` members (`std::shared_ptr` or pointer) and vectors of them. Formats:
 `float`, `float2`, `float4`, `uint32_t`/`uchar4` (RGBA8, also sRGB), `ushort4`, `uint16_t`, `uint8_t`, `uint4`; layouts of the
-host are converted to rows. `img[c].x` (a member of a texel of a non-const image) does not compile; `ITexture2D`, `-halfTex`
-and app 20 (RTV kernels, stage 9 of [cuda_plan.md](cuda_plan.md)) are not supported.
+host are converted to rows. `img[c].x` (a member of a texel of a non-const image) does not compile; `ITexture2D` and `-halfTex`
+are not supported. App 20: textures in RTV kernels.
 
 ### Graphics pipeline
 
@@ -174,7 +177,7 @@ CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [c
 | `rt_bvh_sw` | Software BVH traversal compiled from C++ | ✅ | ✅ | ✅²⁰ | ❔ | 046, 065, app 18 (CUDA: `kmake_sw.json`) |
 | `rt_pipeline` | Vulkan ray tracing pipeline (`-enable_ray_tracing_pipeline 1`) | ❌ | ✅ | ❌ | ❌ | 035, 036, 037, app 17 |
 | `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | 🟡²⁰ | ❔ | 046, 035–038 |
-| `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ❌ | ✅ | app 16, app 17, app 36 |
+| `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ✅²⁰ | ✅ | app 16, app 17, app 36 |
 | `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ✅²⁰ | ❔ | 065 |
 | `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | 🧪¹⁷ | ❔ | 069, app 10, app 13, app 27 |
 | `callable_shaders` | Virtual functions as callable shaders (`-enable_callable_shaders 1`) | ❌ | ✅ | ❌ | ❌ | app 26, app 27 |
@@ -189,11 +192,12 @@ with OptiX (CUDA only, not HIP; needs the OptiX SDK headers, see `apps/kslicer_c
 acceleration structure become raygen programs of `<name>_optix.cu`, the generated class wraps the scene of the user in
 `RTX_Proxy` with `OptixRT` (`CrossRT_optix`, linked only to classes with such kernels): 065 (`kmake_hw.json`), app 18 (`kmake.json`), triangle meshes only
 (custom primitives of 046 `kmake_rq.json` are an error), no block expansion, reductions or indirect dispatch in such kernels.
-RTV tests (019, apps 07, 16, 17) wait for stage 9, 035–038 for the pointer to the composed class in virtual functions (C7),
-app 36 for the graphics pipeline (stage 10).
-¹⁷ CUDA: experimental support (the dispatch by `m_tag` and the copying of objects may change). 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; apps 10 and 13
-use RTV kernels, not implemented for CUDA yet (stage 9 of `doc/cuda_plan.md`), app 13 also passes the main class to
-virtual functions.
+RTV kernels with OptiX (stage 9): 019, apps 07, 16, 17 (instances; `-enable_ray_tracing_pipeline 1` of app 17 makes no
+difference on CUDA: its kernels are raygen programs anyway), 20. 035–038 wait for the pointer to the composed class in virtual
+functions (C7), app 36 for the graphics pipeline (stage 10).
+¹⁷ CUDA: experimental support (the dispatch by `m_tag` and the copying of objects may change). 069 (a vector of objects) and app 27 (a vector of pointers to objects of different size) work; not yet (C7 of
+`doc/cuda_plan.md`): a virtual function which calls a virtual function of another object (app 10: illegal instruction, the
+call goes through the table of the host), the main class passed to virtual functions (apps 13, 26).
 
 ## 2. C++ language features
 
@@ -226,7 +230,7 @@ test 109); other host-only code should be placed under `#ifndef KERNEL_SLICER`.
 | `complex` | `complex` numbers from LiteMath | ✅ | ✅ | ✅ | ❔ | 028 |
 | `std_math` | `std::min`, `std::max`, `std::abs`, `std::sqrt`, ... (as declared in `TINYSTL/`) | ✅ | ✅ | ✅ | ✅ | 061, 046 |
 | `loop_bounds` | Arbitrary start and end expressions of the thread loops | ✅ | ✅ | ✅ | ❔ | 001, 002 |
-| `loop_break` | `break` out of a loop over kernels in an RTV control function | ✅ | ✅ | ❌ | 🧪 | 067, app 03 |
+| `loop_break` | `break` out of a loop over kernels in an RTV control function | ✅ | ✅ | 🧪²¹ | 🧪 | 067, app 03 |
 | `multi_loop` | Several consecutive thread loops in one IPV kernel | ✅ | ❌ | ✅ | ❔ | 063 |
 | `kernel_locals` | Locals declared before the thread loop, used inside it | ✅ | ❌ | ✅ | ❔ | 062 |
 | `threadlocal_array` | Local arrays, `[[threadlocal]]` for large ones | ✅ | ✅ | ✅ | ❔ | 033 |

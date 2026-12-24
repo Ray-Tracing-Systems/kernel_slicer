@@ -130,6 +130,9 @@ nlohmann::json kslicer::GetOriginalKernelJson(const KernelInfo& k, const MainCla
     argj["Name"]      = arg.name;
     argj["IsPointer"] = arg.IsPointer();
     argj["IsConst"]   = arg.isConstant;
+    argj["IsThreadId"]    = arg.isThreadID;     // RTV: thread index, the loop is in the control function
+    argj["IsThreadFlags"] = arg.isThreadFlags;  // RTV: flags of threads which finished ('kgen_threadFlags')
+    argj["IsPayload"]     = arg.needFakeOffset; // RTV: pointer to a local variable of the control function (data of each thread)
     allArgs.push_back(argj);
   }
   return allArgs;
