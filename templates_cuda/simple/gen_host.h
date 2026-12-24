@@ -61,10 +61,20 @@ public:
   bool     InvalidateAppendedData(const char* a_vectorName, size_t a_first);
   {% endif %}
 
-  // plain members (and sizes of vectors) to the device / from the device
+  // plain members (and sizes of vectors) to the device / from the device; member vectors; images and textures
   virtual void UpdatePlainMembers();
   virtual void ReadPlainMembers();
   virtual void UpdateDeviceVectors();
+  virtual void UpdateDeviceImages();
+  {% if UpdateMembersPlainData %}
+  void UpdateMembersPlainData() override { UpdatePlainMembers(); }
+  {% endif %}
+  {% if UpdateMembersVectorData %}
+  void UpdateMembersVectorData() override { UpdateDeviceVectors(); }
+  {% endif %}
+  {% if UpdateMembersTextureData %}
+  void UpdateMembersTextureData() override { UpdateDeviceImages(); }
+  {% endif %}
 
   {% for MainFunc in MainFunctions %}
   {% if MainFunc.CudaOverride %}

@@ -305,6 +305,10 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
   kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, {{Vector.HostName}}.data(), {{Vector.HostName}}.size()*sizeof({{Vector.DataType}}), m_stream);
   {% endif %}
   {% endfor %}
+}
+
+void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceImages()
+{
   {% if HasCudaTextures %}
   kslicer_cuda::Sync(m_stream); // kernels may use images and texture objects which are re-created
   {% endif %}
@@ -415,6 +419,7 @@ void {{MainClassName}}{{MainClassSuffix}}::CommitDeviceData()
   UpdatePrefixPointers();
   {% endif %}
   UpdateDeviceVectors();
+  UpdateDeviceImages();
   UpdatePlainMembers();
   {% if HasCommitAppendedFunc %}
   {% for Vec in AppendVectors %}

@@ -286,6 +286,10 @@ void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceVectors()
   kslicer_cuda::CopyToDevice({{Vector.Name}}_dev.m_data, {{Vector.HostName}}.data(), {{Vector.HostName}}.size()*sizeof({{Vector.DataType}}));
   {% endif %}
   {% endfor %}
+}
+
+void {{MainClassName}}{{MainClassSuffix}}::UpdateDeviceImages()
+{
   {% if length(CudaImages) > 0 %}
   const std::vector<kslicer_cuda::sampler_desc> samplers = SamplersOfClass();
   {% endif %}
@@ -391,6 +395,7 @@ void {{MainClassName}}{{MainClassSuffix}}::CommitDeviceData()
   UpdatePrefixPointers();
   {% endif %}
   UpdateDeviceVectors();
+  UpdateDeviceImages();
   UpdatePlainMembers();
   {% if HasCommitAppendedFunc %}
   {% for Vec in AppendVectors %}
