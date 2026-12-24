@@ -170,6 +170,8 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
+0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: start with step 10.4.1 (prototype of the device rasterizer
+   compared with the C++ `LiteRS`).
 1. HydraCore3 on CUDA works in both RTV modes (2026-12-24, see Progress; report in HydraCore3
    `profiling_results/cuda/`). Its real-time modes need the graphics pipeline (stage 10): the CUDA configs define
    `DISABLE_RASTERIZATION`. Stage 9 (RTV wavefront and megakernel) is done:
@@ -412,20 +414,92 @@ Done (2026-12-24, see Progress): wavefront and megakernel; the `cuda` variants o
 ### Stage 10. Graphics pipeline on a software rasterizer on GPU
 
 Request of the user (2026-12-22): the graphics pipeline (`LiteRS`, `apps/LiteMath/raster.h`) is needed on CUDA too,
-based on a software rasterizer on GPU, as ISPC does it on CPU (`GPDrawsISPC` of `templates_ispc/`): draws of control
-functions call `Draw`/`DrawInstanced` of `LiteRS::Pipeline::backend`, the generated class implements them with kernels.
+based on a software rasterizer on GPU, as ISPC does it on CPU. Detailed plan (2026-12-24, a proposal to agree with the
+user, agreed 2026-12-24; the user's decisions are marked **[agreed]**).
 
-- vertex shader: a kernel over vertices (instances), writes `LiteRS::Vertex<V>` to a device buffer;
-- setup: a kernel over triangles: clipping, culling (`cullMode`, `frontFace`), `LiteRS::detail::Triangle<V>` with the
-  same layout as the C++ one (`static_assert`, as ISPC), polygon modes of `raster.h` (fill, line, point);
-- binning: triangles to screen tiles (counts, prefix sum, lists in the order of primitives);
-- rasterization: a block per tile, a thread per pixel (or a small group of pixels), triangles of the tile in the order of
-  primitives, so that the depth test and blending give the result of the C++ implementation; the pixel shader is called
-  inline, depth test, depth write, blending, not interpolated data (flat varyings);
-- render targets and depth are device buffers; indirect draws (`DrawIndirect`) through the device-side size, as indirect
-  dispatch;
-- tests 080-090, 103, apps 31-36; the result is compared with the C++ `LiteRS` (as for ISPC); `features.md` rows of the
-  graphics pipeline get their CUDA marks.
+#### 10.0 Requirements
+
+- The same semantics as the C++ `LiteRS` (the reference of every back end): 8 bits of sub-pixel precision, int64 edge
+  functions, top-left rule, clipping by near/far/guard band (Sutherland-Hodgman), culling by `VkFrontFace`, early depth
+  test (`depthTest`, `depthWrite`, `depthCompare`), blending NONE/ALPHA/ADD in the order of primitives, up to 4 color
+  targets RGBA32F / RGBA8 / RGBA32_UINT and a D32 depth target, perspective correct varyings and flat data of the first
+  vertex, polygon modes FILL/LINE/POINT (DDA lines of `RasterizeLines`), scissor of the viewport.
+- Coverage must match C++ bit for bit (the same fixed point integer math); colors and depth within float rounding (as
+  ISPC: tests compare images with C++).
+- All features of `features.md` `gp_*`: draws with/without PS, indexed (index buffer from an offset), instanced,
+  indirect counts from class data, several pipelines, `Clear`, textures in PS (apps 31, 32: a render target is sampled
+  later), not interpolated data, polygon modes.
+- Tests: 080, 081, 083-087, 103, 113 and apps 31-36 (34 is the raster benchmark, 36 also traces rays).
+
+#### 10.1 Existing approaches (survey)
+
+| Approach | Order of primitives (blending, equal depth) | Large triangles | Small triangles | Complexity |
+|---|---|---|---|---|
+| Laine, Karras 2011, "High-Performance Software Rasterization on GPUs" (cudaraster, BSD): sort-middle, setup -> bin raster -> coarse raster -> fine raster, tiles 8x8, a warp per tile | yes | good | good | high (4-5k lines, persistent warps, tuned for Fermi) |
+| Kenzel et al. 2018, "A High-Performance Software Graphics Pipeline Architecture for the GPU" (cuRE): streaming, persistent megakernel, queues | yes | good | good | very high |
+| FreePipe (Liu et al. 2010), Nanite-like software raster: a thread per triangle, 64-bit `atomicMin` of depth and payload | no (only depth / visibility buffer) | bad | very good | low |
+| Naive tile loop: a block per tile tests all triangles | yes | good | bad (O(tiles x triangles)) | very low |
+
+Proposal: the architecture of Laine and Karras in a simplified form (one level of binning, no persistent threads in
+the first version) with the math of `raster.h` (so that results match the C++ reference; cudaraster has its own fixed
+point and setup and would not match). The C++ `LiteRS` and ISPC are sort-middle too (bins 64x64), so all back ends keep
+one model. A fast path for small triangles (FreePipe style) is an optional later optimization for depth-only draws.
+
+#### 10.2 Pipeline of one draw (device)
+
+1. **Vertex + setup kernel**, a thread per input triangle (instance x triangle): fetch indices, call the VS 3 times
+   (vertex pulling, `Vertex<V>` with flat data), trivial reject, clipping, culling, `SetupTriangle`; the first result
+   triangle goes to slot `triId`, triangles produced by clipping (rare) to a spill buffer with a key (triId, sub).
+   **[agreed]** VS per corner first (simple; the VS runs up to 6 times per shared vertex of an indexed mesh); a separate
+   VS pass over the vertex range [min, max] (as C++) can come later.
+2. **Binning**: a kernel counts tiles (16x16 pixels) covered by the bbox of each triangle, exclusive scan (CUB), a
+   kernel writes (tile, key) pairs, stable radix sort by tile (CUB `DeviceRadixSort`, key = tile and primitive order),
+   tile ranges by `RunLengthEncode` or a search. The order of triangles in a tile is the order of primitives.
+3. **Fine raster kernel**: a block per non-empty tile, a thread per pixel (16x16 = 256 threads); triangles of the tile
+   are loaded to shared memory in batches, each thread tests its pixel (edge functions of `EdgesAt`, bias of the top-left
+   rule; LINE/POINT: the pixel is on the DDA line / is the vertex pixel, the same double math as `RasterizeLines`), depth
+   test, interpolation, PS (an inline `__device__` call), blending, writes of targets. A pixel is owned by one thread,
+   so no atomics, and the result does not depend on scheduling.
+4. **Batches**: large draws (millions of triangles, instancing) are split into batches of bounded memory processed one
+   after another (the order of primitives is kept).
+
+Render targets and depth are the `image_storage` of stage 6 (cudaArray + surface object): the raster kernel reads and
+writes them through surfaces, later kernels and samplers of PS see the same images, host layouts (TILED4x4, BINS) are
+converted on copies as now. `Clear` is a fill kernel.
+
+#### 10.3 Code structure
+
+- `templates_cuda/kslicer_cuda_raster.h` (new, copied to the generated folder like `kslicer_cuda_rt.h`): device port of
+  the core of `raster.h` (`Triangle<V>`, `ClipTriangle`, `SetupTriangle`, `EdgesAt`, `Interpolate`, `Blend`, packing,
+  lines, points) and the kernels above as templates over a `Draw` struct of the generated code
+  (`struct Draw { __device__ float4 VS(uint vert, uint inst, V* out, F* flat); __device__ PSOut PS(const V&, const F&); }`),
+  the same way the CUB scan/sort are used. **[agreed]** a port, not CUDA annotations in `raster.h` (the CPU reference
+  stays CUDA independent); a test checks that the port matches it.
+- Translator: VS/PS kernels are allowed for CUDA (the check of `kslicer_main.cpp` for "graphics pipeline" is removed);
+  shaders become `__device__` functions of the device class (as member functions of kernels); `tr_host_cuda.cpp` rewrites
+  `LiteRS::Clear/Draw*` of control functions into calls of generated host functions (the Vulkan rewriting of
+  `tr_host_vulkan.cpp` and the JSON `GPDraws` of `graphics_pipeline.cpp` are reused); pipeline state (viewport, cull mode,
+  polygon mode, depth and blend settings) is read from the host `LiteRS::Pipeline` member at each draw and passed to
+  kernels, so changes between draws need no recreation.
+- Indirect counts (`gp_indirect`): **[agreed]** not supported in the first version (a clear kslicer error, `skip` of the
+  CUDA variants of 085, 086 and of the indirect draws of apps 31, 35 if any); later a device-side launch is preferred,
+  a copy of the count to the host only as the last resort (the user: copies to the host are a bad idea).
+- Templates: `templates_cuda/gen_gp.cu` (draw structs and host functions of draws), both host variants (simple and
+  `-cuda_async 1`).
+
+#### 10.4 Steps
+
+1. Prototype without the translator: the device rasterizer and a test that draws random triangles (all polygon
+   modes, culling, clipping, blending, depth modes, tile borders, sub-pixel edges) with C++ `LiteRS` and on GPU and
+   compares coverage bit for bit, colors within rounding (like `apps/LiteMathAux/raster_test`).
+2. Translator and templates; test 080, then 081, 113, 103.
+3. Instancing and batches: 083, 084; 087 (counts from local variables are ordinary draws).
+4. Apps 31 (texture in PS), 32 (shadow map 2048^2, depth only, sampled depth), 33 (3 targets), 35, 34 (benchmark: time
+   of SMALL / MEDIUM / LARGE against Vulkan and C++), 36 (with ray tracing).
+5. `ktest.json` cuda variants, `features.md` CUDA marks of the `gp_*` rows, `compute-sanitizer` (memcheck, racecheck)
+   on 080, 103, app 32, ordering check on large inputs (blending of many overlapping triangles, many runs).
+6. Optimizations only if needed: hierarchical tile tests (skip of empty 8x8 / 4x4 sub-blocks), a separate VS pass,
+   small triangle path, Hi-Z per tile.
 
 ### Stage 11. CUDA Graphs and asynchronous execution (may be not done)
 
