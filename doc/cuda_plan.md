@@ -171,8 +171,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 ## Next steps (where to continue)
 
 0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: steps 10.4.1 (prototype), 10.4.2 (translator, templates;
-   080, 081, 113, 103) and 10.4.3 (083, 084, 085, 086, 087) are done, next is 10.4.4 (apps 31, 32, 33, 35,
-   34, 36).
+   080, 081, 113, 103), 10.4.3 (083, 084, 085, 086, 087) and 10.4.4 (apps 31-36) are done, next is 10.4.5
+   (`compute-sanitizer` on app 32, ordering check on large inputs); 10.4.6 (optimizations) only if needed: CUDA is
+   slower than Vulkan on small triangles and on large full screen triangles (app 34, see Progress).
 1. HydraCore3 on CUDA works in both RTV modes (2026-12-24, see Progress; report in HydraCore3
    `profiling_results/cuda/`). Its real-time modes need the graphics pipeline (stage 10): the CUDA configs define
    `DISABLE_RASTERIZATION`. Stage 9 (RTV wavefront and megakernel) is done:
@@ -181,7 +182,7 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
    app 36 goes with its graphics pipeline (stage 10). Stage 4b is not checked on CUDA 11 and with HIP, neither is
    installed here; stage 5 item 3 only by demand. After each fix: remove the `"skip"` of its variants, update the CUDA
    column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 190 OK of them 13 WARN, 14 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
+2. Check: `python3 ktest.py -b cuda -s all` (now 202 OK of them 13 WARN, 14 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
    `--no-skip` shows the current first error of the skipped ones. After a change of shared code also
    `-b slang,glsl,ispc,cuda -s all` (statuses of the last full run, see Progress).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -756,3 +757,28 @@ the runtime wrapper maps to `hip*` calls).
   103, 113 OK in `cuda` and `cuda_async` (080, 085-087 equal to the CPU images bit for bit); `compute-sanitizer` memcheck
   and racecheck on 080, 085, 103, 113: 0 errors; `-b cuda -s all`: 190 OK (13 WARN), 14 SKIP, no changes in other tests; `-b slang,glsl,ispc` of 080-087,
   103, 113: all OK.
+- 2026-12-24, stage 10, step 4: apps 31-36 on CUDA (`cuda` and `cuda_async` variants; CMake option `USE_CUDA`,
+  factory in `main.cpp`). Fixes: an element of an image read in a member expression (`m_gAlbedo[int2(x, y)].w`, app 33)
+  is the proxy `texel_ref` on the device, so `CudaRewriter` wraps it into `kslicer_cuda::texel(...)` (the value for a
+  proxy, the argument itself otherwise); `kslicer_cuda_raster.h` has no device part in OptiX programs
+  (`KSLICER_OPTIX_PROGRAMS`: CUB does not compile to OptiX IR, app 36). Images against CPU: 33 (AO), 34 (large) equal bit
+  for bit, 32, 33, 34, 35 differ by 1 in a few pixels, 31 by 1 in 1.2% of pixels (texture filtering, fast math); 36: 43
+  pixels (edges of ray traced reflections; Vulkan: 656). App 34 (RTX 4090, ms of execution, 20 runs; small: 1M
+  triangles, medium: 19k, large: 32 full screen):
+
+  | size | scene  | C++ (CPU) | Vulkan | CUDA |
+  |------|--------|----------:|-------:|-----:|
+  | 512  | small  | 38.5  | 0.59 | 2.88 |
+  | 512  | medium | 17.9  | 0.57 | 0.19 |
+  | 512  | large  | 11.3  | 0.57 | 0.65 |
+  | 1024 | small  | 61.4  | 0.65 | 2.70 |
+  | 1024 | medium | 34.0  | 0.52 | 0.23 |
+  | 1024 | large  | 44.6  | 0.69 | 2.05 |
+  | 2048 | small  | 57.6  | 0.76 | 2.75 |
+  | 2048 | medium | 25.0  | 0.72 | 0.43 |
+  | 2048 | large  | 106.0 | 1.10 | 7.72 |
+
+  Preliminary: CUDA is 13-150 times faster than the C++ rasterizer, faster than Vulkan on medium triangles, 4-5 times
+  slower on 1M small triangles (setup, binning, per batch read of sizes) and up to 7 times slower on large triangles
+  (fill rate of a software rasterizer without hierarchical tile tests: step 6). `-b cuda -s all`: 202 OK (13 WARN),
+  14 SKIP, no changes in other tests; `-b slang,glsl,ispc` of apps 31-36: 44 OK.

@@ -41,10 +41,9 @@ Tests are in `apps/tests/NNN_*` (written below as `NNN`) and samples in `apps/NN
 Last full check: 2026-11-05, `python3 ktest.py -b slang,glsl,ispc -s all` on AMD Radeon 8060S
 (RADV). Every Slang and GLSL mark is backed by a variant in the `ktest.json` of the listed tests;
 known failures are variants with `"skip"`. The CUDA/HIP column: `python3 ktest.py -b cuda -s all` on NVIDIA
-GeForce RTX 4090 (CUDA 12.9), 2026-12-22; every test and sample has a `cuda` variant except setters and the samples
-of the graphics pipeline (apps 31-36), causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked. The `cuda`
-variants test the default simple synchronous code; 23 tests and samples also have `cuda_async` variants (`-cuda_async 1`,
-streams).
+GeForce RTX 4090 (CUDA 12.9), 2026-12-24; every test and sample has a `cuda` variant except setters, causes of the skipped ones are in
+[cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked. The `cuda` variants test the default simple synchronous code;
+44 tests and samples also have `cuda_async` variants (`-cuda_async 1`, streams).
 
 ## 1. Functional and hardware features
 
@@ -164,10 +163,10 @@ sizes of its buffers once for every batch of triangles, so draws can not be capt
 | `gp_indexed` | `LiteRS::DrawIndexedTriangles` (index buffer is a member vector or its part from an offset: `m_vec.data() + off`, `&m_vec[off]`; calls of one shader pair may use different index buffers) | ✅ | ✅ | ✅ | ✅ | 081, 084, app 31, app 32, app 34, app 35, app 36 |
 | `gp_instanced` | `LiteRS::DrawInstancedTriangles`, `LiteRS::DrawIndexedInstancedTriangles` (instance id is the second argument of VS), also depth only; instances are processed in batches of bounded memory | ✅ | ✅ | ✅ | ✅ | 083, 084, app 35, app 36 |
 | `gp_indirect` | Indirect draws: counts of `LiteRS::Draw*` which read data of the class (POD members, elements of member arrays, `m_vec.size()`, expressions of them and constants) are computed on GPU right before the draw (`vkCmdDraw[Indexed]Indirect`); counts from local variables and arguments of the control function give ordinary draws | ✅ | ✅ | ✅²² | ✅ | 085, 086, 087, app 31, app 35 |
-| `gp_depth_only` | Depth only pass (VS without PS), shadow map read in PS | ✅ | ✅ | ❌ | ✅ | app 32 |
-| `gp_mrt` | Several color targets (PS returns a struct of `float4`) | ✅ | ✅ | ❌ | ✅ | app 33, app 36 |
-| `gp_hybrid_rt` | Draw calls and ray queries in one class (G-buffer pass, then ray traced shading); control functions with draw calls only | ✅ | ✅ | ❌ | ✅ | app 36 |
-| `gp_textures_in_ps` | Texture with sampler in pixel shader | ✅ | ✅ | ❌ | ✅ | app 31 |
+| `gp_depth_only` | Depth only pass (VS without PS), shadow map read in PS | ✅ | ✅ | ✅ | ✅ | app 32 |
+| `gp_mrt` | Several color targets (PS returns a struct of `float4`) | ✅ | ✅ | ✅ | ✅ | app 33, app 36 |
+| `gp_hybrid_rt` | Draw calls and ray queries in one class (G-buffer pass, then ray traced shading); control functions with draw calls only | ✅ | ✅ | ✅ | ✅ | app 36 |
+| `gp_textures_in_ps` | Texture with sampler in pixel shader | ✅ | ✅ | ✅ | ✅ | app 31 |
 | `gp_dynamic_rendering` | Vulkan 1.3 dynamic rendering and extended dynamic state (`-gp_dynamic_rendering 1`) | ✅ | ✅ | ❌ | ❌ | 080, 081, 083, 084, app 31, app 32, app 33, app 35 |
 | `gp_namespaces` | `LiteRS` and `LiteMath` names with and without namespace (`using`, namespace alias, argument dependent lookup) | ✅ | ✅ | ✅ | ✅ | 081 |
 | `gp_resize` | `ResizeGraphicsTargets()` after host image resize, before recording commands; preserves scene buffers and updates target descriptors | ✅ | ✅ | ❌ | ❔ | 080 |
