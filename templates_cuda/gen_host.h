@@ -175,6 +175,17 @@ protected:
   {% if HasRTVCUDA %}
   uint32_t* kgen_threadFlags = nullptr; ///<! RTV: flags of threads of the current control function (device memory), see <Func>Body
   {% endif %}
+  {% for MainFunc in MainFunctions %}
+  {% if MainFunc.IsWaveCUDA %}
+  struct
+  {
+    kslicer_cuda::payload_vector<uint32_t> kgen_threadFlags;
+    {% for Var in MainFunc.PayloadCUDA %}
+    kslicer_cuda::payload_vector<{{Var.Type}}> {{Var.Name}};
+    {% endfor %}
+  } m_{{MainFunc.Name}}Payload; ///<! RTV wavefront: local variables of {{MainFunc.Name}} for all threads (allocated by the first call{% if CudaAsync %}: not inside a capture of a graph{% endif %})
+  {% endif %}
+  {% endfor %}
   {% if HasOptix %}
 
   // hardware ray tracing: the OptiX pipeline of kernels which trace rays ({{OptixFile}}); scenes of members are

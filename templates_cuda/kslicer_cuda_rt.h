@@ -272,6 +272,37 @@ namespace kslicer_cuda
   };
   {% endif %}
 
+  // RTV wavefront: payload of a control function (its local variable for all threads), a member of the generated class;
+  // the memory stays between calls and grows when more threads are needed, it is not zero filled
+  template<typename T>
+  struct payload_vector
+  {
+    payload_vector() = default;
+    ~payload_vector() { Free(m_data); }
+    payload_vector(const payload_vector&)            = delete;
+    payload_vector& operator=(const payload_vector&) = delete;
+
+    void resize(size_t a_size)
+    {
+      if(a_size > m_capacity)
+      {
+        Free(m_data); // waits for the kernels which use it
+        m_data     = (T*)Malloc(a_size*sizeof(T));
+        m_capacity = a_size;
+      }
+      m_size = a_size;
+    }
+
+    const T* data() const { return m_data; }
+    T*       data()       { return m_data; }
+    size_t   size() const { return m_size; }
+
+  private:
+    T*     m_data     = nullptr;
+    size_t m_size     = 0;
+    size_t m_capacity = 0;
+  };
+
   // the same vector seen with another element type of the same layout (user struct and its copy for kernels)
   template<typename D, typename S>
   inline void AssignVector(device_vector<D>& a_dst, const device_vector<S>& a_src, size_t a_size)

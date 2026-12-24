@@ -521,11 +521,16 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
 {
   {% if MainFunc.IsWaveCUDA %}
   // RTV (wavefront): this code runs once for all threads, every kernel call is one launch for all of them. Local variables
-  // which kernels get by pointers are arrays of all threads; finished threads are marked by flags, and kernels skip them
+  // which kernels get by pointers are arrays of all threads (members of the class, see m_{{MainFunc.Name}}Payload); finished
+  // threads are marked by flags, and kernels skip them
   const size_t kgen_threadsNum = {{MainFunc.ThreadsNumCUDA}};
-  kslicer_cuda::local_vector<uint32_t> kgen_threadFlagsData(kgen_threadsNum, m_currStream); // zero: all threads are active
+  auto& kgen_threadFlagsData = m_{{MainFunc.Name}}Payload.kgen_threadFlags;
+  kgen_threadFlagsData.resize(kgen_threadsNum);
+  kslicer_cuda::Memset(kgen_threadFlagsData.data(), 0, kgen_threadsNum*sizeof(uint32_t), m_currStream); // zero: all threads are active
   {% for Var in MainFunc.PayloadCUDA %}
-  kslicer_cuda::local_vector<{{Var.Type}}> {{Var.Name}}(kgen_threadsNum, m_currStream);
+  auto& {{Var.Name}} = m_{{MainFunc.Name}}Payload.{{Var.Name}};
+  {{Var.Name}}.resize(kgen_threadsNum);
+  kslicer_cuda::Memset({{Var.Name}}.data(), 0, kgen_threadsNum*sizeof({{Var.Type}}), m_currStream); // as constructors of LiteMath types
   {% endfor %}
   kgen_threadFlags = kgen_threadFlagsData.data();
   [[maybe_unused]] const uint32_t outOfForFlags  = KGEN_FLAG_RETURN;
@@ -582,6 +587,9 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
   {% endfor %}
   {% for var in MainFunc.FullImpl.OutputData %}
   {{var.Name}} = ({{var.DataType}}*)kslicer_cuda::Malloc(({{var.DataSize}})*sizeof({{var.DataType}}));
+  {% if MainFunc.IsRTV %}
+  kslicer_cuda::Memset((void*){{var.Name}}, 0, ({{var.DataSize}})*sizeof({{var.DataType}}), m_stream); // RTV: outputs are zero, as on Vulkan (kernels may add to them)
+  {% endif %}
   {% endfor %}
   {% endif %}
   kslicer_cuda::Record(m_events[1], m_stream);
