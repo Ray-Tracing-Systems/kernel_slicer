@@ -1994,6 +1994,37 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
   auto excludedNames = a_classInfo.GetExcludedNames();
   data["ClassDecls"]   = std::vector<json>();
   data["StructChecks"] = std::vector<json>();
+
+  // layout is checked only for types of data which the host copies to the device: elements of vectors, members (UBO), arguments
+  // of kernels and structs inside them; other structs may differ on purpose (a smaller struct under '#ifdef KERNEL_SLICER')
+  std::set<std::string> sharedTypes;
+  for(const auto& member : a_classInfo.dataMembers)
+  {
+    sharedTypes.insert(kslicer::CleanTypeName(member.type));
+    if(member.isContainer || member.isArray)
+      sharedTypes.insert(kslicer::CleanTypeName(member.containerDataType));
+  }
+  for(const auto& kernel : a_classInfo.kernels)
+    for(const auto& arg : kernel.second.args)
+      sharedTypes.insert(kslicer::CleanTypeName(arg.type));
+  for(bool added = true; added; ) // fields of shared structs are shared too
+  {
+    added = false;
+    for(const auto& decl : usedDecl)
+    {
+      const auto* pRecord = (decl.kind == DECL_IN_CLASS::DECL_STRUCT) ? llvm::dyn_cast_or_null<clang::RecordDecl>(decl.astNode) : nullptr;
+      const auto* pDef    = (pRecord != nullptr) ? pRecord->getDefinition() : nullptr;
+      if(pDef == nullptr || sharedTypes.find(kslicer::CleanTypeName(decl.type)) == sharedTypes.end())
+        continue;
+      for(const auto* pField : pDef->fields())
+      {
+        const clang::Type* pType = pField->getType()->getBaseElementTypeUnsafe();
+        if(const auto* pFieldRecord = pType->getAsRecordDecl(); pFieldRecord != nullptr && pFieldRecord->getIdentifier() != nullptr)
+          added = sharedTypes.insert(pFieldRecord->getNameAsString()).second || added;
+      }
+    }
+  }
+
   for(const auto decl : usedDecl)
   {
     if(!decl.extracted)
@@ -2015,7 +2046,8 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
     // (it depends on defines, for example 'CUDA_MATH')
     const auto* pRecord = (decl.kind == DECL_IN_CLASS::DECL_STRUCT) ? llvm::dyn_cast_or_null<clang::RecordDecl>(decl.astNode) : nullptr;
     const auto* pDef    = (pRecord != nullptr) ? pRecord->getDefinition() : nullptr;
-    if(pDef != nullptr && pDef->getIdentifier() != nullptr && !pDef->isDependentType() && !pDef->isInvalidDecl() && IsVisibleFromMainClassHeader(pDef, a_classInfo, compiler))
+    if(pDef != nullptr && pDef->getIdentifier() != nullptr && !pDef->isDependentType() && !pDef->isInvalidDecl() && IsVisibleFromMainClassHeader(pDef, a_classInfo, compiler) &&
+       sharedTypes.find(kslicer::CleanTypeName(decl.type)) != sharedTypes.end())
     {
       const clang::ASTContext&      astContext = compiler.getASTContext();
       const clang::ASTRecordLayout& layout     = astContext.getASTRecordLayout(pDef);
