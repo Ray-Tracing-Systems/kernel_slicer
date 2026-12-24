@@ -245,6 +245,9 @@ bool kslicer::FunctionRewriter2::NeedToRewriteMemberExpr(const clang::MemberExpr
       if(pos != std::string::npos && !processFuncMember)
       {    
         const std::string memberName = exprContent.substr(pos+2);
+        const bool keepPointer = m_codeInfo->megakernelRTV && m_codeInfo->pShaderCC->IsCUDA(); // CUDA megakernel: pointers to locals of the thread stay pointers
+        if(keepPointer)
+          return false;
         if(m_codeInfo->megakernelRTV && SLANG_ELIMINATE_LOCAL_POINTERS) 
         {
           out_text = baseName + "." + memberName;

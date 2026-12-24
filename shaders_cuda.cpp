@@ -399,9 +399,11 @@ bool kslicer::CudaRewriter::VisitUnaryOperator_Impl(clang::UnaryOperator* expr)
     //
     const std::string exprInside = RecursiveRewrite(subExpr);
 
-    if(op == "*" && !expr->canOverflow() && CheckIfExprHasArgumentThatNeedFakeOffset(exprInside) && WasNotRewrittenYet(expr)) 
+    // RTV wavefront: '*p' of payload ==> 'p[offset]'; in megakernels ('-megakernel 1') pointers to local variables of the
+    // thread stay pointers
+    if(op == "*" && !expr->canOverflow() && !m_codeInfo->megakernelRTV && CheckIfExprHasArgumentThatNeedFakeOffset(exprInside) && WasNotRewrittenYet(expr)) 
     {
-      if(m_codeInfo->megakernelRTV || m_fakeOffsetExp == "")
+      if(m_fakeOffsetExp == "")
         ReplaceText(expr->getSourceRange(), exprInside);
       else
         ReplaceText(expr->getSourceRange(), exprInside + "[" + m_fakeOffsetExp + "]");

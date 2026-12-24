@@ -29,6 +29,13 @@ namespace {{DevNamespace}}
 
   __device__ {{MembFunc.Text}}
   {% endfor %}
+  {% for Sub in SubkernelsCUDA %}
+
+  __device__ {{Sub.Decl}} // kernel called by RTV megakernels: code of one thread
+  {
+    {{Sub.Source}}
+  }
+  {% endfor %}
   {% for Kernel in KernelList %}
   {% if Kernel.IsOptix %}
 
@@ -43,6 +50,8 @@ namespace {{DevNamespace}}
     const uint iNumElementsX = kslicerOptixParams.{{Kernel.Name}}.iNumElementsX; // RTV: numbers of threads and thread flags
     const uint iNumElementsY = kslicerOptixParams.{{Kernel.Name}}.iNumElementsY;
     const uint iNumElementsZ = kslicerOptixParams.{{Kernel.Name}}.iNumElementsZ;
+    {% endif %}
+    {% if Kernel.IsWaveRTV %}
     const uint tFlagsMask    = kslicerOptixParams.{{Kernel.Name}}.tFlagsMask;
     {% endif %}
     const ::uint3 _launchID = optixGetLaunchIndex(); // the launch has the sizes of the loops: no blocks
@@ -65,7 +74,7 @@ namespace {{DevNamespace}}
     if({{Kernel.threadName1}} >= iNumElementsX)
       return;
     {% endif %}
-    {% if Kernel.shouldCheckExitFlag %}
+    {% if Kernel.IsWaveRTV and Kernel.shouldCheckExitFlag %}
     if((kgen_threadFlags[{{Kernel.ThreadOffset}}] & tFlagsMask) != 0)
       return;
     {% endif %}
@@ -81,7 +90,7 @@ namespace {{DevNamespace}}
       return;
     {% endif %}
     {% endif %}
-    {% if Kernel.IsBoolean and Kernel.IsRTV %}
+    {% if Kernel.IsBoolean and Kernel.IsWaveRTV %}
     bool kgenExitCond = false;
     do { // 'return x;' of the kernel is rewritten to '{ kgenExitCond = x; break; }'
     {{Kernel.Source}}

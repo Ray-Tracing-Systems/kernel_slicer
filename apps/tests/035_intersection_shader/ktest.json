@@ -9,7 +9,7 @@
          "skip": "old -intersectionShader configs: undefined identifier AllBufferReferences in Slang shader (found 2026-11-05)"},
         {"name": "slang_rt", "backend": "slang", "kmake": "kmake_rtp.json", "megakernel": true,
          "skip": "old -intersectionShader configs: undefined identifier AllBufferReferences in Slang shader (found 2026-11-05)"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake_compute.json",
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake_compute.json", "megakernel": true,
          "skip": "CUDA: virtual functions of primitives get a pointer to the composed class (BFRayTrace* pData is undefined in kernels), see doc/cuda_plan.md (C7) (found 2026-12-24)"}
     ]
 }

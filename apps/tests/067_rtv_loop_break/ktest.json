@@ -4,6 +4,7 @@
         {"name": "glsl",  "backend": "glsl",  "kmake": "kmake.json", "megakernel": true},
         {"name": "ispc",  "backend": "ispc",  "kmake": "kmake.json", "megakernel": true},
         {"name": "ispc_small_chunks", "backend": "ispc", "kmake": "kmake.json", "megakernel": true, "options": {"-ispc_wave_chunk": 64, "-ispc_mega_chunk": 7}},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json", "megakernel": true},
+        {"name": "cuda_async", "backend": "cuda", "kmake": "kmake.json", "options": {"-cuda_async": 1}, "megakernel": true}
     ]
 }

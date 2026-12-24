@@ -540,7 +540,12 @@ bool {{MainClassName}}{{MainClassSuffix}}::InvalidateAppendedData(const char* a_
   [[maybe_unused]] const uint32_t outOfForFlagsD = KGEN_FLAG_RETURN | KGEN_FLAG_DONT_SET_EXIT;
   [[maybe_unused]] const uint32_t inForFlagsD    = KGEN_FLAG_RETURN | KGEN_FLAG_BREAK | KGEN_FLAG_DONT_SET_EXIT;
   {% endif %}
+  {% if MainFunc.IsMegaCUDA %}
+  // RTV megakernel: one launch, each GPU thread executes the whole control function
+  {{MainFunc.MegaCallCUDA}};
+  {% else %}
   {{MainFunc.MainFuncTextCmd}}
+  {% endif %}
 }
 
 {{MainFunc.ReturnType}} {{MainClassName}}{{MainClassSuffix}}::{{MainFunc.Name}}Cmd(kslicer_cuda::Stream a_stream{%for Arg in MainFunc.InOutVarsAll %}, {%if Arg.IsConst %}const {%endif%}{{Arg.Type}} {{Arg.Name}}{% endfor %})

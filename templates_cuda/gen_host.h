@@ -89,7 +89,7 @@ public:
     {% if Kernel.IsOptix %}
     UpdateOptixScenes(); // CommitScene() of the user re-creates the IAS
     {% endif %}
-    {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, {% if Kernel.IsOptix %}m_optix, {% endif %}uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %}{% if Kernel.IsRTV %}, a_tFlagsMask{% endif %});
+    {{DevNamespace}}::Launch_{{Kernel.OriginalName}}(m_currStream, {% if Kernel.IsOptix %}m_optix, {% endif %}uint32_t({{Kernel.tidX}}), uint32_t({{Kernel.tidY}}), uint32_t({{Kernel.tidZ}}){% for Arg in Kernel.OriginalArgs %}, {{Arg.HostArg}}{% endfor %}{% if Kernel.IsWaveRTV %}, a_tFlagsMask{% endif %});
     {% for Part in Kernels %}
     {% if Part.PartOf == Kernel.OriginalName %}
     {{DevNamespace}}::Launch_{{Part.OriginalName}}(m_currStream, uint32_t({{Part.tidX}}), uint32_t({{Part.tidY}}), uint32_t({{Part.tidZ}}){% for Arg in Part.OriginalArgs %}, {{Arg.HostArg}}{% endfor %});

@@ -58,8 +58,8 @@ streams).
 | `bev_nested` | Block Expansion: `[[parallel]]` loops inside ordinary loops and `if` of the block, variables of the block (each GPU thread has its own copy, statements that write memory are executed by one thread) | 🧪 | 🧪 | 🧪 | 🧪 | 092, 093, 094 |
 | `bev_2d` | Block Expansion 2D: `kernelBE2D_` with `template<uint bsizeX, uint bsizeY>`, 2D parallel loops (two nested `[[parallel]]`, the order of dimensions as for `kernel2D_` and `-reorderLoops`), 2D arrays of the block | 🧪 | 🧪 | 🧪 | 🧪 | 096 |
 | `bev_atomics_shared` | Block Expansion: `InterlockedAdd` on arrays of the block (shared memory) in parallel loops; ISPC: `atomic_add_local` for arrays of the block, `atomic_add_global` for buffers | 🧪 | 🧪 | 🧪 | 🧪 | 097 |
-| `megakernel` | One shader per control function (`-megakernel 1`) | ✅ | ✅ | ❌ | 🧪¹⁰ | 057, 067, app 07, app 20 |
-| `persistent_rays` | Persistent rays in RTV megakernels (`-persistent 1`) | 🧪 | 🧪 | ❔ | ❔ | — ⁰ |
+| `megakernel` | One shader per control function (`-megakernel 1`) | ✅ | ✅ | 🧪²¹ | 🧪¹⁰ | 057, 067, app 07, app 20 |
+| `persistent_rays` | Persistent rays in RTV megakernels (`-persistent 1`) | 🧪 | 🧪 | ❌²¹ | ❔ | — ⁰ |
 | `indirect_dispatch` | Dispatch size computed on GPU (loop bound is a class member) | ✅ | ✅ | ✅ | ✅ | 059, 057 |
 | `reorder_loops` | `-reorderLoops YX` for 2D kernels | ✅ | ✅ | ✅ | ✅ | 059, app 05, app 24 |
 | `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | ✅ | ❔ | app 04, 055 |
@@ -81,12 +81,15 @@ of structures with such fields (also nested) are passed as copies in ISPC layout
 too (021); buffers of them passed by pointer from arguments of control functions are reported as an error (025): use scalars
 or `float4`. Headers of `include/` written in C++ need `-ispc_process_include 1`.
 
-²¹ CUDA, RTV: wavefront mode only (`-megakernel 0`; `-megakernel 1` is an error of kslicer, stage 9 of
-[cuda_plan.md](cuda_plan.md)). `<Func>Block` runs the control function on the host for all threads at once: every kernel
-call is one launch for all threads, locals of the control function passed to kernels by pointer are arrays of all threads
-in GPU memory, finished threads (`return`, `break` of a loop of kernels) are marked by flags and skipped by the next
-kernels. Kernels which trace rays with a not composed acceleration structure are OptiX raygen programs (`rt_query_hw`).
-Tests: 018, 019, 051, 057, 067, 099, 100, apps 01, 02 (`-megakernel 0`), 03, 07, 16, 17, 20, 21.
+²¹ CUDA, RTV: both modes. With `-megakernel 0` (wavefront) `<Func>Block` runs the control function on the host for all
+threads at once: every kernel call is one launch for all threads, locals of the control function passed to kernels by
+pointer are arrays of all threads in GPU memory (members of the generated class, zero filled for each call, as constructors
+of LiteMath types), finished threads (`return`, `break` of a loop of kernels) are marked by flags and skipped by the next
+kernels. With `-megakernel 1` the control function is one kernel `<Func>Mega`, each GPU thread executes all of it, the
+kernels it calls are device functions of one thread. Kernels (or megakernels) which trace rays with a not composed
+acceleration structure are OptiX raygen programs (`rt_query_hw`). Output buffers of RTV control functions are zero filled,
+as on Vulkan. Persistent threads (`-persistent 1`) are not supported. Tests (both modes): 018, 019, 051, 057, 067, 099, 100,
+apps 01, 02, 03, 07, 16, 17, 20, 21.
 
 ### Algorithms and service functions
 

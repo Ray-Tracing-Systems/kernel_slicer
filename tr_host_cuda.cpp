@@ -163,9 +163,35 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
           arg["Type"]      = "uint32_t* __restrict__ ";
           arg["IsPointer"] = true;
         }
+  // RTV megakernels ('-megakernel 1'): the control function is one kernel '<Func>Mega' of one thread, the kernels it calls
+  // are device functions of one thread ('Subkernels'); its host wrapper is '<Func>Mega(...)', without thread flags
+  //
+  for(const char* listName : {"KernelList", "Kernels"})
+    for(auto& kernel : jsonHost[listName])
+      kernel["IsWaveRTV"] = kernel["IsRTV"].get<bool>() && !kernel["IsMega"].get<bool>();
+  for(auto& kernel : jsonHost["Kernels"])
+  {
+    if(!kernel["IsMega"].get<bool>())
+      continue;
+    std::string decl = kernel["OriginalDecl"].get<std::string>(); // 'Func(args)' of the control function
+    const size_t opening = decl.find('(');
+    if(opening != std::string::npos)
+      kernel["OriginalDecl"] = kernel["OriginalName"].get<std::string>() + decl.substr(opening);
+  }
+  std::set<std::string> subkernelDecls;
+  jsonHost["SubkernelsCUDA"] = std::vector<nlohmann::json>(); // a kernel called by several control functions is written once
+  for(const auto& kernel : jsonHost["KernelList"])
+  {
+    if(!kernel.contains("Subkernels"))
+      continue;
+    for(const auto& sub : kernel["Subkernels"])
+      if(subkernelDecls.insert(sub["Decl"].get<std::string>()).second)
+        jsonHost["SubkernelsCUDA"].push_back(sub);
+  }
+
   for(auto& kernel : jsonHost["Kernels"]) // host wrappers of RTV kernels: the control function passes the mask of thread flags
   {
-    if(!kernel["IsRTV"].get<bool>())
+    if(!kernel["IsWaveRTV"].get<bool>())
       continue;
     std::string decl = kernel["OriginalDecl"].get<std::string>();
     const size_t closing = decl.rfind(')');
@@ -177,19 +203,26 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   }
   bool hasRTV = false;
   for(const auto& kernel : jsonHost["KernelList"])
-    hasRTV = hasRTV || kernel["IsRTV"].get<bool>();
+    hasRTV = hasRTV || kernel["IsWaveRTV"].get<bool>();
   for(auto& func : jsonHost["MainFunctions"])
   {
     func["IsWaveCUDA"]     = false;
+    func["IsMegaCUDA"]     = false;
+    func["MegaCallCUDA"]   = "";
     func["PayloadCUDA"]    = std::vector<nlohmann::json>();
     func["ThreadsNumCUDA"] = "1";
     for(const auto& cf : a_mainClass.mainFunc)
     {
       if(cf.Name != func["Name"].get<std::string>() || cf.pattern != kslicer::PATTERN_TP::PATTERN_RTV)
         continue;
-      if(a_mainClass.megakernelRTV)
+      if(a_mainClass.megakernelRTV) // the body of the control function is one launch of '<Func>Mega' for all threads
       {
-        kslicer::PrintError("CUDA: RTV control function '" + cf.Name + "' with '-megakernel 1' is not supported yet (stage 9 of doc/cuda_plan.md), use '-megakernel 0'");
+        std::string call = cf.MegaKernelCall; // 'FuncMegaCmd(a, b, tid)' of Vulkan
+        ReplaceFirst(call, cf.Name + "MegaCmd(", cf.Name + "Mega(");
+        while(!call.empty() && (call.back() == ';' || call.back() == ' ' || call.back() == '\n'))
+          call.pop_back();
+        func["IsMegaCUDA"]   = true;
+        func["MegaCallCUDA"] = call;
         continue;
       }
       func["IsWaveCUDA"] = true;

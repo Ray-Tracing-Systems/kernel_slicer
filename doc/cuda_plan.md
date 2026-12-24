@@ -79,14 +79,16 @@ and `u16vec2`: 4 bytes) — fixed in stage 0; `Image2d.h/.cpp` contained `#ifnde
 `LiteMathCU.h` which must be removed; `CMAKE_CUDA_ARCHITECTURES` set after `project()` is ignored, and
 `CMAKE_CUDA_ARCHITECTURES all` (in `tests_common.cmake`) does not compile CCCL of CUDA 12.9.
 
-## Current state (ktest of 2026-12-24, after the wavefront part of stage 9)
+## Current state (ktest of 2026-12-24, after stage 9)
 
 Every test and sample has a `cuda` variant in its `ktest.json` (except setters, deprecated, and the graphics pipeline,
-stage 10); 27 of them also have a `cuda_async` variant (`-cuda_async 1`), app 18 and 065 also `cuda_hw` (OptiX), 019 also
-`cuda_cs` (software ray tracing): `python3 ktest.py -b cuda -s all` gives **152 OK (11 WARN, the same as Vulkan), 7 SKIP**,
-no failures (after stage 3: 57 OK, 69 SKIP; after stage 4b: 118 OK, 31 SKIP; after stage 6: 130 OK, 25 SKIP; after stage 8:
-136 OK, 22 SKIP); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102, app 09; textures: 066,
-007, 115; ray tracing: 046, 065, app 18, OptiX: app 18; RTV: 018, 019, 051, 057, 067, 099, 100, apps 01-03, 07, 20, 21).
+stage 10); 29 of them also have a `cuda_async` variant (`-cuda_async 1`), app 18 and 065 also `cuda_hw` (OptiX), 019 also
+`cuda_cs` (software ray tracing); the CUDA variants of RTV tests run both `-megakernel 0` and `1`:
+`python3 ktest.py -b cuda -s all` gives **172 OK (13 WARN, the same as Vulkan), 14 SKIP** (7 tests in two modes), no
+failures (after stage 3: 57 OK, 69 SKIP; after stage 4b: 118 OK, 31 SKIP; after stage 6: 130 OK, 25 SKIP; after stage 8:
+136 OK, 22 SKIP; after the wavefront part of stage 9: 152 OK, 7 SKIP); `compute-sanitizer`: 0 errors (memcheck; racecheck for the reductions 003, 102, app 09; textures: 066,
+007, 115; ray tracing: 046, 065, app 18, OptiX: app 18; RTV, both modes: 018, 019, 051, 067, apps 03, 07, 20, 21; initcheck: apps 03,
+20 wavefront).
 Skipped variants, by the first error (the reason is in their `"skip"`):
 
 | # | Cause | Tests |
@@ -168,15 +170,13 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-1. Stage 9, the megakernel part (`-megakernel 1`: all kernels of an RTV control function in one `__global__` function,
-   as on Vulkan and ISPC; now an error of kslicer), then the new HydraCore3 on CUDA in both modes, compared with Vulkan.
-   The wavefront part (`-megakernel 0`) is done: 018, 019, 051, 057, 067, 099, 100, apps 01-03, 07, 16, 17, 20, 21.
-   Left for later: custom primitives with OptiX (intersection programs, 046 `kmake_rq.json`), motion blur, C7 (apps 10,
+1. The new HydraCore3 on CUDA in both RTV modes, compared with Vulkan. Stage 9 (RTV wavefront and megakernel) is done:
+   018, 019, 051, 057, 067, 099, 100, apps 01-03, 07, 16, 17, 20, 21 in both modes. Left for later: custom primitives with OptiX (intersection programs, 046 `kmake_rq.json`), motion blur, C7 (apps 10,
    13, 26, 035-038; virtual functions are experimental: ask the user before working on them). The ray tracing part of
    app 36 goes with its graphics pipeline (stage 10). Stage 4b is not checked on CUDA 11 and with HIP, neither is
    installed here; stage 5 item 3 only by demand. After each fix: remove the `"skip"` of its variants, update the CUDA
    column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 152 OK, 7 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
+2. Check: `python3 ktest.py -b cuda -s all` (now 172 OK, 14 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
    `--no-skip` shows the current first error of the skipped ones. After a change of shared code also
    `-b slang,glsl,ispc,cuda -s all` (statuses of the last full run, see Progress).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -404,9 +404,8 @@ kernels of `gen_class.cu` declare the thread index once more, locals of the cont
 `&temp` instead of per-thread buffers, the thread counts (`iNumElementsX`) are not defined. It is the wavefront mode
 of this stage and is done first (051, 057, 067, apps 01-03, 21).
 
-Wavefront: done (2026-12-24, see Progress). Composition works on CUDA now (018, 019, 099, 100). Megakernel: not done
-(`-megakernel 1` is an error of kslicer), the `cuda` variants use `-megakernel 0` (the default; app 02 sets it in
-`ktest.json`, since its `kmake.json` has `-megakernel 1`). Persistent threads: not planned yet.
+Done (2026-12-24, see Progress): wavefront and megakernel; the `cuda` variants of RTV tests have `"megakernel": true`
+(both modes). Composition works on CUDA now (018, 019, 099, 100). Not done: persistent threads (`-persistent 1`).
 
 ### Stage 10. Graphics pipeline on a software rasterizer on GPU
 
@@ -602,3 +601,23 @@ the runtime wrapper maps to `hip*` calls).
   as `ktest_logs/20261224_122727`, the 15 CUDA variants above and the new `cuda_cs` of 019 pass. main.cpp of 007, 018,
   019: the CPU implementation is created only if no other one was (`if(pImpl == nullptr)`): the `else` of the last `#if`
   branch replaced the Vulkan implementation when `USE_ISPC` was defined too.
+- 2026-12-24: stage 9, the megakernel part (`-megakernel 1`) and the speed of the wavefront.
+  - Megakernel: `<Func>Mega` (KernelInfo of `joinToMegaKernel`, as for Vulkan and ISPC) is a `__global__` kernel (or an
+    OptiX raygen program if it traces rays) whose body is the control function of one thread; its thread indices are
+    computed from the launch and checked with `iNumElementsX/Y/Z`, there are no thread flags. The kernels it calls are
+    `__device__` functions of one thread (`SubkernelsCUDA`: `Subkernels` of all megakernels, each written once, in both
+    `.cu` files); in them pointers to locals of the control function stay pointers (`*p`, `p->x`: `CudaRewriter` and the
+    shared `FunctionRewriter2`, where Slang and GLSL make them references). The host wrapper is `<Func>Mega(...)` (not
+    `<Func>(...)`, which would hide the control function), `<Func>Body` is one call of it. `IsWaveRTV` of kernels:
+    the mask of thread flags only for wavefront kernels.
+  - Wavefront: payload arrays are members of the class (`m_<Func>Payload`, `kslicer_cuda::payload_vector`: allocated by
+    the first call, grows, zero filled for each call as constructors of LiteMath types) instead of `local_vector` of each
+    call: `cudaMalloc`/`cudaFree` of all arrays for each pass made it slow (app 07: 1668 ms ==> 340 ms for 100 passes,
+    Vulkan 1260 ms; app 20: 445/520 ms ==> 144/223 ms, Vulkan 160/214 ms; megakernel: 145 ms and 48/73 ms).
+  - Output buffers of RTV control functions are zero filled after allocation, as on Vulkan (`needToClearOutput`): apps 03
+    and 07 add to `out_color` and read memory of an earlier allocation (the old code passed because new memory of the
+    driver was zero).
+  - Tests: `"megakernel": true` for the `cuda` variants of RTV tests (app 02 no longer sets `-megakernel 0`), new
+    `cuda_async` variants of 019 and 067. `-b cuda -s all`: 172 OK, 14 SKIP; 750 runs of `-b slang,glsl,ispc,cuda -s all`
+    (`ktest_logs/20261224_140101`): Slang, GLSL, ISPC have the statuses of `ktest_logs/20261224_132601`. Not done:
+    persistent threads (`-persistent 1`).

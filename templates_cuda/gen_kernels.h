@@ -158,8 +158,10 @@ namespace {{DevNamespace}}
       {{Arg.FieldType}} {{Arg.Name}};
       {% endif %}
       {% endfor %}
-      {% if Kernel.IsRTV %}
+      {% if Kernel.IsWaveRTV %}
       uint iNumElementsX, iNumElementsY, iNumElementsZ, tFlagsMask; // RTV: numbers of threads, see thread flags
+      {% else if Kernel.IsRTV %}
+      uint iNumElementsX, iNumElementsY, iNumElementsZ;             // RTV megakernel: numbers of threads
       {% endif %}
     } {{Kernel.Name}};
     {% endif %}
@@ -173,7 +175,7 @@ namespace {{DevNamespace}}
 
   {% endif %}
   {% for Kernel in Kernels %}
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}{% if Kernel.IsOptix %}void* a_optix, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsRTV %}, uint32_t a_tFlagsMask{% endif %});
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}{% if Kernel.IsOptix %}void* a_optix, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsWaveRTV %}, uint32_t a_tFlagsMask{% endif %});
   {% endfor %}
   {% if length(CudaServiceCalls) > 0 %}
 

@@ -5,7 +5,8 @@
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json", "options": {"-composInterface": "ISceneObject", "-composImplementation": "BFRayTrace", "-pattern": "rtv"}, "megakernel": true},
         {"name": "glsl_rtx", "backend": "glsl", "kmake": "kmake.json", "options": {"-pattern": "rtv"}, "megakernel": true},
         {"name": "ispc", "backend": "ispc", "kmake": "kmake.json", "options": {"-composInterface": "ISceneObject", "-composImplementation": "BFRayTrace", "-pattern": "rtv", "-ispc_process_include": 1}, "megakernel": true},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json"},
-        {"name": "cuda_cs", "backend": "cuda", "kmake": "kmake.json", "options": {"-composInterface": "ISceneObject", "-composImplementation": "BFRayTrace"}}
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json", "megakernel": true},
+        {"name": "cuda_async", "backend": "cuda", "kmake": "kmake.json", "options": {"-cuda_async": 1}, "megakernel": true},
+        {"name": "cuda_cs", "backend": "cuda", "kmake": "kmake.json", "options": {"-composInterface": "ISceneObject", "-composImplementation": "BFRayTrace"}, "megakernel": true}
     ]
 }

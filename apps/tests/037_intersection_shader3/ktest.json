@@ -3,7 +3,7 @@
         {"name": "glsl", "backend": "glsl", "kmake": "kmake.json", "megakernel": true},
         {"name": "slang", "backend": "slang", "kmake": "kmake.json", "megakernel": true,
          "skip": "old -intersectionShader configs: undefined identifier AllBufferReferences in Slang shader (found 2026-11-05)"},
-        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json",
+        {"name": "cuda", "backend": "cuda", "kmake": "kmake.json", "megakernel": true,
          "skip": "CUDA: virtual functions of primitives get a pointer to the composed class (BFRayTrace* pData is undefined in kernels), see doc/cuda_plan.md (C7) (found 2026-12-24)"}
     ]
 }

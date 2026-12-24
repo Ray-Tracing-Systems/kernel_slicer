@@ -108,9 +108,47 @@ namespace {{DevNamespace}}
   __device__ {{MembFunc.Text}}
   {% endfor %}
 
+  {% if length(SubkernelsCUDA) > 0 %}
+
+  // kernels called by RTV megakernels ('-megakernel 1'): code of one thread, local variables of the control function
+  // are passed to them by pointers
+  {% for Sub in SubkernelsCUDA %}
+  __device__ {{Sub.Decl}}
+  {
+    {{Sub.Source}}
+  }
+
+  {% endfor %}
+  {% endif %}
   {% for Kernel in KernelList %}
   {% if Kernel.IsOptix %}
   // '{{Kernel.Name}}' traces rays: it is the OptiX raygen program '__raygen__{{Kernel.Name}}' of {{OptixFile}}
+
+  {% else if Kernel.IsMega %}
+  // RTV control function joined to megakernel ('-megakernel 1'): one thread executes the whole control function,
+  // its local variables are local variables of the thread
+  __global__ void {{Kernel.Name}}({% for Arg in Kernel.OriginalArgs %}{% if not Arg.IsThreadId %}{{Arg.Type}} {{Arg.Name}}, {% endif %}{% endfor %}uint iNumElementsX, uint iNumElementsY, uint iNumElementsZ)
+  {
+    const uint _threadID[3] = {
+      blockIdx.x * blockDim.x + threadIdx.x,
+      blockIdx.y * blockDim.y + threadIdx.y,
+      blockIdx.z * blockDim.z + threadIdx.z
+    };
+    {% for TID in Kernel.ThreadIds %}
+    const {{TID.Type}} {{TID.Name}} = static_cast<{{TID.Type}}>(_threadID[{{ loop.index }}]);
+    {% endfor %}
+    {% if Kernel.threadDim == 3 %}
+    if({{Kernel.threadName1}} >= iNumElementsX || {{Kernel.threadName2}} >= iNumElementsY || {{Kernel.threadName3}} >= iNumElementsZ)
+      return;
+    {% else if Kernel.threadDim == 2 %}
+    if({{Kernel.threadName1}} >= iNumElementsX || {{Kernel.threadName2}} >= iNumElementsY)
+      return;
+    {% else %}
+    if({{Kernel.threadName1}} >= iNumElementsX)
+      return;
+    {% endif %}
+    {{Kernel.Source}}
+  }
 
   {% else if Kernel.IsRTV %}
   // RTV kernel (wavefront): one launch for all threads of the control function, which is executed on the host;
@@ -416,7 +454,7 @@ namespace {{DevNamespace}}
   {% for Kernel in Kernels %}
   {% if Kernel.IsOptix %}
 
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_optix, uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsRTV %}, uint32_t a_tFlagsMask{% endif %})
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_optix, uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsWaveRTV %}, uint32_t a_tFlagsMask{% endif %})
   {
     auto* pState = (OptixState*)a_optix;
     {% for Arg in Kernel.OriginalArgs %}
@@ -428,6 +466,8 @@ namespace {{DevNamespace}}
     pState->params.{{Kernel.OriginalName}}.iNumElementsX = kslicerSizeX;
     pState->params.{{Kernel.OriginalName}}.iNumElementsY = kslicerSizeY;
     pState->params.{{Kernel.OriginalName}}.iNumElementsZ = kslicerSizeZ;
+    {% endif %}
+    {% if Kernel.IsWaveRTV %}
     pState->params.{{Kernel.OriginalName}}.tFlagsMask    = a_tFlagsMask;
     {% endif %}
     {% if CudaAsync %}
@@ -444,11 +484,11 @@ namespace {{DevNamespace}}
   }
   {% else if Kernel.IsRTV %}
 
-  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}, uint32_t a_tFlagsMask)
+  void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsWaveRTV %}, uint32_t a_tFlagsMask{% endif %})
   {
     dim3 block({{Kernel.WGSizeX}}, {{Kernel.WGSizeY}}, {{Kernel.WGSizeZ}});
     dim3 grid((kslicerSizeX + block.x - 1) / block.x, (kslicerSizeY + block.y - 1) / block.y, (kslicerSizeZ + block.z - 1) / block.z);
-    {{Kernel.OriginalName}}<<<grid, block{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({% for Arg in Kernel.OriginalArgs %}{% if not Arg.IsThreadId %}{{Arg.LaunchArg}}, {% endif %}{% endfor %}kslicerSizeX, kslicerSizeY, kslicerSizeZ, a_tFlagsMask);
+    {{Kernel.OriginalName}}<<<grid, block{% if CudaAsync %}, 0, S(a_stream){% endif %}>>>({% for Arg in Kernel.OriginalArgs %}{% if not Arg.IsThreadId %}{{Arg.LaunchArg}}, {% endif %}{% endfor %}kslicerSizeX, kslicerSizeY, kslicerSizeZ{% if Kernel.IsWaveRTV %}, a_tFlagsMask{% endif %});
   }
   {% else %}
 
