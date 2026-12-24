@@ -7,7 +7,10 @@
 #include <cfloat>
 #include "{{KernelsHeader}}"
 
-extern "C" { __constant__ {{DevNamespace}}::OptixLaunchParams kslicerOptixParams; }
+// bytes, not OptixLaunchParams: arguments of kernels may be LiteMath types with constructors ('int2 a_spp'), and a __constant__
+// variable can not have a dynamic initialization; OptiX finds the launch parameters by the name only
+extern "C" { __constant__ alignas(16) unsigned char kslicerOptixParams[sizeof({{DevNamespace}}::OptixLaunchParams)]; }
+#define KSLICER_OPTIX_PARAMS (*reinterpret_cast<const {{DevNamespace}}::OptixLaunchParams*>(kslicerOptixParams))
 
 namespace {{DevNamespace}}
 {
@@ -15,9 +18,9 @@ namespace {{DevNamespace}}
   #include "{{Incl}}"
   {% endfor %}
   // OptiX programs have no global data which the host can set: the UBO and the scenes are in launch parameters
-  #define ubo (kslicerOptixParams.ubo)
+  #define ubo (KSLICER_OPTIX_PARAMS.ubo)
   {% for Accel in CudaAccelStructs %}
-  #define kslicerAccel_{{Accel.Name}} (kslicerOptixParams.{{Accel.Name}})
+  #define kslicerAccel_{{Accel.Name}} (KSLICER_OPTIX_PARAMS.{{Accel.Name}})
   {% endfor %}
 
   {% include "inc_atomics.cu" %}
@@ -43,16 +46,16 @@ namespace {{DevNamespace}}
   {
     {% for Arg in Kernel.OriginalArgs %}
     {% if not Kernel.IsRTV or not Arg.IsThreadId %}
-    {{Arg.Type}} {{Arg.Name}} = kslicerOptixParams.{{Kernel.Name}}.{{Arg.Name}};
+    {{Arg.Type}} {{Arg.Name}} = KSLICER_OPTIX_PARAMS.{{Kernel.Name}}.{{Arg.Name}};
     {% endif %}
     {% endfor %}
     {% if Kernel.IsRTV %}
-    const uint iNumElementsX = kslicerOptixParams.{{Kernel.Name}}.iNumElementsX; // RTV: numbers of threads and thread flags
-    const uint iNumElementsY = kslicerOptixParams.{{Kernel.Name}}.iNumElementsY;
-    const uint iNumElementsZ = kslicerOptixParams.{{Kernel.Name}}.iNumElementsZ;
+    const uint iNumElementsX = KSLICER_OPTIX_PARAMS.{{Kernel.Name}}.iNumElementsX; // RTV: numbers of threads and thread flags
+    const uint iNumElementsY = KSLICER_OPTIX_PARAMS.{{Kernel.Name}}.iNumElementsY;
+    const uint iNumElementsZ = KSLICER_OPTIX_PARAMS.{{Kernel.Name}}.iNumElementsZ;
     {% endif %}
     {% if Kernel.IsWaveRTV %}
-    const uint tFlagsMask    = kslicerOptixParams.{{Kernel.Name}}.tFlagsMask;
+    const uint tFlagsMask    = KSLICER_OPTIX_PARAMS.{{Kernel.Name}}.tFlagsMask;
     {% endif %}
     const ::uint3 _launchID = optixGetLaunchIndex(); // the launch has the sizes of the loops: no blocks
     const uint _threadID[3] = {_launchID.x, _launchID.y, _launchID.z};

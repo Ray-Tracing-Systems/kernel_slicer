@@ -23,6 +23,14 @@
   #define KSLICER_DEV
 #endif
 
+// constants of user code ('static constexpr float EPS = ...;'): in device code they are device variables, so they can be passed by
+// reference ('std::max(x, EPS)'), which is not allowed for host variables; host code (and the host pass of nvcc) has its own copy
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+  #define KSLICER_DEV_VAR __device__
+#else
+  #define KSLICER_DEV_VAR
+#endif
+
 namespace kslicer_cuda
 {
   {% if CudaAsync %}

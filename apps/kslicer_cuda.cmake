@@ -84,4 +84,8 @@ function(kslicer_add_cuda target name)
   endif()
   # not target_link_libraries: the target may already use either of its signatures
   set_property(TARGET ${target} APPEND PROPERTY LINK_LIBRARIES ${target}_cuda)
+  get_target_property(type ${target} TYPE)
+  if(type STREQUAL "STATIC_LIBRARY") # the program which links the static library links the kernels too
+    set_property(TARGET ${target} APPEND PROPERTY INTERFACE_LINK_LIBRARIES $<LINK_ONLY:${target}_cuda>)
+  endif()
 endfunction()

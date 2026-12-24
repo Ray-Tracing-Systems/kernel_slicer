@@ -1467,8 +1467,9 @@ int main(int argc, const char **argv)
   /////////////////////////////////////////////////////////////////////////////////////////////// fakeOffset flag for local variables
   if(inputCodeInfo.megakernelRTV)
   {
-    inputCodeInfo.megakernelRTV = false;
-    
+    inputCodeInfo.megakernelRTV     = false;
+    inputCodeInfo.megakernelPrePass = true;
+
     auto auxDecriptorSets = inputCodeInfo.allDescriptorSetsInfo;
     for(auto& mainFunc : inputCodeInfo.mainFunc)
     {
@@ -1491,7 +1492,8 @@ int main(int argc, const char **argv)
     for(const auto& call : auxDecriptorSets)
       inputCodeInfo.ProcessCallArs_KF(call);
 
-    inputCodeInfo.megakernelRTV = true;
+    inputCodeInfo.megakernelRTV     = true;
+    inputCodeInfo.megakernelPrePass = false;
   }
   
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2076,7 +2078,8 @@ int main(int argc, const char **argv)
       userNames.insert(def["Name"].get<std::string>());
     }
     for(const auto& decl : generalDecls)
-      userNames.insert(decl.name);
+      if(!kslicer::IsLiteMathSelfAliasCUDA(decl))
+        userNames.insert(decl.name);
     for(const auto& func : usedFunctions)
       userNames.insert(func.name);
     const auto liteMathNames  = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);

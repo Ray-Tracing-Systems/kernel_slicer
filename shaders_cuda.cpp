@@ -804,7 +804,7 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
     if(a_decl.varNode != nullptr && a_decl.varNode->getType()->isArithmeticType()) // usable in device code
     {
       ReplaceFirst(typeInCL, "const ", "");
-      result = "static constexpr " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
+      result = "static constexpr KSLICER_DEV_VAR " + typeInCL + " " + a_decl.name + " = " + originalText + ";";
     }
     else if(a_decl.isArray) // device memory: a host array can not be read in kernels
     {
@@ -823,7 +823,9 @@ std::string kslicer::CudaCompiler::PrintHeaderDecl(const DeclInClass& a_decl, co
       const auto* pTypedef = clang::dyn_cast_or_null<clang::TypedefNameDecl>(a_decl.astNode);
       const auto* pRecord  = (pTypedef != nullptr) ? pTypedef->getUnderlyingType().getCanonicalType()->getAsRecordDecl() : nullptr;
       const bool userRecord = (pRecord != nullptr) && !pRecord->getName().empty() && !pRecord->getDeclContext()->getRedeclContext()->isNamespace(); // not LiteMath, std
-      if(userRecord)
+      if(kslicer::IsLiteMathSelfAliasCUDA(a_decl))
+        result = "// " + a_decl.name + " is LiteMath::" + a_decl.name + " (using-declaration at the beginning of the namespace)";
+      else if(userRecord)
       {
         const std::string recordDecl = std::string(pRecord->isUnion() ? "union " : "struct ") + pRecord->getNameAsString();
         result = recordDecl + "; typedef " + recordDecl + " " + a_decl.name + ";";

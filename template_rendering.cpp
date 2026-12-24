@@ -1468,6 +1468,16 @@ json kslicer::PrepareJsonForKernels(MainClassInfo& a_classInfo,
         auto funcNode    = const_cast<clang::FunctionDecl*>(f.second.astNode);
         auto funcDataPtr = const_cast<kslicer::FuncData*>  (&f.second);
 
+        // CUDA: all kernels are in one file, so a virtual function of a base class overridden in a derived one ('RandomGenId' of
+        // 'Integrator' and 'Integrator_BPT') is the final overrider of the main class for all kernels, as in C++
+        if(auto pMethod = clang::dyn_cast<clang::CXXMethodDecl>(funcNode); a_classInfo.pShaderCC->IsCUDA() && pMethod != nullptr && pMethod->isVirtual() && a_classInfo.mainClassASTNode != nullptr)
+        {
+          const clang::FunctionDecl* pDef = nullptr;
+          auto pFinal = pMethod->getCorrespondingMethodInClass(a_classInfo.mainClassASTNode, true);
+          if(pFinal != nullptr && pFinal->getCanonicalDecl() != pMethod->getCanonicalDecl() && pFinal->hasBody(pDef))
+            funcNode = const_cast<clang::FunctionDecl*>(pDef);
+        }
+
         pVisitorF->SetCurrFuncInfo(funcDataPtr); // pass auxilary function data inside pVisitorF
         pVisitorK->SetCurrFuncInfo(funcDataPtr);
         const std::string funcDeclText = pVisitorF->RewriteFuncDecl(funcNode);

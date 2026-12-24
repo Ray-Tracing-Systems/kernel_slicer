@@ -541,6 +541,21 @@ std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& 
   return std::vector<std::string>(names.begin(), names.end());
 }
 
+// 'using float4 = float4;' (or 'typedef LiteMath::float4 float4;') of user code: copied into the namespace of the kernels it would
+// be 'typedef float4 float4;' of CUDA '::float4', so it is not copied and 'using LiteMath::float4;' is kept
+//
+bool kslicer::IsLiteMathSelfAliasCUDA(const kslicer::DeclInClass& a_decl)
+{
+  if(a_decl.kind != kslicer::DECL_IN_CLASS::DECL_TYPEDEF)
+    return false;
+  const auto* pTypedef = clang::dyn_cast_or_null<clang::TypedefNameDecl>(a_decl.astNode);
+  const auto* pRecord  = (pTypedef != nullptr) ? pTypedef->getUnderlyingType().getCanonicalType()->getAsRecordDecl() : nullptr;
+  if(pRecord == nullptr || pRecord->getNameAsString() != a_decl.name)
+    return false;
+  const auto* pNamespace = clang::dyn_cast<clang::NamespaceDecl>(pRecord->getDeclContext()->getRedeclContext());
+  return pNamespace != nullptr && pNamespace->getNameAsString() == "LiteMath";
+}
+
 // header which declares namespace 'LiteNN' ('neural.h' of apps/LiteMathAux, its functions for kernels are '__host__ __device__'),
 // "" if user code does not include it; the kernels header includes it by the file name, as user code does
 //
@@ -759,7 +774,12 @@ bool kslicer::MainFunctionRewriterCUDA::VisitDeclStmt(clang::DeclStmt* a_decl)
   for(const clang::Decl* pDecl : a_decl->decls())
   {
     auto pVar = clang::dyn_cast<clang::VarDecl>(pDecl);
-    if(pVar->hasInit() && !clang::isa<clang::CXXConstructExpr>(pVar->getInit()->IgnoreImplicit()))
+    if(!pVar->hasInit() || clang::isa<clang::CXXConstructExpr>(pVar->getInit()->IgnoreImplicit()) || m_pCodeInfo->megakernelPrePass)
+      continue;
+    clang::Expr::EvalResult value; // arrays of payload are filled with zeros by '<Func>Body', so 'uint flags = 0;' is right
+    const bool isZero = pVar->getInit()->EvaluateAsRValue(value, m_compiler.getASTContext()) &&
+                        ((value.Val.isInt() && value.Val.getInt().isZero()) || (value.Val.isFloat() && value.Val.getFloat().isPosZero()));
+    if(!isZero)
       kslicer::PrintError("CUDA: local variable '" + pVar->getNameAsString() + "' of RTV control function is passed to kernels and can not be initialized here: initialize it by a kernel", pVar->getSourceRange(), m_sm);
   }
   const std::string text = kslicer::GetRangeSourceCode(a_decl->getSourceRange(), m_compiler);

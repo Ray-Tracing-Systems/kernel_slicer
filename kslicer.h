@@ -753,6 +753,8 @@ namespace kslicer
     std::string        lostValue;
   };
 
+  bool IsLiteMathSelfAliasCUDA(const DeclInClass& a_decl); ///<! 'using float4 = float4;' of user code: CUDA code takes 'using LiteMath::float4;' instead
+
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   ////////////////////////////////////////  FunctionRewriter  ////////////////////////////////////////////////////////
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2020,6 +2022,7 @@ namespace kslicer
 
     bool halfFloatTextures  = false;
     bool megakernelRTV      = false;
+    bool megakernelPrePass  = false; ///<! '-megakernel 1': the first pass over RTV control functions is done as for wavefront, its code is not used
     bool coopMatrix         = false; ///<! '-coop_matrix 1': LiteNN block functions with cooperative matrices (VK_KHR_cooperative_matrix)
     bool liteNNCoopVec      = true;  ///<! '-litenn_coopvec 0' disables: local float arrays used only by LiteNN functions become 'CoopVec<half, N>' in Slang
     bool cudaAsync          = false; ///<! '-cuda_async 1': CUDA code with streams ('<Func>Cmd(stream, ...)', graph capture); by default simple synchronous code
