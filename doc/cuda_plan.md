@@ -170,8 +170,9 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: step 10.4.1 (prototype) is done, next is 10.4.2 (translator,
-   templates, test 080).
+0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: steps 10.4.1 (prototype), 10.4.2 (translator, templates;
+   080, 081, 113, 103) and 10.4.3 (083, 084; 085-087 skipped: indirect) are done, next is 10.4.4 (apps 31, 32, 33, 35,
+   34, 36).
 1. HydraCore3 on CUDA works in both RTV modes (2026-12-24, see Progress; report in HydraCore3
    `profiling_results/cuda/`). Its real-time modes need the graphics pipeline (stage 10): the CUDA configs define
    `DISABLE_RASTERIZATION`. Stage 9 (RTV wavefront and megakernel) is done:
@@ -180,7 +181,7 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
    app 36 goes with its graphics pipeline (stage 10). Stage 4b is not checked on CUDA 11 and with HIP, neither is
    installed here; stage 5 item 3 only by demand. After each fix: remove the `"skip"` of its variants, update the CUDA
    column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 172 OK, 14 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
+2. Check: `python3 ktest.py -b cuda -s all` (now 184 OK of them 13 WARN, 22 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
    `--no-skip` shows the current first error of the skipped ones. After a change of shared code also
    `-b slang,glsl,ispc,cuda -s all` (statuses of the last full run, see Progress).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -484,8 +485,8 @@ converted on copies as now. `Clear` is a fill kernel.
 - Indirect counts (`gp_indirect`): **[agreed]** not supported in the first version (a clear kslicer error, `skip` of the
   CUDA variants of 085, 086 and of the indirect draws of apps 31, 35 if any); later a device-side launch is preferred,
   a copy of the count to the host only as the last resort (the user: copies to the host are a bad idea).
-- Templates: `templates_cuda/gen_gp.cu` (draw structs and host functions of draws), both host variants (simple and
-  `-cuda_async 1`).
+- Templates: draw structs in `gen_class.cu`, their launch functions in `gen_kernels.h`, host functions of draws in
+  `gen_host.h` of both host variants (simple and `-cuda_async 1`).
 
 #### 10.4 Steps
 
@@ -734,3 +735,23 @@ the runtime wrapper maps to `hip*` calls).
   of clipping to size buffers and the radix sort (an internal read of sizes, not of draw counts). **[agreed]** the user
   keeps this read in the first version (simplicity and correctness first); buffers of fixed capacity with an overflow
   flag or an own binning without sizes on the host are for stage 11 (CUDA Graphs) or if measurements show the wait.
+- 2026-12-24: stage 10, steps 2 and 3 (translator, templates, tests). VS/PS kernels are allowed for CUDA; they are not
+  kernels of the CUDA code but device functions (`AllMemberFunctions`), graphics kernels are removed from the kernel lists
+  in `CudaCodeGen::GenerateHost`. `AddGraphicsToCUDAJson` (graphics_pipeline.cpp) gives `GPPipelinesCUDA` (targets by
+  format: `Image2D<float4>` RGBA32F, `Image2D<uint32_t>` RGBA8, `Image2D<uint4>` raw, depth `Image2D<float>`) and
+  `GPDrawsCUDA` (varyings `V` or `kslicer_rs::WithFlat<V, F>`, `kslicer_rs::NoVaryings` for depth only draws, PS output,
+  additional VS arguments: scalars and LiteMath types, a struct is an error). `gen_class.cu`: `Targets_<pipeline>`
+  (surfaces of the `image_storage` of stage 6), `Shaders_<draw>` (`VS(tri, corner)` computes the vertex and instance id,
+  reads the index buffer, calls the VS; `PS` calls the PS) and `Launch_Clear_<pipeline>`, `Launch_<draw>`; the host class
+  has `Clear_<pipeline>()` and `<draw>([indices, ]count[, instCount], args...)`, which read the state of the host
+  `LiteRS::Pipeline` (`kslicer_rs::MakeState`) at each draw; `MainFunctionRewriterCUDA` rewrites `LiteRS::Clear/Draw*` into
+  them (index buffer: `m_vec_dev.data() + offset`). `kslicer_cuda_raster.h` is copied to the generated folder; the host
+  compiler sees only its types and `MakeState` (`__CUDACC__`). Counts which read data of the class
+  (`uint32_t(m_vec.size())`): if kernels and the member functions they call do not change that data
+  (`GraphicsCountMemberWrittenByKernels`: assignments, increments, `&m`, non-const references and methods), the count is
+  computed on the host as an ordinary draw; otherwise kslicer reports the indirect draw as not supported (085, 086, 087
+  skipped). Also: namespace aliases of LiteMath/LiteNN of user code (`namespace lm = LiteMath;`) are copied into the
+  namespace of the kernels (081). Test 113 got the CUDA branch in its own CMakeLists.txt. Results: 080, 081, 083, 084,
+  103, 113 OK in `cuda` and `cuda_async` (080 equal to the CPU image bit for bit); `compute-sanitizer` memcheck and
+  racecheck on 080, 103, 113: 0 errors; `-b cuda -s all`: no changes in other tests; `-b slang,glsl,ispc` of 080-087,
+  103, 113: all OK.

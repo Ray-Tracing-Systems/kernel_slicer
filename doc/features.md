@@ -41,8 +41,8 @@ Tests are in `apps/tests/NNN_*` (written below as `NNN`) and samples in `apps/NN
 Last full check: 2026-11-05, `python3 ktest.py -b slang,glsl,ispc -s all` on AMD Radeon 8060S
 (RADV). Every Slang and GLSL mark is backed by a variant in the `ktest.json` of the listed tests;
 known failures are variants with `"skip"`. The CUDA/HIP column: `python3 ktest.py -b cuda -s all` on NVIDIA
-GeForce RTX 4090 (CUDA 12.9), 2026-12-22; every test and sample has a `cuda` variant except setters and the graphics
-pipeline, causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked. The `cuda`
+GeForce RTX 4090 (CUDA 12.9), 2026-12-22; every test and sample has a `cuda` variant except setters and the samples
+of the graphics pipeline (apps 31-36), causes of the skipped ones are in [cuda_plan.md](cuda_plan.md) (C2–C17); HIP was not checked. The `cuda`
 variants test the default simple synchronous code; 23 tests and samples also have `cuda_async` variants (`-cuda_async 1`,
 streams).
 
@@ -153,24 +153,31 @@ are not supported. App 20: textures in RTV kernels.
 Vertex and pixel shaders `kernelVS_/kernelPS_` with `LiteRS` commands in control functions
 (`apps/LiteMath/raster.h`, compatibility include in `apps/LiteMathAux/raster.h`, plan: [graphics_pipeline_plan.md](graphics_pipeline_plan.md)). Vulkan 1.0 by default, Vulkan 1.3 with `-gp_dynamic_rendering 1`; tests check both. ISPC: vertex and pixel shaders and
 rasterization of 4x4 blocks in ISPC, triangle setup and binning in C++ (`LiteRS::DrawBackend`).
-CUDA: not supported yet, planned as a software rasterizer on GPU (stage 10 of [cuda_plan.md](cuda_plan.md)).
+CUDA: a software rasterizer on GPU (`templates_cuda/kslicer_cuda_raster.h`, a port of `raster.h` with the same fixed point
+setup, clipping and interpolation: the same images as the C++ code for the same output of vertex shaders), stage 10 of
+[cuda_plan.md](cuda_plan.md); vertex and pixel shaders are device functions, a draw is a sequence of kernels and reads the
+sizes of its buffers once for every batch of triangles, so draws can not be captured into CUDA graphs.
 
 | ID | Feature | Slang | GLSL | CUDA/HIP | ISPC | Tests and samples |
 |----|---------|:-----:|:----:|:--------:|:----:|-------------------|
-| `gp_draw` | `LiteRS::DrawTriangles` with VS and PS, render targets, depth test, `LiteRS::Clear` | ✅ | ✅ | ❌ | ✅ | 080, 081, app 32, app 34 |
-| `gp_indexed` | `LiteRS::DrawIndexedTriangles` (index buffer is a member vector or its part from an offset: `m_vec.data() + off`, `&m_vec[off]`; calls of one shader pair may use different index buffers) | ✅ | ✅ | ❌ | ✅ | 081, 084, app 31, app 32, app 34, app 35, app 36 |
-| `gp_instanced` | `LiteRS::DrawInstancedTriangles`, `LiteRS::DrawIndexedInstancedTriangles` (instance id is the second argument of VS), also depth only; instances are processed in batches of bounded memory | ✅ | ✅ | ❌ | ✅ | 083, 084, app 35, app 36 |
-| `gp_indirect` | Indirect draws: counts of `LiteRS::Draw*` which read data of the class (POD members, elements of member arrays, `m_vec.size()`, expressions of them and constants) are computed on GPU right before the draw (`vkCmdDraw[Indexed]Indirect`); counts from local variables and arguments of the control function give ordinary draws | ✅ | ✅ | ❌ | ✅ | 085, 086, 087, app 31, app 35 |
+| `gp_draw` | `LiteRS::DrawTriangles` with VS and PS, render targets, depth test, `LiteRS::Clear` | ✅ | ✅ | ✅ | ✅ | 080, 081, app 32, app 34 |
+| `gp_indexed` | `LiteRS::DrawIndexedTriangles` (index buffer is a member vector or its part from an offset: `m_vec.data() + off`, `&m_vec[off]`; calls of one shader pair may use different index buffers) | ✅ | ✅ | ✅ | ✅ | 081, 084, app 31, app 32, app 34, app 35, app 36 |
+| `gp_instanced` | `LiteRS::DrawInstancedTriangles`, `LiteRS::DrawIndexedInstancedTriangles` (instance id is the second argument of VS), also depth only; instances are processed in batches of bounded memory | ✅ | ✅ | ✅ | ✅ | 083, 084, app 35, app 36 |
+| `gp_indirect` | Indirect draws: counts of `LiteRS::Draw*` which read data of the class (POD members, elements of member arrays, `m_vec.size()`, expressions of them and constants) are computed on GPU right before the draw (`vkCmdDraw[Indexed]Indirect`); counts from local variables and arguments of the control function give ordinary draws | ✅ | ✅ | ❌²² | ✅ | 085, 086, 087, app 31, app 35 |
 | `gp_depth_only` | Depth only pass (VS without PS), shadow map read in PS | ✅ | ✅ | ❌ | ✅ | app 32 |
 | `gp_mrt` | Several color targets (PS returns a struct of `float4`) | ✅ | ✅ | ❌ | ✅ | app 33, app 36 |
 | `gp_hybrid_rt` | Draw calls and ray queries in one class (G-buffer pass, then ray traced shading); control functions with draw calls only | ✅ | ✅ | ❌ | ✅ | app 36 |
 | `gp_textures_in_ps` | Texture with sampler in pixel shader | ✅ | ✅ | ❌ | ✅ | app 31 |
 | `gp_dynamic_rendering` | Vulkan 1.3 dynamic rendering and extended dynamic state (`-gp_dynamic_rendering 1`) | ✅ | ✅ | ❌ | ❌ | 080, 081, 083, 084, app 31, app 32, app 33, app 35 |
-| `gp_namespaces` | `LiteRS` and `LiteMath` names with and without namespace (`using`, namespace alias, argument dependent lookup) | ✅ | ✅ | ❌ | ✅ | 081 |
+| `gp_namespaces` | `LiteRS` and `LiteMath` names with and without namespace (`using`, namespace alias, argument dependent lookup) | ✅ | ✅ | ✅ | ✅ | 081 |
 | `gp_resize` | `ResizeGraphicsTargets()` after host image resize, before recording commands; preserves scene buffers and updates target descriptors | ✅ | ✅ | ❌ | ❔ | 080 |
 | `gp_raw_uint4` | Raw `Image2D<uint4>` attachments (`RGBA32_UINT`), `uint4` pixel outputs, mixed float/uint MRT and `clearUintColor`; integer attachments ignore blending | ✅ | ✅ | ❌ | ❌ | 082 |
-| `gp_flat_varyings` | Not interpolated data of shaders: `VS(..., V* a_out, F* a_flat)`, `PS(const V& a_in, const F& a_flat)`; fields of `F` (`int`, `uint`, `int2-4`, `uint2-4`, float types) are taken from the first vertex of a triangle (Vulkan provoking vertex), also after clipping; integer fields in `V` are an error | ✅ | ✅ | ❌ | ✅ | 103 |
-| `gp_polygon_mode` | `LiteRS::Pipeline::polygonMode` (`FILL`, `LINE`, `POINT`, wireframe and points of triangles after culling): baked into Vulkan pipelines (`fillModeNonSolid`, point size 1), `ResizeGraphicsTargets()` recreates them after a change; Vulkan lines may differ from the DDA of LiteRS by one pixel; ISPC draws lines and points by C++ LiteRS | ✅ | ✅ | ❌ | ✅ | 113 |
+| `gp_flat_varyings` | Not interpolated data of shaders: `VS(..., V* a_out, F* a_flat)`, `PS(const V& a_in, const F& a_flat)`; fields of `F` (`int`, `uint`, `int2-4`, `uint2-4`, float types) are taken from the first vertex of a triangle (Vulkan provoking vertex), also after clipping; integer fields in `V` are an error | ✅ | ✅ | ✅ | ✅ | 103 |
+| `gp_polygon_mode` | `LiteRS::Pipeline::polygonMode` (`FILL`, `LINE`, `POINT`, wireframe and points of triangles after culling): baked into Vulkan pipelines (`fillModeNonSolid`, point size 1), `ResizeGraphicsTargets()` recreates them after a change; Vulkan lines may differ from the DDA of LiteRS by one pixel; ISPC draws lines and points by C++ LiteRS; CUDA draws them as LiteRS | ✅ | ✅ | ✅ | ✅ | 113 |
+
+²² CUDA: a count which reads data of the class that kernels do not change (`uint32_t(m_indices.size())` of geometry of the
+host) is computed on the host, the draw is an ordinary one (083, 084); a count of data which kernels change is an indirect
+draw, kslicer reports an error (085, 086, 087 are skipped).
 
 ### Ray tracing and virtual functions
 
