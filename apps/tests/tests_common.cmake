@@ -241,6 +241,9 @@ function(add_kslicer_test exe_name)
             include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
             add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing ${CMAKE_BINARY_DIR}/RayTracing)
         endif()
+        # Image2d.cpp is compiled here with CUDA_MATH, not taken from tests_common: with CUDA_MATH float4 is aligned to 16
+        # and the layout of structs like LiteImage::Sampler differs from the one in tests_common (built without CUDA_MATH)
+        target_sources(${exe_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/Image2d.cpp)
         kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
         target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external ../../LiteMathAux) # LiteMathAux: neural.h of LiteNN
 
