@@ -187,7 +187,7 @@ intersection function as `BFRayTrace` of 046): 046, 065 (`CommitAppendedData`), 
 class replaces an implementation of `m_pAccelStruct` of another type, e.g. Embree, by `BVH2CommonRT`). Hardware ray tracing
 with OptiX (CUDA only, not HIP; needs the OptiX SDK headers, see `apps/kslicer_cuda.cmake`): kernels which use a not composed
 acceleration structure become raygen programs of `<name>_optix.cu`, the generated class wraps the scene of the user in
-`RTX_Proxy` with `OptixRT` (CrossRT with `USE_OPTIX`): 065 (`kmake_hw.json`), app 18 (`kmake.json`), triangle meshes only
+`RTX_Proxy` with `OptixRT` (`CrossRT_optix`, linked only to classes with such kernels): 065 (`kmake_hw.json`), app 18 (`kmake.json`), triangle meshes only
 (custom primitives of 046 `kmake_rq.json` are an error), no block expansion, reductions or indirect dispatch in such kernels.
 RTV tests (019, apps 07, 16, 17) wait for stage 9, 035–038 for the pointer to the composed class in virtual functions (C7),
 app 36 for the graphics pipeline (stage 10).

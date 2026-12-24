@@ -557,7 +557,8 @@ the runtime wrapper maps to `hip*` calls).
     `CreateOptix(context, m_uboDev)` in `InitCUDA()`, which also wraps the scene of the user in `RTX_Proxy` with
     `OptixRT` (as `VulkanRTX` for Vulkan); `UpdateOptixScenes()` before each OptiX kernel takes the handles after
     `CommitScene()`. Both template sets (simple and `-cuda_async 1`).
-  - CrossRT (submodule RayTracing): `OptixRT` (`USE_OPTIX`, GAS per geometry, IAS in `CommitScene`), driver API only:
+  - CrossRT (submodule RayTracing): `OptixRT` (library `CrossRT_optix` with `USE_OPTIX`, built only if linked: classes
+    without OptiX kernels do not depend on OptiX; GAS per geometry, IAS in `CommitScene`), driver API only:
     `cuda_runtime.h` brings CUDA vector types which collide with `using LiteMath::float4` of `CrossRT.h`.
   - CMake (`apps/kslicer_cuda.cmake`): finds the OptiX headers (`OptiX_INSTALL_DIR`, `/opt/optix`) and sets `USE_OPTIX`
     for CrossRT; `kslicer_add_cuda` compiles `<name>_optix.cu` to OptiX IR (`CUDA_OPTIX_COMPILATION`, CMake 3.27) and

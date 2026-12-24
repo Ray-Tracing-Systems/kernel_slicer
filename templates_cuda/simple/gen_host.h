@@ -14,7 +14,7 @@
 #include "{{Include}}"
 {% endfor %}
 {% if HasOptix %}
-#include "OptixRT.h" // hardware ray tracing: acceleration structures of OptiX (CrossRT with USE_OPTIX)
+#include "OptixRT.h" // hardware ray tracing: acceleration structures of OptiX (CrossRT_optix, apps/kslicer_cuda.cmake)
 #include "ProxyRT.h"
 {% endif %}
 #include "{{KernelsHeader}}"

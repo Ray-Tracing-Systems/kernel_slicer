@@ -13,7 +13,8 @@
 # Hardware ray tracing: if kslicer generated <name>_optix.cu (kernels which trace rays), it is compiled to OptiX IR
 # (CUDA_OPTIX_COMPILATION) and embedded into the target as the array <name>_optix_ir (kslicer_embed.cmake). The OptiX
 # SDK headers are searched in OptiX_INSTALL_DIR (CMake or environment variable) and /opt/optix; if they are found,
-# USE_OPTIX is set ON, so include this file before add_subdirectory(RayTracing): CrossRT then has OptixRT.
+# USE_OPTIX is set ON, so include this file before add_subdirectory(RayTracing): it then defines CrossRT_optix (OptixRT),
+# which only such targets link and build. Classes without OptiX kernels do not depend on OptiX.
 
 include_guard(DIRECTORY)
 
@@ -75,11 +76,11 @@ function(kslicer_add_cuda target name)
       DEPENDS ${target}_optix $<TARGET_OBJECTS:${target}_optix> ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
       COMMENT "Embedding OptiX IR of ${name}_optix.cu" VERBATIM)
     target_sources(${target}_cuda PRIVATE ${embedded})
-    target_include_directories(${target}_cuda PUBLIC ${OptiX_INCLUDE_DIR})
-    target_link_libraries(${target}_cuda PUBLIC ${CMAKE_DL_LIBS})
-    if(TARGET CrossRT) # OptixRT: the OptiX function table (static libraries: after ${target}_cuda in the link line)
-      target_link_libraries(${target}_cuda PUBLIC CrossRT)
+    if(NOT TARGET CrossRT_optix)
+      message(FATAL_ERROR "kslicer_add_cuda: ${name}_optix.cu needs OptixRT: include kslicer_cuda.cmake before add_subdirectory(RayTracing)")
     endif()
+    # OptixRT and the OptiX function table (static libraries: after ${target}_cuda in the link line)
+    target_link_libraries(${target}_cuda PUBLIC CrossRT_optix)
   endif()
   # not target_link_libraries: the target may already use either of its signatures
   set_property(TARGET ${target} APPEND PROPERTY LINK_LIBRARIES ${target}_cuda)
