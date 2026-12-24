@@ -164,7 +164,7 @@ namespace kslicer
     std::string DevNamespace() const { return m_pCodeInfo->mainClassName + m_pCodeInfo->mainClassSuffix + "_DEV"; }
     std::string StreamArg()      const { return m_pCodeInfo->cudaAsync ? ", m_currStream" : ""; } ///<! the last argument of runtime calls ('-cuda_async 1')
     std::string StreamFirstArg() const { return m_pCodeInfo->cudaAsync ? "m_currStream, " : ""; } ///<! the first argument of launch functions
-    std::string MakeGraphicsCommandString(const kslicer::GPCommand& a_cmd); ///<! LiteRS command ==> call of a function of the host class
+    std::string MakeGraphicsCommandString(const clang::CallExpr* a_call, const kslicer::GPCommand& a_cmd); ///<! LiteRS command ==> calls of functions of the host class
     const clang::CXXMethodDecl*    m_pFunc = nullptr;
 
     Rewriter&                      m_rewriter;

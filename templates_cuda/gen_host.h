@@ -102,6 +102,9 @@ public:
 
   // graphics pipeline (LiteRS): 'LiteRS::Clear(pipe)' and 'LiteRS::Draw*(pipe, ...)' of control functions; the state of the
   // pipeline object (viewport, culling, depth test, blending, ...) is read at each draw
+  {% if length(GPIndirectDrawsCUDA) > 0 %}
+  void ReadDrawCounts(uint32_t a_id, uint32_t a_counts[2]) { {{DevNamespace}}::ReadDrawCounts(m_currStream, m_raster, a_id, a_counts); } // counts which read data of the class
+  {% endif %}
   {% for Pipe in GPPipelinesCUDA %}
   void Clear_{{Pipe.Name}}()
   {

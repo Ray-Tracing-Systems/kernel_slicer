@@ -190,6 +190,11 @@ namespace {{DevNamespace}}
   // a draw waits for the device once for every batch of triangles (it reads the sizes of the buffers of the rasterizer)
   void* CreateRaster();
   void  DestroyRaster(void* a_raster);
+  {% if length(GPIndirectDrawsCUDA) > 0 %}
+  // counts of draws which read data of the class (indirect draws of Vulkan): computed on the device, a_counts are the counts
+  // of the host (used where the draw does not read the class) and the result; the host waits for them
+  void  ReadDrawCounts({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_raster, uint32_t a_id, uint32_t a_counts[2]);
+  {% endif %}
   {% for Pipe in GPPipelinesCUDA %}
   void  Launch_Clear_{{Pipe.Name}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}int a_width, int a_height{% for T in Pipe.Targets %}, Image2D<{{T.DataType}}> a_{{T.Name}}{% endfor %}{% if Pipe.HasDepth %}, Image2D<float> a_{{Pipe.DepthTarget}}{% endif %}, float4 a_color, uint4 a_colorUint, float a_depth);
   {% endfor %}

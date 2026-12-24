@@ -931,7 +931,7 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
   kslicer::GPCommand gpCommand;
   if(kslicer::ParseGraphicsCommand(f, gpCommand)) // LiteRS::Clear, LiteRS::DrawTriangles, ...: functions of the host class (gen_host.h)
   {
-    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), MakeGraphicsCommandString(gpCommand));
+    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), MakeGraphicsCommandString(f, gpCommand));
     return true;
   }
 
@@ -1019,12 +1019,23 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
 }
 
 // 'Clear_<pipeline>()' and '<draw>([indices, ]count[, instCount], args...)' of the host class; the index buffer is the device copy
-// of the vector member
+// of the vector member. Counts which read data of the class (indirect draws of Vulkan) are computed on the device and read
+// back first ('ReadDrawCounts'), other counts are computed on the host
 //
-std::string kslicer::MainFunctionRewriterCUDA::MakeGraphicsCommandString(const kslicer::GPCommand& a_cmd)
+std::string kslicer::MainFunctionRewriterCUDA::MakeGraphicsCommandString(const clang::CallExpr* a_call, const kslicer::GPCommand& a_cmd)
 {
   if(a_cmd.kind == kslicer::GPCommand::KIND::CLEAR)
     return "Clear_" + a_cmd.pipeline + "()";
+
+  const auto& indirectDraws = m_pCodeInfo->graphics.indirectDrawByCall;
+  const auto  pIndirect     = indirectDraws.find(kslicer::GraphicsCallKey(m_pMainFunc->Name, a_call, m_sm));
+  const bool  indirect      = (pIndirect != indirectDraws.end());
+  const size_t countsNum    = std::min<size_t>(a_cmd.instanced ? 2 : 1, a_cmd.countAndArgs.size());
+  auto argText = [&](size_t i) { return m_rewriter.getRewrittenText(static_cast<const clang::Expr*>(a_cmd.countAndArgs[i])->getSourceRange()); };
+
+  std::string counts[2] = {"0u", "1u"};
+  for(size_t i = 0; i < countsNum; i++)
+    counts[i] = "uint32_t(" + argText(i) + ")";
 
   std::string text = kslicer::GraphicsDrawName(a_cmd) + "(";
   if(a_cmd.indexed)
@@ -1034,13 +1045,22 @@ std::string kslicer::MainFunctionRewriterCUDA::MakeGraphicsCommandString(const k
       text += " + (" + m_rewriter.getRewrittenText(static_cast<const clang::Expr*>(a_cmd.indexOffset)->getSourceRange()) + ")";
     text += ", ";
   }
-  const size_t countsNum = a_cmd.instanced ? 2 : 1;
-  for(size_t i = 0; i < a_cmd.countAndArgs.size(); i++)
-  {
-    const std::string arg = m_rewriter.getRewrittenText(static_cast<const clang::Expr*>(a_cmd.countAndArgs[i])->getSourceRange());
-    text += ((i == 0) ? "" : ", ") + ((i < countsNum) ? "uint32_t(" + arg + ")" : arg);
-  }
-  return text + ")";
+  for(size_t i = 0; i < countsNum; i++)
+    text += ((i == 0) ? "" : ", ") + (indirect ? "kgenCounts[" + std::to_string(i) + "]" : counts[i]);
+  for(size_t i = countsNum; i < a_cmd.countAndArgs.size(); i++) // additional arguments of vertex shader
+    text += ", " + argText(i);
+  text += ")";
+  if(!indirect)
+    return text;
+
+  // counts of the host are passed for the counts which do not read data of the class (they may use locals of the control function)
+  //
+  std::string hostCounts[2] = {"0u", "1u"};
+  for(size_t i = 0; i < countsNum; i++)
+    if(!kslicer::GraphicsCountReadsClassData(a_cmd.countAndArgs[i]))
+      hostCounts[i] = counts[i];
+  return "{ uint32_t kgenCounts[2] = {" + hostCounts[0] + ", " + hostCounts[1] + "}; ReadDrawCounts(" + std::to_string(pIndirect->second) +
+         "u, kgenCounts); " + text + "; }";
 }
 
 // true if 'a_var' is used in arguments of a kernel call of the control function

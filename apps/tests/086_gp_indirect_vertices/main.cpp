@@ -14,6 +14,9 @@ vk_utils::VulkanDeviceFeatures IndirectTriangles_Generated_ListRequiredDeviceFea
 #ifdef USE_ISPC
 std::shared_ptr<IndirectTriangles> CreateIndirectTriangles_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<IndirectTriangles> CreateIndirectTriangles_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -31,6 +34,11 @@ int main(int argc, const char** argv)
   const bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<IndirectTriangles> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreateIndirectTriangles_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

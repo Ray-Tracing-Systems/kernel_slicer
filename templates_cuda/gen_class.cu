@@ -592,6 +592,37 @@ namespace {{DevNamespace}}
 
   void* CreateRaster()                { return new kslicer_rs::Buffers(); }
   void  DestroyRaster(void* a_raster) { delete static_cast<kslicer_rs::Buffers*>(a_raster); }
+  {% if length(GPIndirectDrawsCUDA) > 0 %}
+
+  // counts of draws which read data of the class, as the indirect draws of Vulkan
+  __global__ void kslicer_DrawCounts(uint32_t a_id, uint32_t a_count, uint32_t a_instCount, uint32_t* a_out)
+  {
+    uint32_t count = a_count, instCount = a_instCount;
+    switch(a_id)
+    {
+      {% for Draw in GPIndirectDrawsCUDA %}
+      case {{Draw.Id}}:
+        {% if Draw.CountExpr != "" %}
+        count = {{Draw.CountExpr}};
+        {% endif %}
+        {% if Draw.InstExpr != "" %}
+        instCount = {{Draw.InstExpr}};
+        {% endif %}
+        break;
+      {% endfor %}
+      default:
+        break;
+    }
+    a_out[0] = count;
+    a_out[1] = instCount;
+  }
+
+  void ReadDrawCounts({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_raster, uint32_t a_id, uint32_t a_counts[2])
+  {
+    auto launch = [&](uint32_t* a_out) { kslicer_DrawCounts<<<1, 1, 0, {{CubStream}}>>>(a_id, a_counts[0], a_counts[1], a_out); };
+    kslicer_rs::ReadDrawCounts(*static_cast<kslicer_rs::Buffers*>(a_raster), launch, a_counts, {{CubStream}});
+  }
+  {% endif %}
   {% for Pipe in GPPipelinesCUDA %}
 
   // render targets of '{{Pipe.Name}}' for kslicer_rs: color target i of the pixel shader and depth

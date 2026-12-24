@@ -1848,11 +1848,6 @@ int main(int argc, const char **argv)
   if(inputCodeInfo.pShaderCC->IsCUDA())
   {
     std::string unsupported;
-    // counts of draws which read data of the class: they are computed on host if kernels do not change that data, otherwise
-    // they are known only on the device (indirect draw)
-    const std::string countMember = kslicer::GraphicsCountMemberWrittenByKernels(inputCodeInfo);
-    if(countMember != "")
-      unsupported = "indirect draw of graphics pipeline (a count of a draw reads member '" + countMember + "' which kernels change)";
     for(const auto& member : inputCodeInfo.dataMembers)
     {
       if(!unsupported.empty())

@@ -877,13 +877,36 @@ namespace kslicer_rs
   /// buffers of draws; one object for all draws of a class (draws are executed one after another)
   struct Buffers
   {
-    RawBuffer tris, spill, spillStart, spillCount, pairCount, pairOffset, keys[2], vals[2], tileStart, tileEnd, counters, temp;
+    RawBuffer tris, spill, spillStart, spillCount, pairCount, pairOffset, keys[2], vals[2], tileStart, tileEnd, counters, temp, drawCounts;
     uint32_t  spillCapacity = 4096; ///< triangles of clipping in one batch, grows when needed
     Counters* hostCounters  = nullptr;
-    ~Buffers() { if(hostCounters != nullptr) KSLICER_RS_API(FreeHost)(hostCounters); }
+    uint32_t* hostDrawCounts = nullptr;
+    ~Buffers()
+    {
+      if(hostCounters != nullptr)
+        KSLICER_RS_API(FreeHost)(hostCounters);
+      if(hostDrawCounts != nullptr)
+        KSLICER_RS_API(FreeHost)(hostDrawCounts);
+    }
   };
 
   template<typename T> static inline T* Typed(RawBuffer& a_buf, size_t a_count) { return reinterpret_cast<T*>(a_buf.Get((a_count == 0 ? 1 : a_count)*sizeof(T))); }
+
+  /// counts of a draw (vertex or index count, instance count) which a_launch(uint32_t* a_out) computes on the device; the host
+  /// waits for them, as for the sizes of buffers of a draw
+  template<typename Launch>
+  static void ReadDrawCounts(Buffers& b, Launch a_launch, uint32_t a_counts[2], StreamT a_stream)
+  {
+    if(b.hostDrawCounts == nullptr)
+      Check(KSLICER_RS_API(MallocHost)(reinterpret_cast<void**>(&b.hostDrawCounts), 2*sizeof(uint32_t)), "malloc host");
+    uint32_t* counts = Typed<uint32_t>(b.drawCounts, 2);
+    a_launch(counts);
+    Check(KSLICER_RS_API(GetLastError)(), "draw counts");
+    Check(KSLICER_RS_API(MemcpyAsync)(b.hostDrawCounts, counts, 2*sizeof(uint32_t), KSLICER_RS_API(MemcpyDeviceToHost), a_stream), "copy");
+    Check(KSLICER_RS_API(StreamSynchronize)(a_stream), "sync");
+    a_counts[0] = b.hostDrawCounts[0];
+    a_counts[1] = b.hostDrawCounts[1];
+  }
 
   /// clears all targets of a pipeline (the whole images, as LiteRS::Clear)
   template<typename Tgt>

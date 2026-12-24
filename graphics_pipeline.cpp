@@ -110,7 +110,10 @@ static bool CountExprForShader(const clang::Expr* a_expr, const kslicer::MainCla
     const clang::FieldDecl* pField = ThisFieldOf(pCall->getImplicitObjectArgument());
     if(pField == nullptr || pCall->getMethodDecl() == nullptr || pCall->getMethodDecl()->getNameAsString() != "size")
       return false;
-    a_out = a_info.pShaderCC->UBOAccess(pField->getNameAsString() + "_size");
+    if(a_info.pShaderCC->IsCUDA()) // kslicer_cuda::device_vector
+      a_out = a_info.pShaderCC->UBOAccess(pField->getNameAsString()) + ".size()";
+    else
+      a_out = a_info.pShaderCC->UBOAccess(pField->getNameAsString() + "_size");
     return true;
   }
   if(auto pIndex = clang::dyn_cast<clang::ArraySubscriptExpr>(expr)) // 'm_counts[MESH_ID]'
@@ -139,6 +142,11 @@ static bool CountExprForShader(const clang::Expr* a_expr, const kslicer::MainCla
     return true;
   }
   return false;
+}
+
+bool kslicer::GraphicsCountReadsClassData(const void* a_countExpr)
+{
+  return ReadsClassData(static_cast<const clang::Expr*>(a_countExpr));
 }
 
 std::string kslicer::GraphicsCallKey(const std::string& a_controlFunc, const clang::CallExpr* a_call, const clang::SourceManager& a_sm)
@@ -568,22 +576,6 @@ bool kslicer::ProcessGraphicsCommands(MainFuncInfo& a_mainFunc, MainClassInfo& a
       indirectDraw.indexed   = cmd.indexed;
       indirectDraw.countExpr = counts[0];
       indirectDraw.instExpr  = counts[1];
-      for(size_t i = 0; i < countsNum; i++)
-      {
-        std::vector<const clang::Stmt*> stack = { static_cast<const clang::Expr*>(cmd.countAndArgs[i]) };
-        while(!stack.empty())
-        {
-          const clang::Stmt* pStmt = stack.back();
-          stack.pop_back();
-          if(pStmt == nullptr)
-            continue;
-          if(auto pExpr = clang::dyn_cast<clang::Expr>(pStmt))
-            if(const clang::FieldDecl* pField = ThisFieldOf(pExpr))
-              indirectDraw.members.push_back(pField->getNameAsString());
-          for(const clang::Stmt* child : pStmt->children())
-            stack.push_back(child);
-        }
-      }
       a_codeInfo.graphics.indirectDraws.push_back(indirectDraw);
       a_codeInfo.graphics.indirectDrawByCall[callKey] = indirectDraw.id;
     }
@@ -1223,6 +1215,7 @@ void kslicer::AddGraphicsToCUDAJson(nlohmann::json& a_json, const MainClassInfo&
   a_json["HasGraphicsCUDA"] = a_classInfo.graphics.Used();
   a_json["GPPipelinesCUDA"] = std::vector<nlohmann::json>();
   a_json["GPDrawsCUDA"]     = std::vector<nlohmann::json>();
+  a_json["GPIndirectDrawsCUDA"] = GraphicsIndirectDrawsJson(a_classInfo); // counts which read data of the class: computed on the device
   if(!a_classInfo.graphics.Used())
     return;
 
@@ -1361,102 +1354,4 @@ void kslicer::AddGraphicsToCUDAJson(nlohmann::json& a_json, const MainClassInfo&
     }
     a_json["GPDrawsCUDA"].push_back(drawJson);
   }
-}
-
-/// the member of the class which an expression changes: 'm_x', 'm_x.y', 'm_arr[i]', 'm_vec[i].y'; nullptr otherwise
-static const clang::FieldDecl* RootFieldOf(const clang::Expr* a_expr)
-{
-  const clang::Expr* expr = a_expr;
-  while(expr != nullptr)
-  {
-    expr = expr->IgnoreParenImpCasts();
-    if(const clang::FieldDecl* pField = ThisFieldOf(expr))
-      return pField;
-    if(auto pMember = clang::dyn_cast<clang::MemberExpr>(expr))
-      expr = pMember->getBase();
-    else if(auto pIndex = clang::dyn_cast<clang::ArraySubscriptExpr>(expr))
-      expr = pIndex->getBase();
-    else if(auto pOp = clang::dyn_cast<clang::CXXOperatorCallExpr>(expr); pOp != nullptr && pOp->getOperator() == clang::OO_Subscript && pOp->getNumArgs() == 2)
-      expr = pOp->getArg(0);
-    else
-      return nullptr;
-  }
-  return nullptr;
-}
-
-namespace
-{
-  /// members which code may change: assigned, incremented, passed by address or by non-const reference, objects of non-const
-  /// methods ('m_vec.push_back(x)', 'm_vec.resize(n)'); conservative, for the counts of draws
-  struct WrittenMembersVisitor : public clang::RecursiveASTVisitor<WrittenMembersVisitor>
-  {
-    kslicer::uset<std::string> written;
-    void Mark(const clang::Expr* a_expr)
-    {
-      if(const clang::FieldDecl* pField = RootFieldOf(a_expr))
-        written.insert(pField->getNameAsString());
-    }
-    bool VisitBinaryOperator(clang::BinaryOperator* a_op)
-    {
-      if(a_op->isAssignmentOp())
-        Mark(a_op->getLHS());
-      return true;
-    }
-    bool VisitUnaryOperator(clang::UnaryOperator* a_op)
-    {
-      if(a_op->isIncrementDecrementOp() || a_op->getOpcode() == clang::UO_AddrOf)
-        Mark(a_op->getSubExpr());
-      return true;
-    }
-    bool VisitCXXOperatorCallExpr(clang::CXXOperatorCallExpr* a_call)
-    {
-      if(a_call->isAssignmentOp() || a_call->getOperator() == clang::OO_PlusPlus || a_call->getOperator() == clang::OO_MinusMinus)
-        Mark(a_call->getArg(0));
-      return true;
-    }
-    bool VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* a_call)
-    {
-      if(a_call->getMethodDecl() != nullptr && !a_call->getMethodDecl()->isConst())
-        Mark(a_call->getImplicitObjectArgument());
-      return true;
-    }
-    bool VisitCallExpr(clang::CallExpr* a_call)
-    {
-      const clang::FunctionDecl* pFunc = a_call->getDirectCallee();
-      if(pFunc == nullptr)
-        return true;
-      const unsigned shift = clang::isa<clang::CXXOperatorCallExpr>(a_call) && clang::isa<clang::CXXMethodDecl>(pFunc) ? 1 : 0;
-      for(unsigned i = shift; i < a_call->getNumArgs() && i - shift < pFunc->getNumParams(); i++)
-      {
-        const clang::QualType type = pFunc->getParamDecl(i - shift)->getType();
-        if(type->isReferenceType() && !type.getNonReferenceType().isConstQualified())
-          Mark(a_call->getArg(i));
-      }
-      return true;
-    }
-  };
-};
-
-std::string kslicer::GraphicsCountMemberWrittenByKernels(const MainClassInfo& a_codeInfo)
-{
-  WrittenMembersVisitor visitor;
-  auto traverse = [&visitor](const clang::FunctionDecl* a_func)
-  {
-    const clang::FunctionDecl* pDef = nullptr;
-    if(a_func != nullptr && a_func->hasBody(pDef) && pDef != nullptr)
-      visitor.TraverseStmt(pDef->getBody());
-  };
-  for(const auto& kernel : a_codeInfo.kernels)
-  {
-    if(kernel.second.gpStage != GP_STAGE::NONE) // shaders are const member functions
-      continue;
-    traverse(kernel.second.astNode);
-    for(const auto& func : kernel.second.usedMemberFunctions)
-      traverse(func.second.astNode);
-  }
-  for(const auto& draw : a_codeInfo.graphics.indirectDraws)
-    for(const auto& member : draw.members)
-      if(visitor.written.find(member) != visitor.written.end())
-        return member;
-  return "";
 }

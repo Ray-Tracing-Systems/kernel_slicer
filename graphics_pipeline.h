@@ -86,7 +86,6 @@ namespace kslicer
     bool        indexed = false;
     std::string countExpr;       ///<! shader expression of vertex (index) count, empty if it is computed on host
     std::string instExpr;        ///<! shader expression of instance count, empty if it is computed on host (or is 1)
-    std::vector<std::string> members; ///<! data members which the counts read
   };
 
   struct GraphicsInfo
@@ -109,6 +108,9 @@ namespace kslicer
   /// returns true if a_call is a call of a function from namespace LiteRS
   bool        IsLiteRSCall(const clang::CallExpr* a_call);
 
+  /// true if a count of a draw command (an element of GPCommand::countAndArgs) reads data of the class: it is computed on GPU
+  bool        GraphicsCountReadsClassData(const void* a_countExpr);
+
   /// key of a command call for GraphicsInfo::indirectDrawByCall
   std::string GraphicsCallKey(const std::string& a_controlFunc, const clang::CallExpr* a_call, const clang::SourceManager& a_sm);
 
@@ -126,10 +128,6 @@ namespace kslicer
 
   /// adds shader functions to the list of member functions of their kernels, so they are emitted to shader code
   void        AddGraphicsShadersAsMemberFunctions(MainClassInfo& a_codeInfo);
-
-  /// CUDA: a member read by counts of an indirect draw which kernels may change, empty if there is none: the counts of other
-  /// indirect draws are the same on host and device, so they are computed on host
-  std::string GraphicsCountMemberWrittenByKernels(const MainClassInfo& a_codeInfo);
 
   /// returns true if a_member is a render target; a_isDepth is set for depth target
   bool        IsGraphicsRenderTarget(const MainClassInfo& a_codeInfo, const std::string& a_member, bool* a_isDepth = nullptr);
