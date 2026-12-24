@@ -183,7 +183,7 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
    app 36 goes with its graphics pipeline (stage 10). Stage 4b is not checked on CUDA 11 and with HIP, neither is
    installed here; stage 5 item 3 only by demand. After each fix: remove the `"skip"` of its variants, update the CUDA
    column of `features.md`.
-2. Check: `python3 ktest.py -b cuda -s all` (now 202 OK of them 13 WARN, 14 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
+2. Check: `python3 ktest.py -b cuda -s all` (now 204 OK of them 13 WARN, 14 SKIP; `--variant '^cuda$'` or `cuda_async` for one variant);
    `--no-skip` shows the current first error of the skipped ones. After a change of shared code also
    `-b slang,glsl,ispc,cuda -s all` (statuses of the last full run, see Progress).
 3. Removal of setters (`setter_process.cpp`, `m_setters`, tests 004, 005): a separate task, when it is decided.
@@ -790,3 +790,14 @@ the runtime wrapper maps to `hip*` calls).
   GPU, every image is compared). Equal to C++ `LiteRS` bit for bit (all targets and depth): 100 overlap scenes x 5 runs,
   30 large scenes (200k-600k triangles per draw) x 3 runs, 3000 random scenes x 2 runs. A collage of apps 31-36 (C++,
   Vulkan, CUDA, difference) was shown to the user.
+- 2026-12-24, app 37 (`37_gp_flying_objects`, request of the user: a demonstration that the CUDA rasterizer works):
+  app 36 with animation, objects fly over the ground (circles, swinging, spinning), the camera flies around, the TLAS
+  is rebuilt every frame (`ClearScene`, `AddInstance`, `CommitScene`) and the changed data are copied by
+  `UpdateMembersPlainData()` / `UpdateMembersVectorData()`. CUDA did not override them: the generated class now does
+  (`UpdatePlainMembers`, `UpdateDeviceVectors`, `UpdateDeviceImages`; images and textures are uploaded by the new
+  `UpdateDeviceImages()`, not by `UpdateDeviceVectors()` any more, `CommitDeviceData()` calls both). ktest: slang, glsl,
+  ispc, cuda, cuda_async OK (`--test`: 3 frames at 0, 2 and 4 seconds). FullHD, 300 frames, ~50M triangles per frame
+  (300 bunnies of 144k triangles, 300 teapots): Vulkan 55 FPS (18 ms per frame with the TLAS rebuild and copies),
+  CUDA 5.2 FPS (190 ms of `Render`), frames of Vulkan and CUDA differ in 0.06-0.18% of pixels (edges of shadows and
+  reflections). Videos (10 s, FPS on the frames, split screen Vulkan | CUDA) were made by ffmpeg for the user, they
+  are not in the repository.

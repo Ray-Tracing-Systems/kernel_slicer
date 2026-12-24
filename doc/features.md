@@ -67,7 +67,8 @@ GeForce RTX 4090 (CUDA 12.9), 2026-12-24; every test and sample has a `cuda` var
 | `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ✅ | ✅ | 018, 019 |
 | `composition_inheritance` | The composed implementation is derived from base classes (data, functions and virtual overrides are merged up to the interface) | ✅ | ✅ | ✅ | ✅ | 099 |
 | `composition_virtual_overloads` | Overloaded virtual methods in composed classes, including calls between overloads and overrides reached from base class methods | ✅ | ✅ | ✅ | ❔ | 100 |
-| `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ✅ | ✅ | 068 |
+| `update_plain_data` | `UpdateMembersPlainData()`: upload only POD members | ✅ | ✅ | ✅ | ✅ | 068, app 37 |
+| `update_vector_data` | `UpdateMembersVectorData()`, `UpdateMembersTextureData()`: upload member vectors / images and textures again (every frame of an animation), without re-allocation of device memory when sizes do not grow | ✅ | ✅ | ✅ | ✅ | app 37 |
 | `commit_appended` | `CommitAppendedData()`: upload only appended elements (`appendGroups`) | ✅ | ✅ | ✅ | ❔ | 064, 065 |
 
 ⁰ No test yet. See [concepts.md](concepts.md#execution-strategies-from-one-source).
@@ -165,7 +166,7 @@ sizes of its buffers once for every batch of triangles, so draws can not be capt
 | `gp_indirect` | Indirect draws: counts of `LiteRS::Draw*` which read data of the class (POD members, elements of member arrays, `m_vec.size()`, expressions of them and constants) are computed on GPU right before the draw (`vkCmdDraw[Indexed]Indirect`); counts from local variables and arguments of the control function give ordinary draws | ✅ | ✅ | ✅²² | ✅ | 085, 086, 087, app 31, app 35 |
 | `gp_depth_only` | Depth only pass (VS without PS), shadow map read in PS | ✅ | ✅ | ✅ | ✅ | app 32 |
 | `gp_mrt` | Several color targets (PS returns a struct of `float4`) | ✅ | ✅ | ✅ | ✅ | app 33, app 36 |
-| `gp_hybrid_rt` | Draw calls and ray queries in one class (G-buffer pass, then ray traced shading); control functions with draw calls only | ✅ | ✅ | ✅ | ✅ | app 36 |
+| `gp_hybrid_rt` | Draw calls and ray queries in one class (G-buffer pass, then ray traced shading); control functions with draw calls only | ✅ | ✅ | ✅ | ✅ | app 36, app 37 |
 | `gp_textures_in_ps` | Texture with sampler in pixel shader | ✅ | ✅ | ✅ | ✅ | app 31 |
 | `gp_dynamic_rendering` | Vulkan 1.3 dynamic rendering and extended dynamic state (`-gp_dynamic_rendering 1`) | ✅ | ✅ | ❌ | ❌ | 080, 081, 083, 084, app 31, app 32, app 33, app 35 |
 | `gp_namespaces` | `LiteRS` and `LiteMath` names with and without namespace (`using`, namespace alias, argument dependent lookup) | ✅ | ✅ | ✅ | ✅ | 081 |
@@ -186,8 +187,9 @@ not be captured into CUDA graphs; a draw on the device without the wait is plann
 | `rt_bvh_sw` | Software BVH traversal compiled from C++ | ✅ | ✅ | ✅²⁰ | ❔ | 046, 065, app 18 (CUDA: `kmake_sw.json`) |
 | `rt_pipeline` | Vulkan ray tracing pipeline (`-enable_ray_tracing_pipeline 1`) | ❌ | ✅ | ❌ | ❌ | 035, 036, 037, app 17 |
 | `rt_custom_prim` | Custom primitives with a C++ intersection function | 🟡⁶ | ✅ | 🟡²⁰ | ❔ | 046, 035–038 |
-| `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ✅²⁰ | ✅ | app 16, app 17, app 36 |
+| `rt_instances` | Instanced scenes | 🟡⁷ | ✅ | ✅²⁰ | ✅ | app 16, app 17, app 36, app 37 |
 | `rt_scene_append` | Adding meshes and instances to a scene on the fly | ✅ | ✅ | ✅²⁰ | ❔ | 065 |
+| `rt_tlas_rebuild` | Animated instances: the host rebuilds the top level acceleration structure every frame (`ClearScene`, `AddInstance`, `CommitScene`), BLAS of meshes stay | ✅ | ✅ | ✅ | ✅ | app 37 |
 | `virtual_func` | Virtual function hierarchies in kernels | ❌ | ✅ | 🧪¹⁷ | ❔ | 069, app 10, app 13, app 27 |
 | `callable_shaders` | Virtual functions as callable shaders (`-enable_callable_shaders 1`) | ❌ | ✅ | ❌ | ❌ | app 26, app 27 |
 
