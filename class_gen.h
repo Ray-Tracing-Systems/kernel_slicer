@@ -164,6 +164,7 @@ namespace kslicer
     std::string DevNamespace() const { return m_pCodeInfo->mainClassName + m_pCodeInfo->mainClassSuffix + "_DEV"; }
     std::string StreamArg()      const { return m_pCodeInfo->cudaAsync ? ", m_currStream" : ""; } ///<! the last argument of runtime calls ('-cuda_async 1')
     std::string StreamFirstArg() const { return m_pCodeInfo->cudaAsync ? "m_currStream, " : ""; } ///<! the first argument of launch functions
+    std::string MakeGraphicsCommandString(const kslicer::GPCommand& a_cmd); ///<! LiteRS command ==> call of a function of the host class
     const clang::CXXMethodDecl*    m_pFunc = nullptr;
 
     Rewriter&                      m_rewriter;
@@ -176,6 +177,7 @@ namespace kslicer
   std::string GetControlFuncDeclCUDA(const clang::FunctionDecl* fDecl, clang::CompilerInstance& compiler, bool a_gpuSuffix = false);
   std::vector<std::string> GetLiteMathNamesCUDA(const clang::ASTContext& a_ctx, const kslicer::uset<std::string>& a_userNames, const std::string& a_namespace = "LiteMath");
   std::string              GetLiteNNHeaderCUDA(const clang::CompilerInstance& a_compiler);
+  std::vector<std::string> GetNamespaceAliasesCUDA(const clang::ASTContext& a_ctx); ///<! 'namespace lm = LiteMath;' of user code
   std::vector<std::string> GetStdMathNamesCUDA(const clang::ASTContext& a_ctx, const std::vector<std::string>& a_liteMathNames);
   std::vector<nlohmann::json> ExtractUserDefinesCUDA(const clang::CompilerInstance& a_compiler, kslicer::MainClassInfo& a_codeInfo);
   nlohmann::json GetHierarchiesCUDA(const clang::CompilerInstance& a_compiler, const kslicer::MainClassInfo& a_codeInfo); ///<! virtual functions: dispatch by tag

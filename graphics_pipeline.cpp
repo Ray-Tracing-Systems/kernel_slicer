@@ -568,6 +568,22 @@ bool kslicer::ProcessGraphicsCommands(MainFuncInfo& a_mainFunc, MainClassInfo& a
       indirectDraw.indexed   = cmd.indexed;
       indirectDraw.countExpr = counts[0];
       indirectDraw.instExpr  = counts[1];
+      for(size_t i = 0; i < countsNum; i++)
+      {
+        std::vector<const clang::Stmt*> stack = { static_cast<const clang::Expr*>(cmd.countAndArgs[i]) };
+        while(!stack.empty())
+        {
+          const clang::Stmt* pStmt = stack.back();
+          stack.pop_back();
+          if(pStmt == nullptr)
+            continue;
+          if(auto pExpr = clang::dyn_cast<clang::Expr>(pStmt))
+            if(const clang::FieldDecl* pField = ThisFieldOf(pExpr))
+              indirectDraw.members.push_back(pField->getNameAsString());
+          for(const clang::Stmt* child : pStmt->children())
+            stack.push_back(child);
+        }
+      }
       a_codeInfo.graphics.indirectDraws.push_back(indirectDraw);
       a_codeInfo.graphics.indirectDrawByCall[callKey] = indirectDraw.id;
     }
@@ -1196,4 +1212,251 @@ void kslicer::AddGraphicsToISPCJson(nlohmann::json& a_kernelsJson, const MainCla
     }
     a_kernelsJson["GPDrawsISPC"].push_back(drawJson);
   }
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////// CUDA: draws on the software rasterizer kslicer_cuda_raster.h /////////////////////////////
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void kslicer::AddGraphicsToCUDAJson(nlohmann::json& a_json, const MainClassInfo& a_classInfo)
+{
+  a_json["HasGraphicsCUDA"] = a_classInfo.graphics.Used();
+  a_json["GPPipelinesCUDA"] = std::vector<nlohmann::json>();
+  a_json["GPDrawsCUDA"]     = std::vector<nlohmann::json>();
+  if(!a_classInfo.graphics.Used())
+    return;
+
+  // render targets of a pipeline: kslicer_rs reads and writes them through 'Targets_<pipeline>' (Format, Load*, Store*);
+  // Image2D<uint32_t> is RGBA8 (the pixel shader returns float4, the rasterizer packs it), Image2D<uint4> keeps raw bits
+  //
+  for(const auto& pipe : a_classInfo.graphics.pipelines)
+  {
+    nlohmann::json pipeJson;
+    pipeJson["Name"]      = pipe.second.name;
+    pipeJson["Targets"]   = std::vector<nlohmann::json>();
+    pipeJson["TargetsF"]  = std::vector<nlohmann::json>();
+    pipeJson["TargetsU"]  = std::vector<nlohmann::json>();
+    pipeJson["TargetsU4"] = std::vector<nlohmann::json>();
+    std::string formats = "";
+    for(size_t i = 0; i < pipe.second.colorTargets.size(); i++)
+    {
+      const auto& target = pipe.second.colorTargets[i];
+      const std::string format = TargetFormat(a_classInfo, target.member);
+      nlohmann::json targetJson;
+      targetJson["Name"]  = target.member;
+      targetJson["Index"] = i;
+      if(format == "VK_FORMAT_R32_UINT")
+      {
+        targetJson["DataType"] = "uint32_t";
+        targetJson["Format"]   = "kslicer_rs::TGT_RGBA8";
+        pipeJson["TargetsU"].push_back(targetJson);
+      }
+      else if(format == "VK_FORMAT_R32G32B32A32_UINT")
+      {
+        targetJson["DataType"] = "uint4";
+        targetJson["Format"]   = "kslicer_rs::TGT_RGBA32UI";
+        pipeJson["TargetsU4"].push_back(targetJson);
+      }
+      else
+      {
+        if(format != "VK_FORMAT_R32G32B32A32_SFLOAT")
+          std::cout << "[kslicer]: error, CUDA: render target '" << target.member << "' must be Image2D<float4>, Image2D<uint32_t> or Image2D<uint4>" << std::endl;
+        targetJson["DataType"] = "float4";
+        targetJson["Format"]   = "kslicer_rs::TGT_RGBA32F";
+        pipeJson["TargetsF"].push_back(targetJson);
+      }
+      formats += "i == " + std::to_string(i) + " ? " + targetJson["Format"].get<std::string>() + " : ";
+      pipeJson["Targets"].push_back(targetJson);
+    }
+    pipeJson["FormatExpr"]  = formats + "kslicer_rs::TGT_NONE";
+    pipeJson["HasDepth"]    = (pipe.second.depthTarget != "");
+    pipeJson["DepthTarget"] = pipe.second.depthTarget;
+    pipeJson["SizeFrom"]    = pipe.second.colorTargets.empty() ? pipe.second.depthTarget : pipe.second.colorTargets[0].member;
+    a_json["GPPipelinesCUDA"].push_back(pipeJson);
+  }
+  auto pipelineJson = [&](const std::string& a_name) -> nlohmann::json
+  {
+    for(const auto& pipe : a_json["GPPipelinesCUDA"])
+      if(pipe["Name"] == a_name)
+        return pipe;
+    return nlohmann::json();
+  };
+
+  // draws: 'Shaders_<draw>' calls the vertex shader for a corner of a triangle and the pixel shader (device functions of the class)
+  //
+  for(const auto& drawPair : a_classInfo.graphics.draws)
+  {
+    const GPDrawInfo& draw = drawPair.second;
+    const auto pPipe = a_classInfo.graphics.pipelines.find(draw.pipeline);
+    const auto pVS   = a_classInfo.kernels.find(draw.vsKernel);
+    if(pPipe == a_classInfo.graphics.pipelines.end() || pVS == a_classInfo.kernels.end() || pVS->second.astNode == nullptr)
+      continue;
+    const clang::CXXMethodDecl* pVSDecl = pVS->second.astNode;
+    const bool hasPS = (draw.psKernel != "");
+    const auto pPS   = hasPS ? a_classInfo.kernels.find(draw.psKernel) : a_classInfo.kernels.end();
+
+    nlohmann::json drawJson;
+    drawJson["Name"]      = draw.name;
+    drawJson["Pipeline"]  = draw.pipeline;
+    drawJson["VS"]        = draw.vsKernel;
+    drawJson["PS"]        = draw.psKernel;
+    drawJson["HasPS"]     = hasPS;
+    drawJson["Indexed"]   = draw.indexed;
+    drawJson["Instanced"] = draw.instanced;
+    const nlohmann::json pipeJson = pipelineJson(draw.pipeline);
+    drawJson["Targets"]     = pipeJson["Targets"];
+    drawJson["HasDepth"]    = pipeJson["HasDepth"];
+    drawJson["DepthTarget"] = pipeJson["DepthTarget"];
+    drawJson["SizeFrom"]    = pipeJson["SizeFrom"];
+
+    clang::QualType varType, flatType;
+    VaryingsTypes(pVS->second, varType, flatType); // from the signature of the vertex shader: a depth only draw may use it too
+    const std::string varName  = varType.isNull()  ? std::string("") : ShaderTypeName(varType,  a_classInfo);
+    const std::string flatName = flatType.isNull() ? std::string("") : ShaderTypeName(flatType, a_classInfo);
+    drawJson["HasVaryings"] = !varType.isNull();
+    drawJson["HasFlat"]     = !flatType.isNull();
+    if(varType.isNull())
+    {
+      drawJson["W"]           = "kslicer_rs::NoVaryings";
+      drawJson["InterpWords"] = "0";
+    }
+    else if(flatType.isNull())
+    {
+      drawJson["W"]           = varName;
+      drawJson["InterpWords"] = "int(sizeof(" + varName + ")/sizeof(uint32_t))";
+    }
+    else
+    {
+      drawJson["W"]           = "kslicer_rs::WithFlat<" + varName + ", " + flatName + ">";
+      drawJson["InterpWords"] = "int(sizeof(" + varName + ")/sizeof(uint32_t))";
+    }
+
+    // additional arguments of vertex shader: between vertex (instance) id and varyings; they are fields of 'Shaders_<draw>'
+    //
+    const unsigned numParams = pVSDecl->getNumParams();
+    const unsigned outputs   = varType.isNull() ? 0 : (flatType.isNull() ? 1 : 2);
+    drawJson["UserArgs"] = std::vector<nlohmann::json>();
+    for(unsigned i = (draw.instanced ? 2 : 1); i + outputs < numParams; i++)
+    {
+      const clang::ParmVarDecl* pParam = pVSDecl->getParamDecl(i);
+      const clang::QualType     type   = pParam->getType().getNonReferenceType();
+      if(type->isRecordType() && type.getCanonicalType().getAsString().find("LiteMath::") == std::string::npos)
+        kslicer::PrintError("CUDA: argument '" + pParam->getNameAsString() + "' of vertex shader '" + draw.vsKernel + "' is a struct, CUDA back end "
+                            "supports only scalars and LiteMath types as additional arguments of vertex shaders", pParam->getSourceRange(),
+                            pVSDecl->getASTContext().getSourceManager());
+      nlohmann::json argJson;
+      argJson["Name"] = pParam->getNameAsString();
+      argJson["Type"] = DecayedTypeName(pParam->getType()); // canonical: 'LiteMath::float4', 'unsigned int', for the host and the kernels
+      drawJson["UserArgs"].push_back(argJson);
+    }
+
+    // pixel shader: 'PS(const V& a_in[, const F& a_flat])' returns float4, uint4 or a struct of them (a field for each color target)
+    //
+    drawJson["PSOut"]    = "float4";
+    drawJson["PSParams"] = 0;
+    if(pPS != a_classInfo.kernels.end() && pPS->second.astNode != nullptr)
+    {
+      drawJson["PSOut"]    = ShaderTypeName(pPS->second.astNode->getReturnType(), a_classInfo);
+      drawJson["PSParams"] = pPS->second.astNode->getNumParams();
+    }
+    a_json["GPDrawsCUDA"].push_back(drawJson);
+  }
+}
+
+/// the member of the class which an expression changes: 'm_x', 'm_x.y', 'm_arr[i]', 'm_vec[i].y'; nullptr otherwise
+static const clang::FieldDecl* RootFieldOf(const clang::Expr* a_expr)
+{
+  const clang::Expr* expr = a_expr;
+  while(expr != nullptr)
+  {
+    expr = expr->IgnoreParenImpCasts();
+    if(const clang::FieldDecl* pField = ThisFieldOf(expr))
+      return pField;
+    if(auto pMember = clang::dyn_cast<clang::MemberExpr>(expr))
+      expr = pMember->getBase();
+    else if(auto pIndex = clang::dyn_cast<clang::ArraySubscriptExpr>(expr))
+      expr = pIndex->getBase();
+    else if(auto pOp = clang::dyn_cast<clang::CXXOperatorCallExpr>(expr); pOp != nullptr && pOp->getOperator() == clang::OO_Subscript && pOp->getNumArgs() == 2)
+      expr = pOp->getArg(0);
+    else
+      return nullptr;
+  }
+  return nullptr;
+}
+
+namespace
+{
+  /// members which code may change: assigned, incremented, passed by address or by non-const reference, objects of non-const
+  /// methods ('m_vec.push_back(x)', 'm_vec.resize(n)'); conservative, for the counts of draws
+  struct WrittenMembersVisitor : public clang::RecursiveASTVisitor<WrittenMembersVisitor>
+  {
+    kslicer::uset<std::string> written;
+    void Mark(const clang::Expr* a_expr)
+    {
+      if(const clang::FieldDecl* pField = RootFieldOf(a_expr))
+        written.insert(pField->getNameAsString());
+    }
+    bool VisitBinaryOperator(clang::BinaryOperator* a_op)
+    {
+      if(a_op->isAssignmentOp())
+        Mark(a_op->getLHS());
+      return true;
+    }
+    bool VisitUnaryOperator(clang::UnaryOperator* a_op)
+    {
+      if(a_op->isIncrementDecrementOp() || a_op->getOpcode() == clang::UO_AddrOf)
+        Mark(a_op->getSubExpr());
+      return true;
+    }
+    bool VisitCXXOperatorCallExpr(clang::CXXOperatorCallExpr* a_call)
+    {
+      if(a_call->isAssignmentOp() || a_call->getOperator() == clang::OO_PlusPlus || a_call->getOperator() == clang::OO_MinusMinus)
+        Mark(a_call->getArg(0));
+      return true;
+    }
+    bool VisitCXXMemberCallExpr(clang::CXXMemberCallExpr* a_call)
+    {
+      if(a_call->getMethodDecl() != nullptr && !a_call->getMethodDecl()->isConst())
+        Mark(a_call->getImplicitObjectArgument());
+      return true;
+    }
+    bool VisitCallExpr(clang::CallExpr* a_call)
+    {
+      const clang::FunctionDecl* pFunc = a_call->getDirectCallee();
+      if(pFunc == nullptr)
+        return true;
+      const unsigned shift = clang::isa<clang::CXXOperatorCallExpr>(a_call) && clang::isa<clang::CXXMethodDecl>(pFunc) ? 1 : 0;
+      for(unsigned i = shift; i < a_call->getNumArgs() && i - shift < pFunc->getNumParams(); i++)
+      {
+        const clang::QualType type = pFunc->getParamDecl(i - shift)->getType();
+        if(type->isReferenceType() && !type.getNonReferenceType().isConstQualified())
+          Mark(a_call->getArg(i));
+      }
+      return true;
+    }
+  };
+};
+
+std::string kslicer::GraphicsCountMemberWrittenByKernels(const MainClassInfo& a_codeInfo)
+{
+  WrittenMembersVisitor visitor;
+  auto traverse = [&visitor](const clang::FunctionDecl* a_func)
+  {
+    const clang::FunctionDecl* pDef = nullptr;
+    if(a_func != nullptr && a_func->hasBody(pDef) && pDef != nullptr)
+      visitor.TraverseStmt(pDef->getBody());
+  };
+  for(const auto& kernel : a_codeInfo.kernels)
+  {
+    if(kernel.second.gpStage != GP_STAGE::NONE) // shaders are const member functions
+      continue;
+    traverse(kernel.second.astNode);
+    for(const auto& func : kernel.second.usedMemberFunctions)
+      traverse(func.second.astNode);
+  }
+  for(const auto& draw : a_codeInfo.graphics.indirectDraws)
+    for(const auto& member : draw.members)
+      if(visitor.written.find(member) != visitor.written.end())
+        return member;
+  return "";
 }

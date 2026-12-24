@@ -98,6 +98,26 @@ public:
   }
   {% endif %}
   {% endfor %}
+  {% if HasGraphicsCUDA %}
+
+  // graphics pipeline (LiteRS): 'LiteRS::Clear(pipe)' and 'LiteRS::Draw*(pipe, ...)' of control functions; the state of the
+  // pipeline object (viewport, culling, depth test, blending, ...) is read at each draw
+  {% for Pipe in GPPipelinesCUDA %}
+  void Clear_{{Pipe.Name}}()
+  {
+    const auto size = ImageOnDevice({{Pipe.SizeFrom}});
+    {{DevNamespace}}::Launch_Clear_{{Pipe.Name}}(m_currStream, int(size.width()), int(size.height()){% for T in Pipe.Targets %}, ImageOnDevice({{T.Name}}){% endfor %}{% if Pipe.HasDepth %}, ImageOnDevice({{Pipe.DepthTarget}}){% endif %},
+                                    {{Pipe.Name}}.clearColor, {{Pipe.Name}}.clearUintColor, {{Pipe.Name}}.clearDepth);
+  }
+  {% endfor %}
+  {% for Draw in GPDrawsCUDA %}
+  void {{Draw.Name}}({% if Draw.Indexed %}const uint32_t* a_indices, {% endif %}uint32_t a_count{% if Draw.Instanced %}, uint32_t a_instNum{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Type}} {{Arg.Name}}{% endfor %})
+  {
+    const auto size = ImageOnDevice({{Draw.SizeFrom}});
+    {{DevNamespace}}::Launch_{{Draw.Name}}(m_currStream, m_raster, kslicer_rs::MakeState({{Draw.Pipeline}}, int(size.width()), int(size.height())){% for T in Draw.Targets %}, ImageOnDevice({{T.Name}}){% endfor %}{% if Draw.HasDepth %}, ImageOnDevice({{Draw.DepthTarget}}){% endif %}, {% if Draw.Indexed %}a_indices, {% endif %}a_count{% if Draw.Instanced %}, a_instNum{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Name}}{% endfor %});
+  }
+  {% endfor %}
+  {% endif %}
 
 protected:
   void InitCUDA();
@@ -186,6 +206,10 @@ protected:
   } m_{{MainFunc.Name}}Payload; ///<! RTV wavefront: local variables of {{MainFunc.Name}} for all threads (allocated by the first call{% if CudaAsync %}: not inside a capture of a graph{% endif %})
   {% endif %}
   {% endfor %}
+  {% if HasGraphicsCUDA %}
+
+  void* m_raster = nullptr; // buffers of the rasterizer of draws ({{DevNamespace}}::CreateRaster)
+  {% endif %}
   {% if HasOptix %}
 
   // hardware ray tracing: the OptiX pipeline of kernels which trace rays ({{OptixFile}}); scenes of members are

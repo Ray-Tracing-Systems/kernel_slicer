@@ -1848,14 +1848,11 @@ int main(int argc, const char **argv)
   if(inputCodeInfo.pShaderCC->IsCUDA())
   {
     std::string unsupported;
-    for(const auto& k : inputCodeInfo.kernels)
-    {
-      if(k.second.gpStage != kslicer::GP_STAGE::NONE)
-      {
-        unsupported = "graphics pipeline (kernel '" + k.first + "')";
-        break;
-      }
-    }
+    // counts of draws which read data of the class: they are computed on host if kernels do not change that data, otherwise
+    // they are known only on the device (indirect draw)
+    const std::string countMember = kslicer::GraphicsCountMemberWrittenByKernels(inputCodeInfo);
+    if(countMember != "")
+      unsupported = "indirect draw of graphics pipeline (a count of a draw reads member '" + countMember + "' which kernels change)";
     for(const auto& member : inputCodeInfo.dataMembers)
     {
       if(!unsupported.empty())
@@ -2085,6 +2082,7 @@ int main(int argc, const char **argv)
     const auto liteMathNames  = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames);
     jsonCPP["LiteMathNames"]  = liteMathNames;
     jsonCPP["StdMathNames"]   = kslicer::GetStdMathNamesCUDA(compiler.getASTContext(), liteMathNames);
+    jsonCPP["NamespaceAliases"] = kslicer::GetNamespaceAliasesCUDA(compiler.getASTContext());
     jsonCPP["LiteNNHeader"]   = kslicer::GetLiteNNHeaderCUDA(compiler);
     jsonCPP["LiteNNNames"]    = kslicer::GetLiteMathNamesCUDA(compiler.getASTContext(), userNames, "LiteNN");
     jsonCPP["CudaHierarchies"] = kslicer::GetHierarchiesCUDA(compiler, inputCodeInfo);

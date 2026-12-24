@@ -15,6 +15,9 @@ vk_utils::VulkanDeviceFeatures FlatRender_Generated_ListRequiredDeviceFeatures()
 #ifdef USE_ISPC
 std::shared_ptr<FlatRender> CreateFlatRender_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<FlatRender> CreateFlatRender_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -32,6 +35,11 @@ int main(int argc, const char** argv)
   const bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<FlatRender> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreateFlatRender_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

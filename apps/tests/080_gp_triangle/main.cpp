@@ -15,6 +15,9 @@ vk_utils::VulkanDeviceFeatures TriangleRender_Generated_ListRequiredDeviceFeatur
 #ifdef USE_ISPC
 std::shared_ptr<TriangleRender> CreateTriangleRender_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<TriangleRender> CreateTriangleRender_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -32,6 +35,11 @@ int main(int argc, const char** argv)
   const bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<TriangleRender> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreateTriangleRender_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

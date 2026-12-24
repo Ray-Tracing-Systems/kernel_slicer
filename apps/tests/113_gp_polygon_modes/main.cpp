@@ -16,6 +16,9 @@ vk_utils::VulkanDeviceFeatures PolygonModesRender_Generated_ListRequiredDeviceFe
 #ifdef USE_ISPC
 std::shared_ptr<PolygonModesRender> CreatePolygonModesRender_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<PolygonModesRender> CreatePolygonModesRender_Generated();
+#endif
 
 static size_t CountColor(const std::vector<uint32_t>& a_image, uint32_t a_color)
 {
@@ -92,6 +95,11 @@ int main(int argc, const char** argv)
   const bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<PolygonModesRender> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreatePolygonModesRender_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

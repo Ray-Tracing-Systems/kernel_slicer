@@ -150,6 +150,9 @@ void {{MainClassName}}{{MainClassSuffix}}::InitCUDA()
   {% for Image in CudaImages %}
   m_imagesOnDevice.push_back(&{{Image.Name}}_dev);
   {% endfor %}
+  {% if HasGraphicsCUDA %}
+  m_raster = {{DevNamespace}}::CreateRaster();
+  {% endif %}
 }
 {% if HasOptix %}
 
@@ -197,6 +200,9 @@ std::vector<kslicer_cuda::sampler_desc> {{MainClassName}}{{MainClassSuffix}}::Sa
   {% endfor %}
   {% if HasOptix %}
   {{DevNamespace}}::DestroyOptix(m_optix);
+  {% endif %}
+  {% if HasGraphicsCUDA %}
+  {{DevNamespace}}::DestroyRaster(m_raster);
   {% endif %}
   kslicer_cuda::Free(m_uboDev);
   delete m_uboHost;

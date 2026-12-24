@@ -35,7 +35,8 @@
 //     __device__ LiteMath::float4 LoadF(int i, int x, int y) const; __device__ void StoreF(int i, int x, int y, LiteMath::float4) const;
 //     __device__ uint32_t LoadU(int i, int x, int y) const;         __device__ void StoreU(int i, int x, int y, uint32_t) const;
 //     __device__ LiteMath::uint4 LoadU4(int i, int x, int y) const; __device__ void StoreU4(int i, int x, int y, LiteMath::uint4) const;
-// LiteMath.h (LiteMathCU.h with CUDA_MATH) must be included before this header.
+// LiteMath.h (LiteMathCU.h with CUDA_MATH) must be included before this header. The host compiler sees only the types and
+// MakeState (the host class of the generated code computes the state of a draw), the rest is compiled by nvcc.
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
@@ -50,7 +51,7 @@
   #include <hipcub/hipcub.hpp>
   namespace kslicer_rs_cub = hipcub;
   #define KSLICER_RS_API(name) hip##name
-#else
+#elif defined(__CUDACC__)
   #include <cuda_runtime.h>
   #include <cub/cub.cuh>
   namespace kslicer_rs_cub = cub;
@@ -102,6 +103,12 @@ namespace kslicer_rs
   {
     float4 pos;
     W      attr;
+  };
+
+  /// varyings of draws without them (depth only draws)
+  struct NoVaryings
+  {
+    uint32_t unused;
   };
 
   /// varyings with not interpolated data, the same layout as LiteRS::detail::WithFlat
@@ -172,6 +179,7 @@ namespace kslicer_rs
     return r | (g << 8) | (b << 16) | (a << 24);
   }
 
+#if defined(__CUDACC__) || defined(__HIPCC__)
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   // device: port of LiteRS::detail
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -965,4 +973,5 @@ namespace kslicer_rs
       Check(KSLICER_RS_API(GetLastError)(), "RasterKernel");
     }
   }
+#endif // __CUDACC__ || __HIPCC__
 };

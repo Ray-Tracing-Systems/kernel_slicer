@@ -1,6 +1,7 @@
 #include "kslicer.h"
 #include "template_rendering.h"
 #include "class_gen.h"
+#include "graphics_pipeline.h"
 
 #include <filesystem>
 #include <set>
@@ -32,6 +33,19 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   jsonHost["MainClassFile"] = baseName;
   jsonHost["KernelsHeader"] = baseName + "_kernels.h";
   jsonHost["DevNamespace"]  = jsonHost["MainClassName"].get<std::string>() + jsonHost["MainClassSuffix"].get<std::string>() + "_DEV";
+
+  // vertex and pixel shaders of graphics pipeline (LiteRS) are not kernels: they are device functions (AllMemberFunctions)
+  // which the generated draws call, see GraphicsCUDAJson
+  //
+  for(const char* listName : {"KernelList", "Kernels"})
+  {
+    std::vector<nlohmann::json> kernels;
+    for(const auto& kernel : jsonHost[listName])
+      if(!(kernel.contains("IsGraphics") && kernel["IsGraphics"].get<bool>()))
+        kernels.push_back(kernel);
+    jsonHost[listName] = kernels;
+  }
+  kslicer::AddGraphicsToCUDAJson(jsonHost, a_mainClass); // 'GPDrawsCUDA', 'GPPipelinesCUDA'
 
   // scan and sort of control functions: launch functions on CUB (see MainFunctionRewriterCUDA::VisitCallExpr)
   //
@@ -425,6 +439,8 @@ void kslicer::CudaCodeGen::GenerateHost(std::string fullSuffix, nlohmann::json j
   const std::filesystem::path folder = basePath.parent_path();
   kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.h",  folder / "kslicer_cuda_rt.h",                jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/kslicer_cuda_rt.cu", folder / ("kslicer_cuda_rt" + ext),         jsonHost);
+  if(jsonHost["HasGraphicsCUDA"].get<bool>()) // the software rasterizer of draws (not a template)
+    std::filesystem::copy_file("templates_cuda/kslicer_cuda_raster.h", folder / "kslicer_cuda_raster.h", std::filesystem::copy_options::overwrite_existing);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_kernels.h",      basePath.string() + "_kernels.h",           jsonHost);
   kslicer::ApplyJsonToTemplate("templates_cuda/gen_class.cu",       basePath.string() + ext,                    jsonHost);
   if(jsonHost["HasOptix"].get<bool>())
@@ -539,6 +555,29 @@ std::vector<std::string> kslicer::GetLiteMathNamesCUDA(const clang::ASTContext& 
     }
   }
   return std::vector<std::string>(names.begin(), names.end());
+}
+
+// 'namespace lm = LiteMath;' of user code: copied functions and kernels may use 'lm::dot(...)', the namespace of the kernels
+// gets the same alias
+//
+std::vector<std::string> kslicer::GetNamespaceAliasesCUDA(const clang::ASTContext& a_ctx)
+{
+  std::vector<std::string> aliases;
+  std::set<std::string> done;
+  const auto& sm = a_ctx.getSourceManager();
+  for(const clang::Decl* pDecl : a_ctx.getTranslationUnitDecl()->decls())
+  {
+    const auto* pAlias = clang::dyn_cast<clang::NamespaceAliasDecl>(pDecl);
+    if(pAlias == nullptr || pAlias->getNamespace() == nullptr || sm.isInSystemHeader(pAlias->getLocation()))
+      continue;
+    const std::string target = pAlias->getNamespace()->getQualifiedNameAsString();
+    if(target != "LiteMath" && target != "LiteNN")
+      continue;
+    const std::string text = "namespace " + pAlias->getNameAsString() + " = " + target + ";";
+    if(done.insert(text).second)
+      aliases.push_back(text);
+  }
+  return aliases;
 }
 
 // 'using float4 = float4;' (or 'typedef LiteMath::float4 float4;') of user code: copied into the namespace of the kernels it would
@@ -889,6 +928,13 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
   if(fDecl == nullptr || clang::isa<clang::CXXMemberCallExpr>(f))
     return true;
 
+  kslicer::GPCommand gpCommand;
+  if(kslicer::ParseGraphicsCommand(f, gpCommand)) // LiteRS::Clear, LiteRS::DrawTriangles, ...: functions of the host class (gen_host.h)
+  {
+    kslicer::ReplaceTextSafe(m_rewriter, f->getSourceRange(), MakeGraphicsCommandString(gpCommand));
+    return true;
+  }
+
   const std::string fname = fDecl->getNameInfo().getName().getAsString();
   auto argText = [&](unsigned i) { return m_rewriter.getRewrittenText(f->getArg(i)->getSourceRange()); }; // with 'm_vec_dev.data()' 
 
@@ -970,6 +1016,31 @@ bool kslicer::MainFunctionRewriterCUDA::VisitCallExpr(clang::CallExpr* f)
   }
 
   return true;
+}
+
+// 'Clear_<pipeline>()' and '<draw>([indices, ]count[, instCount], args...)' of the host class; the index buffer is the device copy
+// of the vector member
+//
+std::string kslicer::MainFunctionRewriterCUDA::MakeGraphicsCommandString(const kslicer::GPCommand& a_cmd)
+{
+  if(a_cmd.kind == kslicer::GPCommand::KIND::CLEAR)
+    return "Clear_" + a_cmd.pipeline + "()";
+
+  std::string text = kslicer::GraphicsDrawName(a_cmd) + "(";
+  if(a_cmd.indexed)
+  {
+    text += a_cmd.indexBuffer + "_dev.data()";
+    if(a_cmd.indexOffset != nullptr)
+      text += " + (" + m_rewriter.getRewrittenText(static_cast<const clang::Expr*>(a_cmd.indexOffset)->getSourceRange()) + ")";
+    text += ", ";
+  }
+  const size_t countsNum = a_cmd.instanced ? 2 : 1;
+  for(size_t i = 0; i < a_cmd.countAndArgs.size(); i++)
+  {
+    const std::string arg = m_rewriter.getRewrittenText(static_cast<const clang::Expr*>(a_cmd.countAndArgs[i])->getSourceRange());
+    text += ((i == 0) ? "" : ", ") + ((i < countsNum) ? "uint32_t(" + arg + ")" : arg);
+  }
+  return text + ")";
 }
 
 // true if 'a_var' is used in arguments of a kernel call of the control function

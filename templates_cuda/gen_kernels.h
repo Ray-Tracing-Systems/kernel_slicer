@@ -13,6 +13,9 @@
 #include <cstddef>
 #include "LiteMath.h"
 #include "kslicer_cuda_rt.h"
+{% if HasGraphicsCUDA %}
+#include "kslicer_cuda_raster.h" // graphics pipeline: the host compiler sees only kslicer_rs::State and MakeState
+{% endif %}
 {% if LiteNNHeader != "" %}
 #include "{{LiteNNHeader}}" // LiteNN: functions for kernels are '__host__ __device__'
 {% endif %}
@@ -40,6 +43,9 @@ namespace {{DevNamespace}}
   using std::{{Name}}; // LiteMath has only vector versions of '{{Name}}'
   {% endfor %}
   using _Bool = bool;
+  {% for Alias in NamespaceAliases %}
+  {{Alias}}
+  {% endfor %}
   {% for Def in ConfigDefines %}
   {% if not Def.Early %}
   #ifndef {{Def.Name}}
@@ -177,6 +183,20 @@ namespace {{DevNamespace}}
   {% for Kernel in Kernels %}
   void Launch_{{Kernel.OriginalName}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}{% if Kernel.IsOptix %}void* a_optix, {% endif %}uint32_t kslicerSizeX, uint32_t kslicerSizeY, uint32_t kslicerSizeZ{% for Arg in Kernel.OriginalArgs %}, {{Arg.LaunchType}} {{Arg.Name}}{% endfor %}{% if Kernel.IsWaveRTV %}, uint32_t a_tFlagsMask{% endif %});
   {% endfor %}
+  {% if HasGraphicsCUDA %}
+
+  // graphics pipeline (LiteRS): clears and draws of control functions on the software rasterizer kslicer_cuda_raster.h;
+  // a_raster is its buffers (CreateRaster), a_state is the state of LiteRS::Pipeline of the host at the draw (kslicer_rs::MakeState);
+  // a draw waits for the device once for every batch of triangles (it reads the sizes of the buffers of the rasterizer)
+  void* CreateRaster();
+  void  DestroyRaster(void* a_raster);
+  {% for Pipe in GPPipelinesCUDA %}
+  void  Launch_Clear_{{Pipe.Name}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}int a_width, int a_height{% for T in Pipe.Targets %}, Image2D<{{T.DataType}}> a_{{T.Name}}{% endfor %}{% if Pipe.HasDepth %}, Image2D<float> a_{{Pipe.DepthTarget}}{% endif %}, float4 a_color, uint4 a_colorUint, float a_depth);
+  {% endfor %}
+  {% for Draw in GPDrawsCUDA %}
+  void  Launch_{{Draw.Name}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_raster, const kslicer_rs::State& a_state{% for T in Draw.Targets %}, Image2D<{{T.DataType}}> a_{{T.Name}}{% endfor %}{% if Draw.HasDepth %}, Image2D<float> a_{{Draw.DepthTarget}}{% endif %}, {% if Draw.Indexed %}const void* a_indices, {% endif %}uint32_t a_count{% if Draw.Instanced %}, uint32_t a_instNum{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Type}} {{Arg.Name}}{% endfor %});
+  {% endfor %}
+  {% endif %}
   {% if length(CudaServiceCalls) > 0 %}
 
   // std::exclusive_scan, std::inclusive_scan and std::sort of control functions, on device memory (CUB)

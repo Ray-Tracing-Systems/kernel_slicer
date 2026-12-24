@@ -584,4 +584,167 @@ namespace {{DevNamespace}}
   }
   {% endif %}
   {% endfor %}
+  {% if HasGraphicsCUDA %}
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+  //////////////////////////////////////// graphics pipeline (LiteRS) ////////////////////////////////////////////////
+  ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  void* CreateRaster()                { return new kslicer_rs::Buffers(); }
+  void  DestroyRaster(void* a_raster) { delete static_cast<kslicer_rs::Buffers*>(a_raster); }
+  {% for Pipe in GPPipelinesCUDA %}
+
+  // render targets of '{{Pipe.Name}}' for kslicer_rs: color target i of the pixel shader and depth
+  struct Targets_{{Pipe.Name}}
+  {
+    {% for T in Pipe.Targets %}
+    Image2D<{{T.DataType}}> {{T.Name}}; // color target {{T.Index}}
+    {% endfor %}
+    {% if Pipe.HasDepth %}
+    Image2D<float> {{Pipe.DepthTarget}};
+    {% endif %}
+
+    static constexpr bool HAS_DEPTH = {{Pipe.HasDepth}};
+    __host__ __device__ static constexpr uint32_t Format(int i) { return {{Pipe.FormatExpr}}; }
+
+    {% if Pipe.HasDepth %}
+    __device__ float LoadDepth(int x, int y) const               { return {{Pipe.DepthTarget}}.load(x, y); }
+    __device__ void  StoreDepth(int x, int y, float a_val) const { {{Pipe.DepthTarget}}.store(x, y, a_val); }
+    {% else %}
+    __device__ float LoadDepth(int, int) const         { return 1.0f; }
+    __device__ void  StoreDepth(int, int, float) const { }
+    {% endif %}
+    __device__ float4 LoadF(int i, int x, int y) const
+    {
+      {% for T in Pipe.TargetsF %}
+      if(i == {{T.Index}}) return {{T.Name}}.load(x, y);
+      {% endfor %}
+      return float4(0.0f);
+    }
+    __device__ void StoreF(int i, int x, int y, float4 a_val) const
+    {
+      {% for T in Pipe.TargetsF %}
+      if(i == {{T.Index}}) {{T.Name}}.store(x, y, a_val);
+      {% endfor %}
+    }
+    __device__ uint32_t LoadU(int i, int x, int y) const
+    {
+      {% for T in Pipe.TargetsU %}
+      if(i == {{T.Index}}) return {{T.Name}}.load(x, y);
+      {% endfor %}
+      return 0u;
+    }
+    __device__ void StoreU(int i, int x, int y, uint32_t a_val) const
+    {
+      {% for T in Pipe.TargetsU %}
+      if(i == {{T.Index}}) {{T.Name}}.store(x, y, a_val);
+      {% endfor %}
+    }
+    __device__ uint4 LoadU4(int i, int x, int y) const
+    {
+      {% for T in Pipe.TargetsU4 %}
+      if(i == {{T.Index}}) return {{T.Name}}.load(x, y);
+      {% endfor %}
+      return uint4(0u);
+    }
+    __device__ void StoreU4(int i, int x, int y, uint4 a_val) const
+    {
+      {% for T in Pipe.TargetsU4 %}
+      if(i == {{T.Index}}) {{T.Name}}.store(x, y, a_val);
+      {% endfor %}
+    }
+  };
+
+  void Launch_Clear_{{Pipe.Name}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}int a_width, int a_height{% for T in Pipe.Targets %}, Image2D<{{T.DataType}}> a_{{T.Name}}{% endfor %}{% if Pipe.HasDepth %}, Image2D<float> a_{{Pipe.DepthTarget}}{% endif %}, float4 a_color, uint4 a_colorUint, float a_depth)
+  {
+    Targets_{{Pipe.Name}} targets;
+    {% for T in Pipe.Targets %}
+    targets.{{T.Name}} = a_{{T.Name}};
+    {% endfor %}
+    {% if Pipe.HasDepth %}
+    targets.{{Pipe.DepthTarget}} = a_{{Pipe.DepthTarget}};
+    {% endif %}
+    kslicer_rs::Clear(targets, a_width, a_height, a_color, a_colorUint, a_depth, {{CubStream}});
+  }
+  {% endfor %}
+  {% for Draw in GPDrawsCUDA %}
+
+  // shaders of '{{Draw.Name}}' for kslicer_rs: the vertex shader for a corner of a triangle{% if Draw.HasPS %}, the pixel shader{% else %}; a depth only draw{% endif %}
+
+  struct Shaders_{{Draw.Name}}
+  {
+    typedef {{Draw.W}} W;
+    static constexpr int  INTERP_WORDS = {{Draw.InterpWords}}; // the first words of W are interpolated, the rest are taken from the first vertex
+    static constexpr bool HAS_PS       = {{Draw.HasPS}};
+    typedef {{Draw.PSOut}} PSOut;
+
+    {% if Draw.Indexed %}
+    const uint32_t* indices;
+    {% endif %}
+    {% if Draw.Instanced %}
+    uint32_t triPerInst; // triangles of one instance
+    {% endif %}
+    {% for Arg in Draw.UserArgs %}
+    {{Arg.Type}} {{Arg.Name}};
+    {% endfor %}
+
+    __device__ kslicer_rs::Vertex<W> VS(uint32_t a_triId, uint32_t a_corner) const
+    {
+      {% if Draw.Instanced %}
+      const uint32_t instId = a_triId/triPerInst;
+      const uint32_t triId  = a_triId - instId*triPerInst;
+      {% else %}
+      const uint32_t triId  = a_triId;
+      {% endif %}
+      {% if Draw.Indexed %}
+      const uint32_t vertId = indices[triId*3 + a_corner];
+      {% else %}
+      const uint32_t vertId = triId*3 + a_corner;
+      {% endif %}
+      kslicer_rs::Vertex<W> res;
+      {% if not Draw.HasVaryings %}
+      res.attr.unused = 0u;
+      {% endif %}
+      res.pos = {{Draw.VS}}(vertId{% if Draw.Instanced %}, instId{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Name}}{% endfor %}{% if Draw.HasFlat %}, &res.attr.attr, &res.attr.flat{% else if Draw.HasVaryings %}, &res.attr{% endif %});
+      return res;
+    }
+
+    __device__ PSOut PS(const W& a_in) const
+    {
+      {% if not Draw.HasPS %}
+      return PSOut();
+      {% else if Draw.PSParams == 0 %}
+      return {{Draw.PS}}();
+      {% else if Draw.HasFlat %}
+      return {{Draw.PS}}(a_in.attr, a_in.flat);
+      {% else %}
+      return {{Draw.PS}}(a_in);
+      {% endif %}
+    }
+  };
+
+  void Launch_{{Draw.Name}}({% if CudaAsync %}kslicer_cuda::Stream a_stream, {% endif %}void* a_raster, const kslicer_rs::State& a_state{% for T in Draw.Targets %}, Image2D<{{T.DataType}}> a_{{T.Name}}{% endfor %}{% if Draw.HasDepth %}, Image2D<float> a_{{Draw.DepthTarget}}{% endif %}, {% if Draw.Indexed %}const void* a_indices, {% endif %}uint32_t a_count{% if Draw.Instanced %}, uint32_t a_instNum{% endif %}{% for Arg in Draw.UserArgs %}, {{Arg.Type}} {{Arg.Name}}{% endfor %})
+  {
+    Targets_{{Draw.Pipeline}} targets;
+    {% for T in Draw.Targets %}
+    targets.{{T.Name}} = a_{{T.Name}};
+    {% endfor %}
+    {% if Draw.HasDepth %}
+    targets.{{Draw.DepthTarget}} = a_{{Draw.DepthTarget}};
+    {% endif %}
+    Shaders_{{Draw.Name}} shaders;
+    {% if Draw.Indexed %}
+    shaders.indices = static_cast<const uint32_t*>(a_indices);
+    {% endif %}
+    {% if Draw.Instanced %}
+    shaders.triPerInst = a_count/3; // as in Vulkan, an incomplete last triangle is ignored
+    {% endif %}
+    {% for Arg in Draw.UserArgs %}
+    shaders.{{Arg.Name}} = {{Arg.Name}};
+    {% endfor %}
+    const uint32_t triNum = (a_count/3){% if Draw.Instanced %}*a_instNum{% endif %};
+    kslicer_rs::DrawTriangles(*static_cast<kslicer_rs::Buffers*>(a_raster), shaders, targets, a_state, triNum, {{CubStream}});
+  }
+  {% endfor %}
+  {% endif %}
 };
