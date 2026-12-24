@@ -163,7 +163,7 @@ sizes of its buffers once for every batch of triangles, so draws can not be capt
 | `gp_draw` | `LiteRS::DrawTriangles` with VS and PS, render targets, depth test, `LiteRS::Clear` | ✅ | ✅ | ✅ | ✅ | 080, 081, app 32, app 34 |
 | `gp_indexed` | `LiteRS::DrawIndexedTriangles` (index buffer is a member vector or its part from an offset: `m_vec.data() + off`, `&m_vec[off]`; calls of one shader pair may use different index buffers) | ✅ | ✅ | ✅ | ✅ | 081, 084, app 31, app 32, app 34, app 35, app 36 |
 | `gp_instanced` | `LiteRS::DrawInstancedTriangles`, `LiteRS::DrawIndexedInstancedTriangles` (instance id is the second argument of VS), also depth only; instances are processed in batches of bounded memory | ✅ | ✅ | ✅ | ✅ | 083, 084, app 35, app 36 |
-| `gp_indirect` | Indirect draws: counts of `LiteRS::Draw*` which read data of the class (POD members, elements of member arrays, `m_vec.size()`, expressions of them and constants) are computed on GPU right before the draw (`vkCmdDraw[Indexed]Indirect`); counts from local variables and arguments of the control function give ordinary draws | ✅ | ✅ | ❌²² | ✅ | 085, 086, 087, app 31, app 35 |
+| `gp_indirect` | Indirect draws: counts of `LiteRS::Draw*` which read data of the class (POD members, elements of member arrays, `m_vec.size()`, expressions of them and constants) are computed on GPU right before the draw (`vkCmdDraw[Indexed]Indirect`); counts from local variables and arguments of the control function give ordinary draws | ✅ | ✅ | ✅²² | ✅ | 085, 086, 087, app 31, app 35 |
 | `gp_depth_only` | Depth only pass (VS without PS), shadow map read in PS | ✅ | ✅ | ❌ | ✅ | app 32 |
 | `gp_mrt` | Several color targets (PS returns a struct of `float4`) | ✅ | ✅ | ❌ | ✅ | app 33, app 36 |
 | `gp_hybrid_rt` | Draw calls and ray queries in one class (G-buffer pass, then ray traced shading); control functions with draw calls only | ✅ | ✅ | ❌ | ✅ | app 36 |
@@ -175,9 +175,9 @@ sizes of its buffers once for every batch of triangles, so draws can not be capt
 | `gp_flat_varyings` | Not interpolated data of shaders: `VS(..., V* a_out, F* a_flat)`, `PS(const V& a_in, const F& a_flat)`; fields of `F` (`int`, `uint`, `int2-4`, `uint2-4`, float types) are taken from the first vertex of a triangle (Vulkan provoking vertex), also after clipping; integer fields in `V` are an error | ✅ | ✅ | ✅ | ✅ | 103 |
 | `gp_polygon_mode` | `LiteRS::Pipeline::polygonMode` (`FILL`, `LINE`, `POINT`, wireframe and points of triangles after culling): baked into Vulkan pipelines (`fillModeNonSolid`, point size 1), `ResizeGraphicsTargets()` recreates them after a change; Vulkan lines may differ from the DDA of LiteRS by one pixel; ISPC draws lines and points by C++ LiteRS; CUDA draws them as LiteRS | ✅ | ✅ | ✅ | ✅ | 113 |
 
-²² CUDA: a count which reads data of the class that kernels do not change (`uint32_t(m_indices.size())` of geometry of the
-host) is computed on the host, the draw is an ordinary one (083, 084); a count of data which kernels change is an indirect
-draw, kslicer reports an error (085, 086, 087 are skipped).
+²² CUDA: there is no indirect launch, so a small kernel computes the counts which read data of the class (the same
+expressions as for Vulkan), the host reads them back and waits for them, then draws as usual. Draws with such counts can
+not be captured into CUDA graphs; a draw on the device without the wait is planned with the indirect draw of stage 11.
 
 ### Ray tracing and virtual functions
 
