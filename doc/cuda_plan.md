@@ -170,8 +170,8 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 
 ## Next steps (where to continue)
 
-0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: start with step 10.4.1 (prototype of the device rasterizer
-   compared with the C++ `LiteRS`).
+0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: step 10.4.1 (prototype) is done, next is 10.4.2 (translator,
+   templates, test 080).
 1. HydraCore3 on CUDA works in both RTV modes (2026-12-24, see Progress; report in HydraCore3
    `profiling_results/cuda/`). Its real-time modes need the graphics pipeline (stage 10): the CUDA configs define
    `DISABLE_RASTERIZATION`. Stage 9 (RTV wavefront and megakernel) is done:
@@ -719,3 +719,16 @@ the runtime wrapper maps to `hip*` calls).
     `CUDA_MATH`, and there `LiteImage::Sampler` has another layout (float4 is aligned to 4, not 16), so the CPU
     reference of 066 sampled with NEAREST instead of LINEAR. Only a `-b cuda` run showed it: in a run with several
     back ends ktest takes the CPU image of the Vulkan build.
+- 2026-12-24: stage 10, step 1 (prototype): `templates_cuda/kslicer_cuda_raster.h` (port of the core of `raster.h`,
+  kernels `SetupKernel`, `CountPairsKernel`, `WritePairsKernel`, CUB scan and stable radix sort, `TileRangesKernel`,
+  `RasterKernel`, `ClearKernel`; float math with `__fmul_rn`-style intrinsics, so `--use_fast_math` and FMA contraction do
+  not change results) and `apps/LiteMathAux/raster_test_cuda` (random scenes: sizes 1x1 to 700x500, all triangle sizes,
+  clipping by near/far/guard band, vertices on tile borders and pixel centers, degenerate triangles, cull modes, front
+  faces, FILL/LINE/POINT, depth compare ops incl. a second pass with EQUAL, depth only draws, blending NONE/ALPHA/ADD,
+  viewports out of the image; targets RGBA32F, RGBA32_UINT, RGBA8 and D32). 300 scenes and 6 large ones (200k-600k
+  triangles per draw, several batches) are equal to the C++ `LiteRS` bit for bit (all targets and depth); mutations of the
+  top-left rule, of the order of triangles, of blending and of the line DDA are detected; `compute-sanitizer` memcheck
+  and racecheck: 0 errors. The C++ reference runs with `cpu.multithreaded = false`: its multithreaded mode clips DDA
+  lines by bins of 64x64, the GPU clips them by the scissor (as the single threaded C++).
+  The host waits for the GPU once per batch of a draw: it reads the number of (tile, triangle) pairs and of triangles
+  of clipping to size buffers and the radix sort (an internal read of sizes, not of draw counts).
