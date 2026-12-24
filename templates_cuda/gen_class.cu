@@ -47,6 +47,7 @@ namespace {{DevNamespace}}
       val = 0;
     __shared__ typename cub::BlockReduce<T, BLOCK_SIZE>::TempStorage temp_storage;
     T block_sum = cub::BlockReduce<T, BLOCK_SIZE>(temp_storage).Sum(val); // reduction in the block
+    __syncthreads();                                                        // the next ReduceAdd of the kernel uses temp_storage again (CUB needs the barrier)
     if(threadIdx.x == 0)
       atomicAdd(a_vec.data() + offset, block_sum);                          // then one atomic per block
   }
