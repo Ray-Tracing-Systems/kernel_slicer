@@ -53,7 +53,7 @@ int main(int argc, const char** argv)
   if(onISPC)
     pImpl = CreateTestCombinedImage_ISPC();
   #endif
-  else
+  if(pImpl == nullptr)
     pImpl = std::make_shared<TestCombinedImage>();
 
   pImpl->CommitDeviceData();

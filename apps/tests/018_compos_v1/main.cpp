@@ -51,7 +51,7 @@ int main(int argc, const char** argv)
   if(onGPU)
     pImpl = CreateTestClass_Generated(WIN_WIDTH, WIN_HEIGHT);
   #endif
-  else
+  if(pImpl == nullptr)
     pImpl = std::make_shared<TestClass>(WIN_WIDTH, WIN_HEIGHT);
   
   std::vector<uint> pixelData(WIN_WIDTH*WIN_HEIGHT);  
