@@ -171,9 +171,10 @@ included; kslicer prints a warning, the code and the tests 004, 005 will be remo
 ## Next steps (where to continue)
 
 0. Stage 10 (graphics pipeline), plan agreed 2026-12-24: steps 10.4.1 (prototype), 10.4.2 (translator, templates;
-   080, 081, 113, 103), 10.4.3 (083, 084, 085, 086, 087) and 10.4.4 (apps 31-36) are done, next is 10.4.5
-   (`compute-sanitizer` on app 32, ordering check on large inputs); 10.4.6 (optimizations) only if needed: CUDA is
-   slower than Vulkan on small triangles and on large full screen triangles (app 34, see Progress).
+   080, 081, 113, 103), 10.4.3 (083, 084, 085, 086, 087), 10.4.4 (apps 31-36) and 10.4.5 (sanitizers, ordering on
+   large inputs) are done. Left: 10.4.6 (optimizations) only if needed: CUDA is slower than Vulkan on small triangles
+   and on large full screen triangles (app 34, see Progress); `gp_resize` (`ResizeGraphicsTargets()`) and
+   `gp_raw_uint4` (test 082, not in this branch) on CUDA are not done.
 1. HydraCore3 on CUDA works in both RTV modes (2026-12-24, see Progress; report in HydraCore3
    `profiling_results/cuda/`). Its real-time modes need the graphics pipeline (stage 10): the CUDA configs define
    `DISABLE_RASTERIZATION`. Stage 9 (RTV wavefront and megakernel) is done:
@@ -782,3 +783,10 @@ the runtime wrapper maps to `hip*` calls).
   slower on 1M small triangles (setup, binning, per batch read of sizes) and up to 7 times slower on large triangles
   (fill rate of a software rasterizer without hierarchical tile tests: step 6). `-b cuda -s all`: 202 OK (13 WARN),
   14 SKIP, no changes in other tests; `-b slang,glsl,ispc` of apps 31-36: 44 OK.
+- 2026-12-24, stage 10, step 5: `compute-sanitizer` memcheck, racecheck, initcheck, synccheck on apps 31, 32, 33:
+  0 errors (080, 085, 103, 113 in step 2). `raster_test_cuda` got `--overlap` (1-3 draws of 100k-1M medium and large
+  triangles over an image of 16x16 to 256x256, blending ALPHA or ADD, no depth test: every pixel depends on the order
+  of triangles, the `uint4` target keeps the id of the last one) and `--repeat N` (every scene is rendered N times on
+  GPU, every image is compared). Equal to C++ `LiteRS` bit for bit (all targets and depth): 100 overlap scenes x 5 runs,
+  30 large scenes (200k-600k triangles per draw) x 3 runs, 3000 random scenes x 2 runs. A collage of apps 31-36 (C++,
+  Vulkan, CUDA, difference) was shown to the user.
