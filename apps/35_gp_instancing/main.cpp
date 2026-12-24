@@ -14,6 +14,9 @@ vk_utils::VulkanDeviceFeatures InstancedField_Generated_ListRequiredDeviceFeatur
 #ifdef USE_ISPC
 std::shared_ptr<InstancedField> CreateInstancedField_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<InstancedField> CreateInstancedField_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -31,6 +34,11 @@ int main(int argc, const char** argv)
   const bool onISPC = args.hasOption("--ispc");
 
   std::shared_ptr<InstancedField> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreateInstancedField_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

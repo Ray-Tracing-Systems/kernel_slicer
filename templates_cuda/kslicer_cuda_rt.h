@@ -397,6 +397,7 @@ namespace kslicer_cuda
       const device_image2d* m_img;
       int x, y;
       __device__ operator T() const { return m_img->load(x, y); }
+      __device__ T        value() const { return m_img->load(x, y); }
       __device__ const texel_ref& operator=(const T& a_val)         const { m_img->store(x, y, a_val); return *this; }
       __device__ const texel_ref& operator=(const texel_ref& a_ref) const { m_img->store(x, y, T(a_ref)); return *this; }
       template<typename V> __device__ const texel_ref& operator+=(const V& a_val) const { m_img->store(x, y, T(m_img->load(x, y) + a_val)); return *this; }
@@ -413,6 +414,14 @@ namespace kslicer_cuda
     __device__ LiteMath::float4 sample(int a_samplerId, LiteMath::float2 a_uv) const { return sample_texture(m_tex[a_samplerId], m_channels, a_uv); }
     #endif
   };
+
+  #if defined(__CUDACC__) || defined(__HIPCC__)
+  // 'img[int2(x,y)].w' of kernels ==> 'kslicer_cuda::texel(img[int2(x,y)]).w': the value of a texel_ref (Image2D member through the
+  // UBO), other values are returned as they are
+  template<typename R> __device__ inline auto texel_impl(const R& a_ref, int) -> decltype(a_ref.value()) { return a_ref.value(); }
+  template<typename T> __device__ inline T    texel_impl(const T& a_val, long) { return a_val; }
+  template<typename R> __device__ inline auto texel(const R& a_val) -> decltype(texel_impl(a_val, 0)) { return texel_impl(a_val, 0); }
+  #endif
 
   // ICombinedImageSampler of kernels (a std::shared_ptr or pointer member, an element of std::vector of them): an image with
   // its own sampler; 'p->sample(uv)' of kernels works through operator->

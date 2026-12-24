@@ -8,6 +8,8 @@
         {"name": "glsl_dr", "backend": "glsl", "kmake": "kmake.json", "options": {"-gp_dynamic_rendering": 1}},
         {"name": "glsl_ol",    "backend": "glsl", "kmake": "kmake.json", "options": {"-gp_optimal_layouts": 1}},
         {"name": "glsl_dr_ol", "backend": "glsl", "kmake": "kmake.json", "options": {"-gp_dynamic_rendering": 1, "-gp_optimal_layouts": 1}},
-        {"name": "ispc", "backend": "ispc", "kmake": "kmake.json"}
+        {"name": "ispc", "backend": "ispc", "kmake": "kmake.json"},
+        {"name": "cuda",       "backend": "cuda", "kmake": "kmake.json"},
+        {"name": "cuda_async", "backend": "cuda", "kmake": "kmake.json", "options": {"-cuda_async": 1}}
     ]
 }

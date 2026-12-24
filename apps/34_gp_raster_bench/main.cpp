@@ -16,6 +16,9 @@ vk_utils::VulkanDeviceFeatures RasterBench_Generated_ListRequiredDeviceFeatures(
 #ifdef USE_ISPC
 std::shared_ptr<RasterBench> CreateRasterBench_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<RasterBench> CreateRasterBench_Generated();
+#endif
 
 // usage: testapp [--gpu | --ispc] [--bench [--runs N] [--layout linear|tiled|bins] [--binsize 64] [--size 1024] [--algo auto|pixel|block] [--threads 0|1]]
 // '--threads 0' disables multithreading of the CPU rasterizer
@@ -44,6 +47,11 @@ int main(int argc, const char** argv)
   const int binSize = args.hasOption("--binsize") ? args.getOptionValue<int>("--binsize") : 64; // bins of TILED4x4_BINS and of the rasterizer
 
   std::shared_ptr<RasterBench> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreateRasterBench_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {

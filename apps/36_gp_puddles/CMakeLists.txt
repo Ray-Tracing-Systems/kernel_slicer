@@ -3,7 +3,11 @@ project (puddles)
 
 option(USE_VULKAN "Enable Vulkan implementation" ON)
 option(USE_ISPC   "Enable ISPC implementation (instead of Vulkan), run z_build_ispc.sh first" OFF)
+option(USE_CUDA   "Enable CUDA implementation (kslicer -shaderCC cuda)" OFF)
 set(APPS "${CMAKE_CURRENT_SOURCE_DIR}/..")
+if(USE_CUDA)
+  include(${APPS}/kslicer_cuda.cmake) # CUDA_MATH and USE_CUDA for all files, nvcc options
+endif()
 
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
 set(CMAKE_CXX_STANDARD 17)
@@ -42,3 +46,7 @@ add_subdirectory(${APPS}/RayTracing ${CMAKE_CURRENT_BINARY_DIR}/RayTracing) # af
 add_executable(testapp ${MAIN_SOURCE})
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC ${LIBS})
+if(USE_CUDA)
+  kslicer_add_cuda(testapp puddles_generated_cuda)
+  target_include_directories(testapp_cuda SYSTEM PUBLIC ${APPS}/LiteMath ${APPS}/LiteMath/external ${APPS}/LiteMathAux)
+endif()

@@ -46,12 +46,18 @@
 #include <algorithm>
 #include <stdexcept>
 
-#if defined(__HIPCC__)
+// The device part is compiled by nvcc/hipcc, but not in the OptiX programs (<name>_optix.cu includes the kernels header
+// for the types only, and CUB does not compile to OptiX IR).
+#if (defined(__CUDACC__) || defined(__HIPCC__)) && !defined(KSLICER_OPTIX_PROGRAMS)
+  #define KSLICER_RS_DEVICE
+#endif
+
+#if defined(KSLICER_RS_DEVICE) && defined(__HIPCC__)
   #include <hip/hip_runtime.h>
   #include <hipcub/hipcub.hpp>
   namespace kslicer_rs_cub = hipcub;
   #define KSLICER_RS_API(name) hip##name
-#elif defined(__CUDACC__)
+#elif defined(KSLICER_RS_DEVICE)
   #include <cuda_runtime.h>
   #include <cub/cub.cuh>
   namespace kslicer_rs_cub = cub;
@@ -179,7 +185,7 @@ namespace kslicer_rs
     return r | (g << 8) | (b << 16) | (a << 24);
   }
 
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if defined(KSLICER_RS_DEVICE)
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   // device: port of LiteRS::detail
   ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -996,5 +1002,5 @@ namespace kslicer_rs
       Check(KSLICER_RS_API(GetLastError)(), "RasterKernel");
     }
   }
-#endif // __CUDACC__ || __HIPCC__
+#endif // KSLICER_RS_DEVICE
 };

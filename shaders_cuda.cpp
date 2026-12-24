@@ -170,6 +170,16 @@ bool kslicer::CudaRewriter::VisitMemberExpr_Impl(clang::MemberExpr* expr)
   if(RewriteHashMapIteratorAccess(expr)) // 'it->first' ==> 'it->first()'
     return true;
 
+  // 'm_img[int2(x, y)].w': 'operator[]' of an Image2D member (non-const, through the UBO) returns a reference to the texel which
+  // has no fields, so its value is taken first: 'kslicer_cuda::texel(ubo->m_img[int2(x, y)]).w'
+  if(auto pIndex = clang::dyn_cast<clang::CXXOperatorCallExpr>(expr->getBase()->IgnoreParenImpCasts());
+     pIndex != nullptr && pIndex->getOperator() == clang::OO_Subscript && pIndex->getNumArgs() == 2 &&
+     pIndex->getArg(0)->getType().getCanonicalType().getAsString().find("Image2D<") != std::string::npos)
+  {
+    m_rewriter.InsertTextBefore(pIndex->getBeginLoc(), "kslicer_cuda::texel(");
+    m_rewriter.InsertTextAfterToken(pIndex->getEndLoc(), ")");
+  }
+
   if(m_kernelMode)
   {
     std::string originalText = kslicer::GetRangeSourceCode(expr->getSourceRange(), m_compiler);

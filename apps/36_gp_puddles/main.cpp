@@ -15,6 +15,9 @@ vk_utils::VulkanDeviceFeatures PuddleRender_Generated_ListRequiredDeviceFeatures
 #ifdef USE_ISPC
 std::shared_ptr<PuddleRender> CreatePuddleRender_ISPC();
 #endif
+#ifdef USE_CUDA
+std::shared_ptr<PuddleRender> CreatePuddleRender_Generated();
+#endif
 
 int main(int argc, const char** argv)
 {
@@ -33,6 +36,11 @@ int main(int argc, const char** argv)
   const std::string scenePath = args.getOptionValue<std::string>("--scene", "../resources/msu-graphics-group/scenes/01_simple_scenes/instanced_objects.xml");
 
   std::shared_ptr<PuddleRender> pImpl = nullptr;
+  #ifdef USE_CUDA
+  if(onGPU)
+    pImpl = CreatePuddleRender_Generated();
+  else
+  #endif
   #ifdef USE_VULKAN
   if(onGPU)
   {
