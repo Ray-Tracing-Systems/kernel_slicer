@@ -1,6 +1,8 @@
 // raster_test_cuda: the GPU rasterizer of the CUDA back end (templates_cuda/kslicer_cuda_raster.h) against the C++
 // reference LiteRS (raster.h) on random scenes: all targets and depth must be equal bit by bit.
-// usage: raster_test_cuda [--seed N] [--scenes N] [--big]
+// usage: raster_test_cuda [--seed N] [--scenes N] [--big] [--overlap] [--repeat N]
+// --overlap: many overlapping triangles with blending and without depth test (the result depends on the order of
+// triangles in every pixel); --repeat N: renders every scene N times on GPU, every image must be equal to the reference
 #include "scene.h"
 #include "raster.h"
 #include <cstdio>
@@ -128,10 +130,36 @@ static void AddTriangle(Gen& g, TestScene& s, int a_kind)
   }
 }
 
-static TestScene MakeScene(uint32_t a_seed, bool a_big)
+/// 1-3 draws of 100k-1M medium and large triangles over a small image, blending ALPHA or ADD, no depth test
+static TestScene MakeOverlapScene(Gen& g)
+{
+  TestScene s;
+  s.width  = g.I(16, 256);
+  s.height = g.I(16, 256);
+  const int draws = g.I(1, 3);
+  for(int d = 0; d < draws; d++)
+  {
+    TestDraw draw = {};
+    draw.first = uint32_t(s.pos.size()/3);
+    draw.count = uint32_t(g.I(100000, 1000000));
+    for(uint32_t t = 0; t < draw.count; t++)
+      AddTriangle(g, s, g.I(0, 3) == 0 ? 2 : 1);
+    draw.cullMode     = 0;
+    draw.blendMode    = uint32_t(g.I(1, 2));
+    draw.depthOnly    = false;
+    draw.viewport[0] = 0.0f; draw.viewport[1] = 0.0f; draw.viewport[2] = float(s.width); draw.viewport[3] = float(s.height);
+    draw.viewport[4] = 0.0f; draw.viewport[5] = 1.0f;
+    s.draws.push_back(draw);
+  }
+  return s;
+}
+
+static TestScene MakeScene(uint32_t a_seed, bool a_big, bool a_overlap)
 {
   Gen g;
   g.rnd.seed(a_seed);
+  if(a_overlap)
+    return MakeOverlapScene(g);
   TestScene s;
   s.width  = g.I(1, 4) == 1 ? g.I(1, 40) : g.I(100, 700);
   s.height = g.I(1, 4) == 1 ? g.I(1, 40) : g.I(100, 500);
@@ -198,50 +226,58 @@ static size_t CountDiff(const std::vector<T>& a, const std::vector<T>& b, int a_
 int main(int argc, const char** argv)
 {
   uint32_t seed = 1, scenes = 200;
-  bool big = false;
+  uint32_t repeat = 1;
+  bool big = false, overlap = false;
   for(int i = 1; i < argc; i++)
   {
     const std::string a = argv[i];
     if(a == "--seed" && i + 1 < argc)   seed   = uint32_t(std::stoul(argv[++i]));
     if(a == "--scenes" && i + 1 < argc) scenes = uint32_t(std::stoul(argv[++i]));
     if(a == "--big")                    big    = true;
+    if(a == "--overlap")                overlap = true;
+    if(a == "--repeat" && i + 1 < argc) repeat = uint32_t(std::stoul(argv[++i]));
   }
 
   int failed = 0;
   double msCPU = 0.0, msGPU = 0.0;
   for(uint32_t sc = 0; sc < scenes; sc++)
   {
-    const TestScene scene = MakeScene(seed + sc, big);
-    TestImages ref, gpu;
+    const TestScene scene = MakeScene(seed + sc, big, overlap);
+    TestImages ref;
     auto t0 = std::chrono::high_resolution_clock::now();
     RenderCPU(scene, ref);
     auto t1 = std::chrono::high_resolution_clock::now();
-    RenderGPU(scene, gpu);
-    auto t2 = std::chrono::high_resolution_clock::now();
     msCPU += std::chrono::duration<double, std::milli>(t1 - t0).count();
-    msGPU += std::chrono::duration<double, std::milli>(t2 - t1).count();
-
-    int x[4], y[4];
-    const size_t dc = CountDiff(ref.color,  gpu.color,  scene.width, x[0], y[0]);
-    const size_t di = CountDiff(ref.id,     gpu.id,     scene.width, x[1], y[1]);
-    const size_t d8 = CountDiff(ref.color8, gpu.color8, scene.width, x[2], y[2]);
-    const size_t dz = CountDiff(ref.depth,  gpu.depth,  scene.width, x[3], y[3]);
-    size_t tris = 0;
-    for(const auto& d : scene.draws)
-      tris += d.count;
-    if(dc + di + d8 + dz != 0)
+    for(uint32_t run = 0; run < repeat; run++)
     {
-      failed++;
-      std::printf("scene %u (seed %u, %dx%d, %zu draws, %zu triangles): different pixels color %zu, id %zu, rgba8 %zu, depth %zu; first at (%d,%d) (%d,%d) (%d,%d) (%d,%d)\n",
-                  sc, seed + sc, scene.width, scene.height, scene.draws.size(), tris, dc, di, d8, dz, x[0], y[0], x[1], y[1], x[2], y[2], x[3], y[3]);
-      if(di != 0)
+      TestImages gpu;
+      auto t2 = std::chrono::high_resolution_clock::now();
+      RenderGPU(scene, gpu);
+      auto t3 = std::chrono::high_resolution_clock::now();
+      msGPU += std::chrono::duration<double, std::milli>(t3 - t2).count();
+
+      int x[4], y[4];
+      const size_t dc = CountDiff(ref.color,  gpu.color,  scene.width, x[0], y[0]);
+      const size_t di = CountDiff(ref.id,     gpu.id,     scene.width, x[1], y[1]);
+      const size_t d8 = CountDiff(ref.color8, gpu.color8, scene.width, x[2], y[2]);
+      const size_t dz = CountDiff(ref.depth,  gpu.depth,  scene.width, x[3], y[3]);
+      size_t tris = 0;
+      for(const auto& d : scene.draws)
+        tris += d.count;
+      if(dc + di + d8 + dz != 0)
       {
-        const size_t i = size_t(y[1])*size_t(scene.width) + size_t(x[1]);
-        std::printf("  id at (%d,%d): cpu (%u %08x %08x %u), gpu (%u %08x %08x %u)\n", x[1], y[1], ref.id[i].x, ref.id[i].y, ref.id[i].z, ref.id[i].w,
-                    gpu.id[i].x, gpu.id[i].y, gpu.id[i].z, gpu.id[i].w);
+        failed++;
+        std::printf("scene %u (seed %u, run %u, %dx%d, %zu draws, %zu triangles): different pixels color %zu, id %zu, rgba8 %zu, depth %zu; first at (%d,%d) (%d,%d) (%d,%d) (%d,%d)\n",
+                    sc, seed + sc, run, scene.width, scene.height, scene.draws.size(), tris, dc, di, d8, dz, x[0], y[0], x[1], y[1], x[2], y[2], x[3], y[3]);
+        if(di != 0)
+        {
+          const size_t i = size_t(y[1])*size_t(scene.width) + size_t(x[1]);
+          std::printf("  id at (%d,%d): cpu (%u %08x %08x %u), gpu (%u %08x %08x %u)\n", x[1], y[1], ref.id[i].x, ref.id[i].y, ref.id[i].z, ref.id[i].w,
+                      gpu.id[i].x, gpu.id[i].y, gpu.id[i].z, gpu.id[i].w);
+        }
       }
     }
   }
-  std::printf("%u scenes, %d failed; time: C++ %.1f ms, GPU %.1f ms (including copies)\n", scenes, failed, msCPU, msGPU);
+  std::printf("%u scenes x %u runs, %d failed; time: C++ %.1f ms, GPU %.1f ms (including copies)\n", scenes, repeat, failed, msCPU, msGPU);
   return failed == 0 ? 0 : 1;
 }
