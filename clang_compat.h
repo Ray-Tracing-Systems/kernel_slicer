@@ -23,6 +23,26 @@ namespace kslicer
 #endif
     return a_decl->getTypeForDecl();
   }
+
+  /// Replacement for clang::ASTContext::getRecordType(), removed in Clang 22.
+  inline clang::QualType GetRecordType(const clang::ASTContext& a_astContext, const clang::RecordDecl* a_record)
+  {
+#ifdef KSLICER_USE_LLVM22
+    return a_astContext.getCanonicalTagType(a_record);
+#else
+    return a_astContext.getRecordType(a_record);
+#endif
+  }
+
+  /// Replacement for clang::FunctionDecl::isPure(), renamed to isPureVirtual() in Clang 18.
+  inline bool IsPureVirtual(const clang::FunctionDecl* a_func)
+  {
+#ifdef KSLICER_USE_LLVM22
+    return a_func->isPureVirtual();
+#else
+    return a_func->isPure();
+#endif
+  }
 }
 
 #endif

@@ -511,7 +511,7 @@ nlohmann::json kslicer::GetHierarchiesCUDA(const clang::CompilerInstance& a_comp
       fj["Name"]    = vf.second.name;
       fj["RetType"] = pMethod->getReturnType().getAsString(policy);
       fj["IsConst"] = pMethod->isConst();
-      fj["IsPure"]  = pMethod->isPure();
+      fj["IsPure"]  = kslicer::IsPureVirtual(pMethod);
       fj["Params"]  = std::vector<nlohmann::json>();
       for(const auto* pParam : pMethod->parameters())
       {

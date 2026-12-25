@@ -668,9 +668,9 @@ nlohmann::json kslicer::PrepareJsonForAllCPP(const MainClassInfo& a_classInfo, c
   if(a_classInfo.composImplASTNode != nullptr && !IsVisibleFromMainClassHeader(a_classInfo.composImplASTNode, a_classInfo, compiler))
   {
     const clang::SourceManager& sm = compiler.getSourceManager();
-    const auto* pFile = sm.getFileEntryForID(sm.getFileID(sm.getExpansionLoc(a_classInfo.composImplASTNode->getLocation())));
-    if(pFile != nullptr)
-      data["PrefixDataInclude"] = std::filesystem::path(pFile->getName().str()).filename().u8string(); // its folder is in include paths of CrossRT
+    const auto fileRef = sm.getFileEntryRefForID(sm.getFileID(sm.getExpansionLoc(a_classInfo.composImplASTNode->getLocation())));
+    if(fileRef)
+      data["PrefixDataInclude"] = std::filesystem::path(fileRef->getName().str()).filename().u8string(); // its folder is in include paths of CrossRT
   }
   data["ShaderFolderPrefix"] = a_classInfo.shaderFolderPrefix;
 

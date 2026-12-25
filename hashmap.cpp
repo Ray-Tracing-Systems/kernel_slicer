@@ -280,7 +280,7 @@ std::vector<kslicer::StructPad> kslicer::GetStructPadding(const clang::RecordDec
   std::vector<kslicer::StructPad> pads;
   if(a_record == nullptr || a_record->getDefinition() == nullptr || a_record->isDependentType() || a_record->isInvalidDecl())
     return pads;
-  const clang::QualType qt = a_astContext.getRecordType(a_record->getDefinition());
+  const clang::QualType qt = kslicer::GetRecordType(a_astContext, a_record->getDefinition());
   if(ShaderVectors().count(kslicer::CleanTypeName(qt.getCanonicalType().getAsString())) != 0 ||
      ShaderMatrices().count(kslicer::CleanTypeName(qt.getCanonicalType().getAsString())) != 0)
     return pads;
