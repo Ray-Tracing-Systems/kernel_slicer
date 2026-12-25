@@ -40,7 +40,8 @@ The three columns are:
 2. build: shaders were compiled and the generated host code was built by cmake;
 3. comparison: CPU and GPU outputs (`zout_*cpu*` and `zout_*gpu*` json and bmp files) are equal.
 
-`OK`, `WARN` (small difference or nothing to compare), `FAIL`, `SKIP` (compiler or resources are missing)
+`OK`, `WARN` (small difference or nothing to compare), `FAIL`, `SKIP` (compiler or resources are missing, or the GPU lacks a required Vulkan
+extension or feature: the sample failed with `ERROR_EXTENSION_NOT_PRESENT` or `ERROR_FEATURE_NOT_PRESENT`)
 or `--` (stage was not executed).
 
 ## Tests and test applications

@@ -63,7 +63,8 @@ void ImageFormats::kernel2D_Tint(int a_width, int a_height, Image2D<float4>& a_o
     for(int x = 0; x < a_width; x++)
     {
       const float2 uv = float2((float(x) + 0.5f)/float(a_width), (float(y) + 0.5f)/float(a_height));
-      a_out[int2(x, y)] = m_rgba.sample(m_nearest, uv)*0.5f + float4(m_gray.sample(m_nearest, uv).x);
+      const float2 uvT = uv*0.75f + float2(0.1f, 0.05f); // no pixel falls on a texel boundary of the small texture
+      a_out[int2(x, y)] = m_rgba.sample(m_nearest, uvT)*0.5f + float4(m_gray.sample(m_nearest, uv).x);
     }
   }
 }

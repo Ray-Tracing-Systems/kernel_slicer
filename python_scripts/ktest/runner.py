@@ -30,6 +30,8 @@ CMAKE_FLAGS = {
 }
 GPU_FLAG = {'slang': '--gpu', 'glsl': '--gpu', 'ispc': '--ispc', 'cuda': '--gpu'}
 GPU_TAG  = {'slang': 'gpu', 'glsl': 'gpu', 'ispc': 'ispc', 'cuda': 'gpu'}
+# messages of vk_utils when the device lacks an extension or a feature required by a sample (e.g. hardware float atomics)
+UNSUPPORTED_DEVICE_ERRORS = ('ERROR_EXTENSION_NOT_PRESENT', 'ERROR_FEATURE_NOT_PRESENT')
 REQUIRED_TOOL = {'ispc': 'ispc', 'cuda': 'nvcc'}
 
 
@@ -255,8 +257,9 @@ def run_and_compare(run, ctx, log, state):
     _remove_outputs(folder, gpu_only=True)
     with ctx.gpu_sem:
         rc, out = _execute(base + [GPU_FLAG[run.backend]], folder, log, ctx.timeout)
-        if 'ERROR_EXTENSION_NOT_PRESENT' in out:
-            log.write('VK_ERROR_EXTENSION_NOT_PRESENT')
+        missing_caps = [e for e in UNSUPPORTED_DEVICE_ERRORS if e in out]
+        if rc != 0 and missing_caps:   # the device does not support what the sample needs: not a bug of kslicer
+            run.messages.append(f'device does not support required extension or feature: VK_{missing_caps[0]}')
             return SKIP
     if rc != 0:
         run.messages.append(f'GPU run: exit code {rc}')
@@ -299,7 +302,7 @@ def execute_run(run, ctx, state):
     with ctx.print_lock:
         ctx.done += 1
         line = f'{ctx.done:>4}/{ctx.total} ' + status_line(run, ctx.color) + f'  ({run.seconds:.1f} s)'
-        if (FAIL in run.status or run.status[0] == SKIP or ctx.verbose) and run.messages:
+        if (FAIL in run.status or SKIP in run.status or ctx.verbose) and run.messages:
             shown = run.messages if ctx.verbose else run.messages[:1]
             line += ''.join('\n            ' + m for m in shown)
         print(line, flush=True)
