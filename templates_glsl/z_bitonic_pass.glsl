@@ -19,6 +19,8 @@ layout( push_constant ) uniform kernelIntArgs
 void main()
 {
   const int j = int(gl_GlobalInvocationID[0]); 
+  if(j >= kgenArgs.iNumElementsX/2) // one thread per pair of elements
+    return;
 
   const int r     = 1 << (kgenArgs.passOfStage);
   const int lmask = r - 1;

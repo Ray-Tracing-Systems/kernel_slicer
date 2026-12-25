@@ -61,7 +61,7 @@ GeForce RTX 4090 (CUDA 12.9), 2026-12-24; every test and sample has a `cuda` var
 | `persistent_rays` | Persistent rays in RTV megakernels (`-persistent 1`) | 🧪 | 🧪 | ❌²¹ | ❔ | — ⁰ |
 | `indirect_dispatch` | Dispatch size computed on GPU (loop bound is a class member) | ✅ | ✅ | ✅ | ✅ | 059, 057 |
 | `reorder_loops` | `-reorderLoops YX` for 2D kernels | ✅ | ✅ | ✅ | ✅ | 059, app 05, app 24 |
-| `subgroups` | Subgroup operations in reductions (`-enableSubgroup`) | ✅ | ✅ | ✅ | ❔ | app 04, 055 |
+| `subgroups` | Subgroup operations in reductions (`-enableSubgroup`), any subgroup size (also smaller than 32: llvmpipe, Intel) | ✅ | ✅ | ✅ | ❔ | app 04, 055, 102 |
 | `timestamps` | GPU time of kernels, `GetExecutionTime` (`-timestamps 1`) | ✅ | ✅ | ✅ | ❔ | app 05, app 28 |
 | `setters` | Setter functions that pass GPU objects to the class (`[[kslicer::setter]]`). **Deprecated** (2026-12-22): not supported on any back end and will be removed together with its tests; until then Slang and GLSL still generate it | ❌ | ❌ | ❌ | ❌ | 004, 005 |
 | `composition` | Main class with composed classes (`composClasses`) | ✅ | ✅ | ✅ | ✅ | 018, 019 |

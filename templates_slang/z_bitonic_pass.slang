@@ -17,6 +17,8 @@ struct KernelArgs
 void main(uint3 a_globalTID: SV_DispatchThreadID, uniform KernelArgs kgenArgs)
 {
   const int j = int(a_globalTID[0]); 
+  if(j >= kgenArgs.iNumElementsX/2) // one thread per pair of elements
+    return;
 
   const int r     = 1 << (kgenArgs.passOfStage);
   const int lmask = r - 1;

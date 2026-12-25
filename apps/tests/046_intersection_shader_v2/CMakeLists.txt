@@ -24,7 +24,6 @@ include_directories("../../vkutils"
                     "../../RayTracing"
                     "../..")
                     
-link_directories("../../volk")
 
 add_compile_definitions(USE_VOLK)
 
@@ -77,7 +76,8 @@ endif()
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC CrossRT)
 if(USE_VULKAN)
-  target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} volk dl)
+  add_subdirectory(../../volk ${CMAKE_CURRENT_BINARY_DIR}/volk) # built here: a clean checkout has no prebuilt libvolk
+  target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} volk::volk dl)
 endif()
 if(OpenMP_CXX_FOUND)
   target_link_libraries(testapp PUBLIC OpenMP::OpenMP_CXX)

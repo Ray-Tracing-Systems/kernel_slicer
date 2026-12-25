@@ -24,7 +24,6 @@ include_directories("../../vkutils"
                     "../../utils"
                     "../..")
                     
-link_directories("../../volk")
 #find_package(embree 3.0 REQUIRED)
 #uncomment this to detect broken memory problems via gcc sanitizers
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fsanitize-address-use-after-scope -fno-omit-frame-pointer -fsanitize=leak -fsanitize=undefined -fsanitize=bounds-strict")
@@ -74,5 +73,6 @@ endif()
 set_target_properties(testapp PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 target_link_libraries(testapp LINK_PUBLIC CrossRT OpenMP::OpenMP_CXX) 
 if(USE_VULKAN)
-  target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} volk dl)
+  add_subdirectory(../../volk ${CMAKE_CURRENT_BINARY_DIR}/volk) # built here: a clean checkout has no prebuilt libvolk
+  target_link_libraries(testapp LINK_PUBLIC ${Vulkan_LIBRARY} volk::volk dl)
 endif()

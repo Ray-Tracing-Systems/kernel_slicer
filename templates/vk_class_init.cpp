@@ -2227,7 +2227,9 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortSimpleCmd
   for (size_t temp = a_size; temp > 2; temp >>= 1)
     numStages++;
 
-  const size_t blockSizeX = 256;
+  // every thread processes one pair of elements: a_size/2 threads for all pipelines
+  const size_t passGroupSize   = 256; // work group size of the pass pipeline
+  const size_t passGroupsCount = (a_size/2 + passGroupSize - 1) / passGroupSize;
   struct KernelArgsPC
   {
     int iNumElementsX;
@@ -2249,7 +2251,7 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortSimpleCmd
       pcData.passOfStage   = passOfStage;
       pcData.invertModeOn  = 1;
       vkCmdPushConstants(a_cmdBuffer, bitonicPassLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(KernelArgsPC), &pcData);
-      vkCmdDispatch(a_cmdBuffer, (a_size + blockSizeX - 1) / blockSizeX, 1, 1);
+      vkCmdDispatch(a_cmdBuffer, passGroupsCount, 1, 1);
       vkCmdPipelineBarrier(a_cmdBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
     }
   }
@@ -2263,7 +2265,7 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortSimpleCmd
     pcData.passOfStage   = passOfStage;
     pcData.invertModeOn  = 0;
     vkCmdPushConstants(a_cmdBuffer, bitonicPassLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(KernelArgsPC), &pcData);
-    vkCmdDispatch(a_cmdBuffer, (a_size + blockSizeX - 1) / blockSizeX, 1, 1);
+    vkCmdDispatch(a_cmdBuffer, passGroupsCount, 1, 1);
     vkCmdPipelineBarrier(a_cmdBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
   }
 }
@@ -2282,7 +2284,9 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortCmd(VkCom
   for (size_t temp = a_size; temp > 2; temp >>= 1)
     numStages++;
 
-  const size_t blockSizeX = 256;
+  // every thread processes one pair of elements: a_size/2 threads for all pipelines
+  const size_t passGroupSize   = 256; // work group size of the pass pipeline
+  const size_t passGroupsCount = (a_size/2 + passGroupSize - 1) / passGroupSize;
   struct KernelArgsPC
   {
     int iNumElementsX;
@@ -2299,21 +2303,25 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortCmd(VkCom
 
     for (int passOfStage = stage; passOfStage >= 0; passOfStage--)
     {
-      bool stopNow = false;
+      bool   stopNow     = false;
+      size_t groupsCount = passGroupsCount;
 
-      if (passOfStage > 0 && passOfStage <= 10 && a_maxWorkGroupSize >= 1024)
+      if (passOfStage > 0 && passOfStage <= 10 && a_maxWorkGroupSize >= 1024 && a_size >= 2048)
       {
         vkCmdBindPipeline(a_cmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bitonic2048Pipeline);
+        groupsCount = a_size / 2048; // a block of 2048 elements in shared memory per work group
         stopNow = true;
       }
-      else if (passOfStage > 0 && passOfStage <= 9 && a_maxWorkGroupSize >= 512)
+      else if (passOfStage > 0 && passOfStage <= 9 && a_maxWorkGroupSize >= 512 && a_size >= 1024)
       {
         vkCmdBindPipeline(a_cmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bitonic1024Pipeline);
+        groupsCount = a_size / 1024; // a block of 1024 elements in shared memory per work group
         stopNow = true;
       }
-      else if (passOfStage > 0 && passOfStage <= 8 && a_maxWorkGroupSize >= 256)
+      else if (passOfStage > 0 && passOfStage <= 8 && a_maxWorkGroupSize >= 256 && a_size >= 512)
       {
         vkCmdBindPipeline(a_cmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bitonic512Pipeline);
+        groupsCount = a_size / 512; // a block of 512 elements in shared memory per work group
         stopNow = true;
       }
 
@@ -2322,7 +2330,7 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortCmd(VkCom
       pcData.passOfStage   = passOfStage;
       pcData.invertModeOn  = 1;
       vkCmdPushConstants(a_cmdBuffer, bitonicPassLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(KernelArgsPC), &pcData);
-      vkCmdDispatch(a_cmdBuffer, (a_size + blockSizeX - 1) / blockSizeX, 1, 1);
+      vkCmdDispatch(a_cmdBuffer, groupsCount, 1, 1);
       vkCmdPipelineBarrier(a_cmdBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
 
       if(stopNow)
@@ -2336,21 +2344,25 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortCmd(VkCom
   //
   for(int passOfStage = numStages; passOfStage >= 0; passOfStage--)
   {
-    bool stopNow = false;
+    bool   stopNow     = false;
+    size_t groupsCount = passGroupsCount;
 
-    if (passOfStage > 0 && passOfStage <= 10 && a_maxWorkGroupSize >= 1024)
+    if (passOfStage > 0 && passOfStage <= 10 && a_maxWorkGroupSize >= 1024 && a_size >= 2048)
     {
       vkCmdBindPipeline(a_cmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bitonic2048Pipeline);
+      groupsCount = a_size / 2048; // a block of 2048 elements in shared memory per work group
       stopNow = true;
     }
-    else if (passOfStage > 0 && passOfStage <= 9 && a_maxWorkGroupSize >= 512)
+    else if (passOfStage > 0 && passOfStage <= 9 && a_maxWorkGroupSize >= 512 && a_size >= 1024)
     {
       vkCmdBindPipeline(a_cmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bitonic1024Pipeline);
+      groupsCount = a_size / 1024; // a block of 1024 elements in shared memory per work group
       stopNow = true;
     }
-    else if (passOfStage > 0 && passOfStage <= 8 && a_maxWorkGroupSize >= 256)
+    else if (passOfStage > 0 && passOfStage <= 8 && a_maxWorkGroupSize >= 256 && a_size >= 512)
     {
       vkCmdBindPipeline(a_cmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bitonic512Pipeline);
+      groupsCount = a_size / 512; // a block of 512 elements in shared memory per work group
       stopNow = true;
     }
 
@@ -2359,7 +2371,7 @@ void {{MainClassName}}{{MainClassSuffix}}::BitonicSortData::BitonicSortCmd(VkCom
     pcData.passOfStage   = passOfStage;
     pcData.invertModeOn  = 0;
     vkCmdPushConstants(a_cmdBuffer, bitonicPassLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(KernelArgsPC), &pcData);
-    vkCmdDispatch(a_cmdBuffer, (a_size + blockSizeX - 1) / blockSizeX, 1, 1);
+    vkCmdDispatch(a_cmdBuffer, groupsCount, 1, 1);
     vkCmdPipelineBarrier(a_cmdBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
 
     if(stopNow)

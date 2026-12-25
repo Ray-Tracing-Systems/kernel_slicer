@@ -27,24 +27,54 @@
   GroupMemoryBarrierWithGroupSync();
   {% endfor %}                                      {# /* end of common reduction via shared memory */ #}
   {% if Kernel.UseSubGroups  %}                     {# /* begin put subgroup */ #}
-  if(localId < {{Kernel.WarpSize}})
+  if(localId < {{Kernel.WarpSize}}) // the first lane of every subgroup stores its result: subgroups may be smaller than {{Kernel.WarpSize}}
   {
     {% for redvar in Kernel.SubjToRed %}
     {% if redvar.BinFuncForm %}
-    {{redvar.Name}}Shared[0] = {{redvar.SubgroupOp}}({{redvar.Op2}}({{redvar.Name}}Shared[localId], {{redvar.Name}}Shared[localId + {{Kernel.WarpSize}}]) );
+    const {{redvar.Type}} {{redvar.Name}}Sg = {{redvar.SubgroupOp}}({{redvar.Op2}}({{redvar.Name}}Shared[localId], {{redvar.Name}}Shared[localId + {{Kernel.WarpSize}}]));
     {% else %}
-    {{redvar.Name}}Shared[0] = {{redvar.SubgroupOp}}({{redvar.Name}}Shared[localId] {{redvar.Op2}} {{redvar.Name}}Shared[localId + {{Kernel.WarpSize}}] );
+    const {{redvar.Type}} {{redvar.Name}}Sg = {{redvar.SubgroupOp}}({{redvar.Name}}Shared[localId] {{redvar.Op2}} {{redvar.Name}}Shared[localId + {{Kernel.WarpSize}}]);
     {% endif %}
-    {% endfor %}                                      {# /* end put subgroup here */ #}
-    {% for redvar in Kernel.ArrsToRed %}              {# /* begin put subgroup */ #}
-    {% for index in range(redvar.ArraySize) %}        {# /* begin put subgroup */ #}
+    if(WaveIsFirstLane())
+      {{redvar.Name}}Shared[localId] = {{redvar.Name}}Sg;
+    {% endfor %}
+    {% for redvar in Kernel.ArrsToRed %}
+    {% for index in range(redvar.ArraySize) %}
     {% if redvar.BinFuncForm %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Op2}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}]) );
+    const {{redvar.Type}} {{redvar.Name}}Sg{{loop.index}} = {{redvar.SubgroupOp}}({{redvar.Op2}}({{redvar.Name}}Shared[{{loop.index}}][localId], {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}]));
     {% else %}
-    {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.SubgroupOp}}( {{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op2}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}] );
+    const {{redvar.Type}} {{redvar.Name}}Sg{{loop.index}} = {{redvar.SubgroupOp}}({{redvar.Name}}Shared[{{loop.index}}][localId] {{redvar.Op2}} {{redvar.Name}}Shared[{{loop.index}}][localId + {{Kernel.WarpSize}}]);
     {% endif %}
-    {% endfor %}                                      {# /* end put subgroup here */ #}
-    {% endfor %}                                      {# /* end put subgroup here */ #}
+    if(WaveIsFirstLane())
+      {{redvar.Name}}Shared[{{loop.index}}][localId] = {{redvar.Name}}Sg{{loop.index}};
+    {% endfor %}
+    {% endfor %}
+  }
+  if(WaveGetLaneCount() < {{Kernel.WarpSize}}) // the same for all threads of a work group
+  {
+    GroupMemoryBarrierWithGroupSync();
+    if(localId == 0)
+    {
+      for(uint i = WaveGetLaneCount(); i < {{Kernel.WarpSize}}; i += WaveGetLaneCount())
+      {
+        {% for redvar in Kernel.SubjToRed %}
+        {% if redvar.BinFuncForm %}
+        {{redvar.Name}}Shared[0] = {{redvar.Op}}({{redvar.Name}}Shared[0], {{redvar.Name}}Shared[i]);
+        {% else %}
+        {{redvar.Name}}Shared[0] {{redvar.Op}} {{redvar.Name}}Shared[i];
+        {% endif %}
+        {% endfor %}
+        {% for redvar in Kernel.ArrsToRed %}
+        {% for index in range(redvar.ArraySize) %}
+        {% if redvar.BinFuncForm %}
+        {{redvar.Name}}Shared[{{loop.index}}][0] = {{redvar.Op}}({{redvar.Name}}Shared[{{loop.index}}][0], {{redvar.Name}}Shared[{{loop.index}}][i]);
+        {% else %}
+        {{redvar.Name}}Shared[{{loop.index}}][0] {{redvar.Op}} {{redvar.Name}}Shared[{{loop.index}}][i];
+        {% endif %}
+        {% endfor %}
+        {% endfor %}
+      }
+    }
   }
   {% else %}
   {% for offset in Kernel.RedLoop2 %} 
