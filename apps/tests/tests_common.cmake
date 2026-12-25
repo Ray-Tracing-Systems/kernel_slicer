@@ -266,6 +266,14 @@ function(add_kslicer_test exe_name)
         ${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/lib_win64
         ${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing/lib
     )
+    # tests_common and CrossRT are linked by name from tests_common/build. CMake adds dependencies of such a library from
+    # the cache entry <name>_LIB_DEPENDS: a build folder configured earlier with add_subdirectory(RayTracing) keeps
+    # CrossRT_LIB_DEPENDS=CrossRT_embree, then -lCrossRT_embree breaks linking. Real targets do not use these entries.
+    foreach(lib tests_common CrossRT)
+        if(NOT TARGET ${lib})
+            unset(${lib}_LIB_DEPENDS CACHE)
+        endif()
+    endforeach()
     target_link_libraries(${exe_name} PRIVATE tests_common CrossRT tests_common embree3)
 
     add_custom_command(
