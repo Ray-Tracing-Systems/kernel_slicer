@@ -1,6 +1,8 @@
 {
     "mainClass": "StructLayouts",
-    "options": {},
+    "options": {
+        "-new_rawname": "1"
+    },
     "source": ["test_class.cpp"],
     "includeProcess": [],
     "includeIgnore": ["../../LiteMath", "../../LiteMathAux"],

@@ -9,7 +9,7 @@
 
 #ifdef USE_VULKAN
 #include "vk_context.h"
-#include "test_class_generated.h"
+#include "PolygonModesRender_generated.h"
 std::shared_ptr<PolygonModesRender> CreatePolygonModesRender_Generated(vk_utils::VulkanContext a_ctx, size_t a_maxThreadsGenerated);
 vk_utils::VulkanDeviceFeatures PolygonModesRender_Generated_ListRequiredDeviceFeatures();
 #endif
