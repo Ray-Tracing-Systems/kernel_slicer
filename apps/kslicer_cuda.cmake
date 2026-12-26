@@ -20,14 +20,49 @@ include_guard(DIRECTORY)
 
 # must be set before enable_language(CUDA); 'all' does not compile CCCL headers of CUDA 12.9;
 # pass -DCMAKE_CUDA_ARCHITECTURES=... to build for other GPUs. Without a GPU (CI) 'native' is not possible: Turing and newer
+# if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+#   execute_process(COMMAND nvidia-smi -L RESULT_VARIABLE KSLICER_NO_GPU OUTPUT_QUIET ERROR_QUIET)
+#   if(KSLICER_NO_GPU EQUAL 0)
+#     set(CMAKE_CUDA_ARCHITECTURES native)
+#   else()
+#     set(CMAKE_CUDA_ARCHITECTURES 75-virtual)
+#   endif()
+# endif()
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  execute_process(COMMAND nvidia-smi -L RESULT_VARIABLE KSLICER_NO_GPU OUTPUT_QUIET ERROR_QUIET)
-  if(KSLICER_NO_GPU EQUAL 0)
-    set(CMAKE_CUDA_ARCHITECTURES native)
-  else()
-    set(CMAKE_CUDA_ARCHITECTURES 75-virtual)
-  endif()
+
+    execute_process(
+        COMMAND nvidia-smi --query-gpu=compute_cap --format=csv,noheader
+        RESULT_VARIABLE NVIDIA_SMI_RESULT
+        OUTPUT_VARIABLE NVIDIA_SMI_OUTPUT
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+
+    if(NVIDIA_SMI_RESULT EQUAL 0 AND NOT NVIDIA_SMI_OUTPUT STREQUAL "")
+
+        # Convert compute capabilities (e.g. 8.6) to CMake architectures (86).
+        string(REGEX REPLACE "[ \t\r\n]" "" NVIDIA_SMI_OUTPUT "${NVIDIA_SMI_OUTPUT}")
+        string(REGEX REPLACE "\\." "" NVIDIA_SMI_OUTPUT "${NVIDIA_SMI_OUTPUT}")
+        string(REPLACE "\n" ";" NVIDIA_SMI_OUTPUT "${NVIDIA_SMI_OUTPUT}")
+
+        # Remove duplicate architectures (multiple GPUs).
+        list(REMOVE_DUPLICATES NVIDIA_SMI_OUTPUT)
+
+        set(CMAKE_CUDA_ARCHITECTURES "${NVIDIA_SMI_OUTPUT}")
+
+        message(STATUS "Detected CUDA architectures: ${CMAKE_CUDA_ARCHITECTURES}")
+
+    else()
+
+        # Fallback when NVIDIA GPU or nvidia-smi is unavailable.
+        set(CMAKE_CUDA_ARCHITECTURES 75-virtual)
+
+        message(STATUS "No NVIDIA GPU detected. Using CUDA architecture 75-virtual")
+
+    endif()
+
 endif()
+
 enable_language(CUDA)
 find_package(CUDAToolkit REQUIRED)
 set(CMAKE_CUDA_STANDARD 17)
