@@ -173,3 +173,9 @@ apps/**/*_kernels.h
 apps/**/*_kernels.o
 apps/**/z_build_ispc.sh
 apps/**/z_build_ispc.bat
+apps/**/z_lines*.bmp
+
+
+apps/**/kslicer_cuda_rt.h
+apps/**/kslicer_cuda_rt.cu
+apps/**/kslicer_cuda_raster.h
