@@ -30,7 +30,12 @@ jobs:
           Start-Process -FilePath .\cuda_installer.exe -ArgumentList "-s nvcc_13.5 cudart_13.5 cccl_13.5" -Wait -NoNewWindow
           echo "1: " $env:CUDA_PATH
           dir "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
+          "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append "$cudaPath\bin" | Out-File $env:GITHUB_PATH -Append & "$cudaPath\bin\nvcc.exe" --version
+          "$cudaPath\bin\nvcc.exe" --version
           nvcc --version
+      - name: Check
+        run: nvcc -version
 
       # - name: Install llvm
       #   if: runner.os == 'Windows'
