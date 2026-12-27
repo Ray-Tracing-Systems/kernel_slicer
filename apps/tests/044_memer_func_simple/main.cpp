@@ -18,7 +18,7 @@ std::shared_ptr<SimpleTest> CreateSimpleTest_Generated(vk_utils::VulkanContext a
 #ifdef USE_ISPC
 std::shared_ptr<SimpleTest> CreateSimpleTest_ISPC();
 #endif
-#if defined(USE_CUDA) or defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP)
 std::shared_ptr<SimpleTest> CreateSimpleTest_Generated();
 #endif
 
@@ -39,10 +39,10 @@ int main(int argc, const char** argv)
 
   bool onGPU = args.hasOption("--gpu");
   bool onISPC = args.hasOption("--ispc");
-  #if defined(USE_VULKAN) or defined(USE_CUDA) or defined(USE_HIP)
+  #if defined(USE_VULKAN) || defined(USE_CUDA) || defined(USE_HIP)
   if(onGPU)
   {
-    #if defined(USE_CUDA) or defined(USE_HIP)
+    #if defined(USE_CUDA) || defined(USE_HIP)
     pImpl = CreateSimpleTest_Generated();
     #endif
     #ifdef USE_VULKAN

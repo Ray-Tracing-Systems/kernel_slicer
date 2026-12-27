@@ -17,7 +17,7 @@ vk_utils::VulkanDeviceFeatures ToneMapping_GPU_ListRequiredDeviceFeatures();
 #ifdef USE_ISPC
 std::shared_ptr<ToneMapping> CreateToneMapping_ISPC();
 #endif
-#if defined(USE_CUDA) or defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP)
 std::shared_ptr<ToneMapping> CreateToneMapping_CUDA();
 #endif
 #ifdef USE_WEBGPU
@@ -56,7 +56,7 @@ int main(int argc, const char** argv)
   
   if(onGPU)
   {
-    #if defined(USE_CUDA) or defined(USE_HIP)
+    #if defined(USE_CUDA) || defined(USE_HIP)
     pImpl = CreateToneMapping_CUDA();
     #endif
     #ifdef USE_VULKAN
