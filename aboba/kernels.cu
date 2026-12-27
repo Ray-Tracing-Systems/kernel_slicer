@@ -14,9 +14,19 @@ int main()
 
     cudaError_t err = cudaGetDeviceCount(&deviceCount);
 
+    if (err == cudaErrorNoDevice) {
+        printf("No device bro\n");
+        return 1;
+    }
+
+    if (err == cudaErrorInsufficientDriver) {
+        printf("No driver bro\n");
+        return 1;
+    }
+
     if (err != cudaSuccess)
     {
-        printf("CUDA error: %s\n", cudaGetErrorString(err));
+        printf("CUDA error: %d, %s\n", err, cudaGetErrorString(err));
         return 1;
     }
 
