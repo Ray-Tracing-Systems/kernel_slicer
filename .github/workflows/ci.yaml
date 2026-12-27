@@ -27,6 +27,7 @@ jobs:
         run: |
           curl -o cuda_network.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/network_installers/cuda_13.5.1_windows_x86_64_network.exe
           curl -o cuda_installer.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/local_installers/cuda_13.5.1_windows_x86_64.exe
+          dir
           cuda_installer.exe -s
           nvcc --version
           dir
