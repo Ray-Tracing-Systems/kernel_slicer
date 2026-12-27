@@ -450,6 +450,7 @@ namespace kslicer
       kslicer::uset<std::string>           uniformFuncs;   ///<! functions called from the code of the block (not of parallel loops), also indirectly
       bool enabled    = false;
       bool coopMatrix = false;                             ///<! LiteNN block functions with cooperative matrices ('-coop_matrix 1')
+      bool coopMatrixOld = false;                          ///<! deprecated: syntax of cooperative matrices of slang 2025.7-2025.8 ('-coop_matrix_old_syntax 1')
       std::string wgNames[3] = {"unknown", "unknown", "unknown"};
       std::string wgTypes[3] = {"uint", "uint", "uint"};
     };
@@ -2024,6 +2025,7 @@ namespace kslicer
     bool megakernelRTV      = false;
     bool megakernelPrePass  = false; ///<! '-megakernel 1': the first pass over RTV control functions is done as for wavefront, its code is not used
     bool coopMatrix         = false; ///<! '-coop_matrix 1': LiteNN block functions with cooperative matrices (VK_KHR_cooperative_matrix)
+    bool coopMatrixOld      = false; ///<! '-coop_matrix_old_syntax 1', deprecated: their syntax for slang 2025.7-2025.8 (Vulkan SDK 1.4.313)
     bool liteNNCoopVec      = true;  ///<! '-litenn_coopvec 0' disables: local float arrays used only by LiteNN functions become 'CoopVec<half, N>' in Slang
     bool cudaAsync          = false; ///<! '-cuda_async 1': CUDA code with streams ('<Func>Cmd(stream, ...)', graph capture); by default simple synchronous code
     bool persistentRTV      = false; // current implementation for persistent threads on done only for megakernels in RTV

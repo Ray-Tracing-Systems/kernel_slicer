@@ -560,7 +560,8 @@ void kslicer::MainClassInfo::ProcessBlockExpansionKernel(KernelInfo& a_kernel, c
   std::cout << "  BlockExpansion: " << a_kernel.name.c_str() << std::endl;
   
   a_kernel.be = ExtractBlocks(kernelBody2, a_compiler);
-  a_kernel.be.coopMatrix = this->coopMatrix;
+  a_kernel.be.coopMatrix    = this->coopMatrix;
+  a_kernel.be.coopMatrixOld = this->coopMatrixOld;
 
   if(FindBlockFunction(kernelBody2) != nullptr)            // LiteNN block functions: fp16 in shared memory and buffers, cooperative matrices on request
   {

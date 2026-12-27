@@ -121,7 +121,7 @@ for(uint i = 0; i < BATCH*NN_HIDDEN_DIM; i++) [[parallel]]
 Rules: weights are `m_weights.data()` of a `std::vector<half>` member packed by `LiteNN::AppendLayer`, with offsets
 (the table of layers is not supported yet); `in` and `out` are different arrays of the block; sizes are compile time
 constants, multiples of 16. Add `"-coop_matrix": 1` to `options` of `kmake.json` to use cooperative matrices
-(`VK_KHR_cooperative_matrix`, Slang); then create the device with `<MainClass>_Generated_ListRequiredDeviceFeatures()`
+(`VK_KHR_cooperative_matrix`, Slang, Vulkan SDK 1.4.321 or newer); then create the device with `<MainClass>_Generated_ListRequiredDeviceFeatures()`
 and `vk_utils::globalContextInit(features, ...)`. Without the option it is an ordinary loop that works on any GPU.
 
 ## Atomics in shared memory (`apps/tests/097_bev_histogram`)

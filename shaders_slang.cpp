@@ -1509,6 +1509,8 @@ void kslicer::SlangCompiler::ProcessVectorTypesString(std::string& a_str)
 // (1) by default every thread computes elements of 'out' with a loop over inputs, accumulation in fp32 in the same order as on CPU;
 // (2) with '-coop_matrix 1' every subgroup computes tiles 16x16 of 'out' with cooperative matrices 16x16x16 (W is row-major 'OUT x stride',
 //     so W^T is column-major); accumulators start from biases; tiles of A for 16 rows are loaded once for all outputs if IN <= 64
+//     Slang 2025.9 (Vulkan SDK 1.4.321) moved cooperative matrices to the namespace 'linalg' and changed their functions. The previous syntax
+//     (Vulkan SDK 1.4.313 only) is generated with '-coop_matrix_old_syntax 1'; it is deprecated and will be removed
 //
 std::string kslicer::SlangCompiler::RewriteBEBlockFunction(const clang::CallExpr* a_call, std::shared_ptr<KernelRewriter> pRewriter, const KernelInfo& a_kernel)
 {
@@ -1526,21 +1528,42 @@ std::string kslicer::SlangCompiler::RewriteBEBlockFunction(const clang::CallExpr
     return BELinearForwardBlockLoop(args, a_kernel);
   const std::string tilesOut = std::to_string(args.outDim/16);
   const std::string tilesK   = std::to_string(args.inDim/16);
-  const std::string matC     = "CoopMat<float, CoopMatScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixAccumulator>";
-  const std::string loadA    = "coopMatLoad<half, CoopMatScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixA>";
-  const std::string loadB    = "coopMatLoad<half, CoopMatScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixB>";
-  const std::string loadCh   = "coopMatLoad<half, CoopMatScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixAccumulator>";
+  const bool        oldAPI   = a_kernel.be.coopMatrixOld;
+  const std::string ns       = oldAPI ? "" : "linalg.";
+  const std::string shape    = std::string(oldAPI ? "CoopMatScope" : "MemoryScope") + ".Subgroup, 16, 16, " + ns + "CoopMatMatrixUse.";
+  const std::string matA     = ns + "CoopMat<half, "  + shape + "MatrixA>";
+  const std::string matC     = ns + "CoopMat<float, " + shape + "MatrixAccumulator>";
   const bool        reuseA   = (args.inDim/16 <= 4); // tiles of A for a strip of 16 rows are kept in registers, at most 4 (IN <= 64)
+
+  // layout of a matrix in memory is a function argument in the old syntax and a generic argument in the new one
+  //
+  auto Load = [&](const std::string& a_use, const std::string& a_layout, const std::string& a_args)
+  {
+    const std::string layout = ns + "CoopMatMatrixLayout." + a_layout;
+    if(oldAPI)
+      return "coopMatLoad<half, " + shape + a_use + ">(" + a_args + ", " + layout + ")";
+    return ns + "coopMatLoad<half, " + shape + a_use + ", " + layout + ">(" + a_args + ")";
+  };
+  auto StoreC = [&](const std::string& a_indent)
+  {
+    const std::string storeArgs = args.out + ", kgen_row*" + OUT + " + kgen_col, " + OUT;
+    if(oldAPI)
+      return a_indent + "kgen_c.store(" + storeArgs + ", CoopMatMatrixLayout.RowMajor);\n";
+    return a_indent + "kgen_c.Store<" + ns + "CoopMatMatrixLayout.RowMajor>(" + storeArgs + ");\n";
+  };
 
   // accumulator starts from biases: 16 equal rows, row stride 0
   //
   auto InitC = [&](const std::string& a_indent, const std::string& a_col)
   {
-    return a_indent + matC + " kgen_c = " + matC + "(" + loadCh + "(" + args.weights + ", kgen_biasOffs + " + a_col + ", 0, CoopMatMatrixLayout.RowMajor)); // biases\n";
+    return a_indent + matC + " kgen_c = " + matC + "(" + Load("MatrixAccumulator", "RowMajor", args.weights + ", kgen_biasOffs + " + a_col + ", 0") + "); // biases\n";
   };
   auto MulAdd = [&](const std::string& a_indent, const std::string& a_a, const std::string& a_col, const std::string& a_k)
   {
-    return a_indent + "kgen_c = coopMatMulAdd(" + a_a + ", " + loadB + "(" + args.weights + ", kgen_matOffs + " + a_col + "*" + STRIDE + " + " + a_k + ", " + STRIDE + ", CoopMatMatrixLayout.ColumnMajor), kgen_c, CoopMatMatrixOperands.None);\n";
+    const std::string b = Load("MatrixB", "ColumnMajor", args.weights + ", kgen_matOffs + " + a_col + "*" + STRIDE + " + " + a_k + ", " + STRIDE);
+    if(oldAPI)
+      return a_indent + "kgen_c = coopMatMulAdd(" + a_a + ", " + b + ", kgen_c, CoopMatMatrixOperands.None);\n";
+    return a_indent + "kgen_c = " + ns + "coopMatMulAdd<float, false>(" + a_a + ", " + b + ", kgen_c);\n"; // 'false': no saturation
   };
 
   std::stringstream out;
@@ -1553,15 +1576,15 @@ std::string kslicer::SlangCompiler::RewriteBEBlockFunction(const clang::CallExpr
   {
     out << "  for(uint kgen_row = kgen_subgroup*16; kgen_row < " << args.batch << "; kgen_row += kgen_subgroups*16) // vectors of the batch\n";
     out << "  {\n";
-    out << "    CoopMat<half, CoopMatScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixA> kgen_a[" << tilesK << "];\n";
+    out << "    " << matA << " kgen_a[" << tilesK << "];\n";
     out << "    for(uint kgen_k = 0; kgen_k < " << tilesK << "; kgen_k++)\n";
-    out << "      kgen_a[kgen_k] = " << loadA << "(" << args.in << ", kgen_row*" << IN << " + kgen_k*16, " << IN << ", CoopMatMatrixLayout.RowMajor);\n";
+    out << "      kgen_a[kgen_k] = " << Load("MatrixA", "RowMajor", args.in + ", kgen_row*" + IN + " + kgen_k*16, " + IN) << ";\n";
     out << "    for(uint kgen_col = 0; kgen_col < " << OUT << "; kgen_col += 16) // outputs of the layer\n";
     out << "    {\n";
     out << InitC("      ", "kgen_col");
     out << "      for(uint kgen_k = 0; kgen_k < " << tilesK << "; kgen_k++)\n";
     out << MulAdd("        ", "kgen_a[kgen_k]", "kgen_col", "kgen_k*16");
-    out << "      kgen_c.store(" << args.out << ", kgen_row*" << OUT << " + kgen_col, " << OUT << ", CoopMatMatrixLayout.RowMajor);\n";
+    out << StoreC("      ");
     out << "    }\n";
     out << "  }\n";
   }
@@ -1573,8 +1596,8 @@ std::string kslicer::SlangCompiler::RewriteBEBlockFunction(const clang::CallExpr
     out << "    const uint kgen_col = (kgen_tile % " << tilesOut << ")*16; // outputs of the layer\n";
     out << InitC("    ", "kgen_col");
     out << "    for(uint kgen_k = 0; kgen_k < " << IN << "; kgen_k += 16)\n";
-    out << MulAdd("      ", loadA + "(" + args.in + ", kgen_row*" + IN + " + kgen_k, " + IN + ", CoopMatMatrixLayout.RowMajor)", "kgen_col", "kgen_k");
-    out << "    kgen_c.store(" << args.out << ", kgen_row*" << OUT << " + kgen_col, " << OUT << ", CoopMatMatrixLayout.RowMajor);\n";
+    out << MulAdd("      ", Load("MatrixA", "RowMajor", args.in + ", kgen_row*" + IN + " + kgen_k, " + IN), "kgen_col", "kgen_k");
+    out << StoreC("    ");
     out << "  }\n";
   }
   out << "}\n";

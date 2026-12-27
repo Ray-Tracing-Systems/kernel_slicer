@@ -4,6 +4,15 @@ Requirements: CMake ≥ 3.8, a C++17 compiler, **LLVM/clang 17** (default) or **
 (optional, development libraries), and the
 [Vulkan SDK](https://vulkan.lunarg.com/sdk/home), which provides `slangc` and `glslangValidator`.
 
+Vulkan SDK 1.4.321 or newer is recommended: cooperative matrices (`-coop_matrix 1`) need it (see
+[options.md](options.md)). The apt packages of LunarG for Ubuntu end at 1.4.313, newer versions are
+archives; `setup-env.sh` adds the SDK to `PATH` of the current shell:
+
+```bash
+tar -xJf vulkansdk-linux-x86_64-<version>.tar.xz -C ~/VulkanSDK
+source ~/VulkanSDK/<version>/setup-env.sh && slangc -v
+```
+
 ```bash
 git clone --recurse-submodules https://github.com/Ray-Tracing-Systems/kernel_slicer
 cd kernel_slicer

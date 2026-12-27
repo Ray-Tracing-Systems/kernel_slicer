@@ -2,6 +2,7 @@
     "variants": [
         {"name": "slang",    "backend": "slang", "kmake": "kmake.json"},
         {"name": "slang_cm", "backend": "slang", "kmake": "kmake.json", "options": {"-coop_matrix": 1}},
+        {"name": "slang_cm_old", "backend": "slang", "kmake": "kmake.json", "options": {"-coop_matrix": 1, "-coop_matrix_old_syntax": 1}, "skip": "deprecated syntax of cooperative matrices: only slang 2025.7-2025.8 (Vulkan SDK 1.4.313)"},
         {"name": "ispc",     "backend": "ispc",  "kmake": "kmake.json"},
         {"name": "ispc_st",  "backend": "ispc",  "kmake": "kmake.json", "options": {"-ispc_threads": 1}},
         {"name": "ispc_omp", "backend": "ispc",  "kmake": "kmake.json", "options": {"-ispc_threads": 2}},

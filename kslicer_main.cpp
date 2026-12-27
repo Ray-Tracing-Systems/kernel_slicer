@@ -582,6 +582,10 @@ int main(int argc, const char **argv)
   inputCodeInfo.megakernelRTV        = useMegakernel;
   if(params.find("-coop_matrix") != params.end())
     inputCodeInfo.coopMatrix         = (atoi(params["-coop_matrix"].c_str()) != 0);
+  if(params.find("-coop_matrix_old_syntax") != params.end())
+    inputCodeInfo.coopMatrixOld      = (atoi(params["-coop_matrix_old_syntax"].c_str()) != 0);
+  if(inputCodeInfo.coopMatrixOld)
+    std::cout << "[kslicer]: warning, '-coop_matrix_old_syntax' (slang 2025.7-2025.8, Vulkan SDK 1.4.313) is deprecated and will be removed, please update Vulkan SDK" << std::endl;
   if(params.find("-litenn_coopvec") != params.end())
     inputCodeInfo.liteNNCoopVec      = (atoi(params["-litenn_coopvec"].c_str()) != 0);
   if(params.find("-cuda_async") != params.end())

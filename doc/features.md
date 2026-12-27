@@ -106,7 +106,7 @@ apps 01, 02, 03, 07, 16, 17, 20, 21.
 | `atomics_float_emul` | Float atomics emulated with CAS (`-atomicf_emul 1`) | ✅ | ✅ | ❔ | ❔ | 042, 054, 056 |
 | `hash_map` | `std::unordered_map` members; `clear()` in control functions (zero fill on GPU) | ✅ | ❌ | ✅ | ❔ | 055, 056 |
 | `nn_coop_vec` | Small neural networks with cooperative vectors (`LiteNN`): single layers `LinearForward`, `LinearForward_ReLU`, activations `ReLU`, `LeakyReLU`; local float arrays used only by these functions, element reads and helper functions become fp16 cooperative vectors (`-litenn_coopvec`, on by default), so a chain of layers is as fast as `MLPForward4LeakyReLU`; the whole MLP `MLPForward4LeakyReLU` (4 hidden layers), several networks in one table (`m_layers.data() + first`) | 🧪¹ | ❌ | 🟡¹⁸ | ❌ | 071, 072, 073, 104, 105, 112 |
-| `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`), without it an ordinary loop | 🧪 | ❌ | 🧪¹⁸ | 🧪 | 095 |
+| `bev_nn_block` | `LiteNN::LinearForwardBlock` in block expansion kernels: a layer for a batch of vectors in shared memory; with `-coop_matrix 1` cooperative matrices 16x16x16 fp16/fp32 (`VK_KHR_cooperative_matrix`, Vulkan SDK 1.4.321 or newer; the syntax of SDK 1.4.313, `-coop_matrix_old_syntax 1`, is **deprecated**), without it an ordinary loop | 🧪 | ❌ | 🧪¹⁸ | 🧪 | 095 |
 
 ¹ Needs `VK_NV_cooperative_vector` (NVIDIA). Not available on the GPU of the last full check; 071, 072, 073, 104, 105, 112 were checked
 separately on NVIDIA GeForce RTX 4090 (2026-12-20).
