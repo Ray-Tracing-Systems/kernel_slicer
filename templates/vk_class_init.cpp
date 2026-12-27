@@ -55,6 +55,8 @@ vk_utils::VulkanDeviceFeatures {{MainClassName}}{{MainClassSuffix}}_ListRequired
   res.features2 = {{MainClassName}}{{MainClassSuffix}}::ListRequiredDeviceFeatures(res.extensionNames);
   {% if GPDynamicRendering %}
   res.apiVersion = VK_API_VERSION_1_3; // graphics pipeline with dynamic rendering and extended dynamic state
+  {% else if GlobalUseCoopVec or GlobalUseCoopMat %}
+  res.apiVersion = VK_API_VERSION_1_3; // slangc generates SPIR-V 1.6 for cooperative vectors and matrices
   {% else if SlangShaders and not UseVulkan11 %}
   res.apiVersion = VK_API_VERSION_1_2;
   {% else %}
@@ -2543,6 +2545,12 @@ VkPhysicalDeviceFeatures2 {{MainClassName}}{{MainClassSuffix}}::ListRequiredDevi
   (*ppNext) = &coopVecFeatures; ppNext = &coopVecFeatures.pNext;
   deviceExtensions.push_back(VK_NV_COOPERATIVE_VECTOR_EXTENSION_NAME);
 
+  static VkPhysicalDeviceShaderReplicatedCompositesFeaturesEXT replicatedCompositesFeatures = {}; // slangc uses them for cooperative vectors
+  replicatedCompositesFeatures.sType                      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_REPLICATED_COMPOSITES_FEATURES_EXT;
+  replicatedCompositesFeatures.shaderReplicatedComposites = VK_TRUE;
+  (*ppNext) = &replicatedCompositesFeatures; ppNext = &replicatedCompositesFeatures.pNext;
+  deviceExtensions.push_back(VK_EXT_SHADER_REPLICATED_COMPOSITES_EXTENSION_NAME);
+
   {% endif %}
   {% if GlobalUseCoopMat %}
   static VkPhysicalDeviceCooperativeMatrixFeaturesKHR coopMatFeatures = {}; // LiteNN block functions in block expansion kernels
@@ -2550,6 +2558,14 @@ VkPhysicalDeviceFeatures2 {{MainClassName}}{{MainClassSuffix}}::ListRequiredDevi
   coopMatFeatures.cooperativeMatrix = VK_TRUE;
   (*ppNext) = &coopMatFeatures; ppNext = &coopMatFeatures.pNext;
   deviceExtensions.push_back(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
+
+  {% endif %}
+  {% if GlobalUseCoopVec or GlobalUseCoopMat %}
+  static VkPhysicalDeviceVulkanMemoryModelFeatures memoryModelFeatures = {}; // core in Vulkan 1.2: shaders with cooperative vectors and matrices
+  memoryModelFeatures.sType                        = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES;
+  memoryModelFeatures.vulkanMemoryModel            = VK_TRUE;
+  memoryModelFeatures.vulkanMemoryModelDeviceScope = VK_TRUE;
+  (*ppNext) = &memoryModelFeatures; ppNext = &memoryModelFeatures.pNext;
 
   {% endif %}
   {% if GlobalUseScalarLayout %} {# /* buffers of float3 and of structures with padding in std430 */ #}
