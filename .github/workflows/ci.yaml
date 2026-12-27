@@ -27,7 +27,7 @@ jobs:
         run: |
           curl -o cuda_network.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/network_installers/cuda_13.5.1_windows_x86_64_network.exe
           curl -o cuda_installer.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/local_installers/cuda_13.5.1_windows_x86_64.exe
-          Start-Process -FilePath .\cuda_installer.exe -ArgumentList "-s nvcc_13.5 cudart_13.5 cccl_13.5" -Wait -NoNewWindow
+          Start-Process -FilePath .\cuda_installer.exe -ArgumentList "-s nvcc_13.5 cudart_13.5 cccl_13.5 visual_studio_integration_13.5" -Wait -NoNewWindow
           echo "1: " $env:CUDA_PATH
           dir "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
@@ -37,7 +37,11 @@ jobs:
           & "$cudaPath\bin\nvcc.exe" --version
           nvcc --version
       - name: Check
-        run: nvcc -version
+        run: |
+          nvcc --version
+          cd aboba
+          cmake -S . -B build
+          cmake --build build --config Release
 
       # - name: Install llvm
       #   if: runner.os == 'Windows'
