@@ -33,7 +33,7 @@ jobs:
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
           $env:CUDA_PATH = $cudaPath
           $env:PATH += ";$cudaPath"
-          "$cudaPath\nvcc" -version
+          & "$cudaPath\bin\nvcc.exe" --version
           nvcc --version
       - name: Check
         run: nvcc -version
