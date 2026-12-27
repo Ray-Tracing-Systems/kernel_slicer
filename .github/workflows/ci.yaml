@@ -23,113 +23,123 @@ jobs:
         with:
           submodules: true
 
-      - name: Install CUDA
-        run: |
-          curl -o cuda_network.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/network_installers/cuda_13.5.1_windows_x86_64_network.exe
-          curl -o cuda_installer.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/local_installers/cuda_13.5.1_windows_x86_64.exe
-          Start-Process -FilePath .\cuda_installer.exe -ArgumentList "-s" -Wait -NoNewWindow
-          echo "1: " $env:CUDA_PATH
-          dir "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
-          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
-          $env:CUDA_PATH = $cudaPath
-          $env:PATH += ";$cudaPath\bin"
-          "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          "$cudaPath\bin\x64" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-           "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          & "$cudaPath\bin\nvcc.exe" --version
-          nvcc --version
-      - name: Check
-        run: |
-          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
-          $env:CUDA_PATH = $cudaPath
-          $env:CUDA_PATH_v13_5 = $cudaPath
-          echo CUDA_PATH=$env:CUDA_PATH
-          nvcc --version
-          cd aboba
-          cmake -S . -B build
-          cmake --build build --config Release
-          .\build\Release\x.exe
-
-      # - name: Install llvm
-      #   if: runner.os == 'Windows'
+      # - name: Install CUDA
       #   run: |
-      #     curl -o llvm.tar.xz -L https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
-      #     7z x llvm.tar.xz
-      #     7z x llvm.tar
-      #     move clang+llvm-22.1.8-x86_64-pc-windows-msvc ${{ runner.temp }}/llvm
-
-      # - name: Install llvm
-      #   if: runner.os == 'Linux'
+      #     curl -o cuda_network.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/network_installers/cuda_13.5.1_windows_x86_64_network.exe
+      #     curl -o cuda_installer.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/local_installers/cuda_13.5.1_windows_x86_64.exe
+      #     Start-Process -FilePath .\cuda_installer.exe -ArgumentList "-s" -Wait -NoNewWindow
+      #     echo "1: " $env:CUDA_PATH
+      #     dir "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
+      #     $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
+      #     $env:CUDA_PATH = $cudaPath
+      #     $env:PATH += ";$cudaPath\bin"
+      #     "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      #     "$cudaPath\bin\x64" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      #      "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      #     & "$cudaPath\bin\nvcc.exe" --version
+      #     nvcc --version
+      # - name: Check
       #   run: |
-      #     wget https://apt.llvm.org/llvm.sh
-      #     chmod +x llvm.sh
-      #     sudo ./llvm.sh 22 all
+      #     $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
+      #     $env:CUDA_PATH = $cudaPath
+      #     $env:CUDA_PATH_v13_5 = $cudaPath
+      #     echo CUDA_PATH=$env:CUDA_PATH
+      #     nvcc --version
+      #     cd aboba
+      #     cmake -S . -B build
+      #     cmake --build build --config Release
+      #     .\build\Release\x.exe
 
-      # - name: CMake configuration
-      #   run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_LLVM22=ON -DLLVM_ROOT=${{ runner.temp }}\llvm -DClang_ROOT=${{ runner.temp }}\llvm
+      - name: Install llvm
+        if: runner.os == 'Windows'
+        run: |
+          curl -o llvm.tar.xz -L https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
+          7z x llvm.tar.xz
+          7z x llvm.tar
+          move clang+llvm-22.1.8-x86_64-pc-windows-msvc ${{ runner.temp }}/llvm
 
-      # - name: Build
-      #   run: cmake --build build --config Release -j 1 --parallel -j 4
+      - name: Install llvm
+        if: runner.os == 'Linux'
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22 all
 
-      # - name: Install ISPC
-      #   uses: ispc/install-ispc-action@main
-      #   with:
-      #     version: 1.31.0
+      - name: CMake configuration
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_LLVM22=ON -DLLVM_ROOT=${{ runner.temp }}\llvm -DClang_ROOT=${{ runner.temp }}\llvm
 
-      # # - name: Install CUDA (Linux)
-      # #   if: runner.os != 'Windows'
-      # #   uses: Jimver/cuda-toolkit@v0.2.36
-      # #   with:
-      # #     cuda: '13.3.0'
+      - name: Build
+        run: cmake --build build --config Release -j 1 --parallel -j 4
+
+      - name: Install ISPC
+        uses: ispc/install-ispc-action@main
+        with:
+          version: 1.31.0
 
       # - name: Install CUDA (Linux)
       #   if: runner.os != 'Windows'
-      #   run: sudo apt install nvidia-cuda-toolkit
-
-      # - name: Install Vulkan
-      #   uses: jakoch/install-vulkan-sdk-action@v1
-      #   env:
-      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #   uses: Jimver/cuda-toolkit@v0.2.36
       #   with:
-      #     # You can set the Vulkan SDK version to download.
-      #     # Defaults to latest version, if version not set.
-      #     # vulkan_version: 1.4.363.0
-      #     optional_components: com.lunarg.vulkan.vma
-      #     install_runtime: true
-      #     cache: true
-      #     stripdown: true
+      #     cuda: '13.3.0'
 
-      #     # You can install a software rasterizer.
-      #     # install_runtime: true
-      #     install_swiftshader: true
-      #     install_lavapipe: true
+      - name: Install CUDA
+        if: runner.os != 'Windows'
+        run: sudo apt install nvidia-cuda-toolkit
+      - name: Install CUDA
+        if: runner.os == 'Windows'
+        run: |
+          curl -o cuda_installer.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/local_installers/cuda_13.5.1_windows_x86_64.exe
+          Start-Process -FilePath .\cuda_installer.exe -ArgumentList "-s" -Wait -NoNewWindow
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
+          "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$cudaPath\bin\x64" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CUDA_PATH_v13_5=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+
+      - name: Install Vulkan
+        uses: jakoch/install-vulkan-sdk-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # You can set the Vulkan SDK version to download.
+          # Defaults to latest version, if version not set.
+          # vulkan_version: 1.4.363.0
+          optional_components: com.lunarg.vulkan.vma
+          install_runtime: true
+          cache: true
+          stripdown: true
+
+          # You can install a software rasterizer.
+          # install_runtime: true
+          install_swiftshader: true
+          install_lavapipe: true
       
-      # - name: Check Vulkan Device (Windows)
-      #   if: runner.os == 'Windows'
-      #   run: vulkaninfoSDK --summary
-      # - name: Check Vulkan Device (Linux)
-      #   if: runner.os != 'Windows'
-      #   run: vulkaninfo --summary
+      - name: Check Vulkan Device (Windows)
+        if: runner.os == 'Windows'
+        run: vulkaninfoSDK --summary
+      - name: Check Vulkan Device (Linux)
+        if: runner.os != 'Windows'
+        run: vulkaninfo --summary
 
-      # - name: Check Vulkan
-      #   run: |
-      #     glslangValidator --version
-      #     slangc -version
+      - name: Check Vulkan
+        run: |
+          glslangValidator --version
+          slangc -version
 
-      # - name: Check ISPC
-      #   run: ispc --version
+      - name: Check ISPC
+        run: ispc --version
 
-      # - name: Check CUDA (Linux)
-      #   if: runner.os != 'Windows'
-      #   run: nvcc --version
+      - name: Check CUDA
+        run: nvcc --version
 
-      # - name: Tests (Linux)
-      #   if: runner.os != 'Windows'
-      #   run: |
-      #     python3 ktest.py -b glsl,slang,ispc,cuda -s tests --only 1-115 -j 4 --stage run
-      # - name: Tests (Windows)
-      #   if: runner.os == 'Windows'
-      #   run: |
-      #     python ktest.py -b glsl,slang,ispc,cuda -s tests --only 1-37,39-115 -j 4 --stage run
+      - name: Tests (Linux)
+        if: runner.os != 'Windows'
+        run: |
+          python3 ktest.py -b glsl,slang,ispc,cuda -s tests --only 1-115 -j 4 --stage run
+      - name: Tests (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python ktest.py -b glsl,slang,ispc,cuda -s tests --only 1-37,39-115 -j 4 --stage run
 
 
