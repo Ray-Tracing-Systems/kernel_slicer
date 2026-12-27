@@ -27,7 +27,7 @@ jobs:
         run: |
           curl -o cuda_network.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/network_installers/cuda_13.5.1_windows_x86_64_network.exe
           curl -o cuda_installer.exe -L https://developer.download.nvidia.com/compute/cuda/13.5.1/local_installers/cuda_13.5.1_windows_x86_64.exe
-          .\cuda_installer.exe -s nvcc_13.5 cudart_13.5 cccl_13.5
+          Start-Process -FilePath .\cuda_installer.exe `-ArgumentList "-s nvcc_13.5 cudart_13.5 cccl_13.5" `-Wait `-NoNewWindow
           nvcc --version
 
       # - name: Install llvm
