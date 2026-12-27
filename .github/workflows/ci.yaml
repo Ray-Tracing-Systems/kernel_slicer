@@ -39,6 +39,9 @@ jobs:
           nvcc --version
       - name: Check
         run: |
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
+          $env:CUDA_PATH = $cudaPath
+          $env:CUDA_PATH_v13_5 = $cudaPath
           echo CUDA_PATH=$env:CUDA_PATH
           nvcc --version
           cd aboba
