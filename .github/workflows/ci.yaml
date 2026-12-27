@@ -31,9 +31,9 @@ jobs:
           echo "1: " $env:CUDA_PATH
           dir "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
-          "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append "$cudaPath\bin" | Out-File $env:GITHUB_PATH -Append 
-          & "$cudaPath\bin\nvcc.exe" --version 
-          "$cudaPath\bin\nvcc.exe --version"
+          $env:CUDA_PATH = $cudaPath
+          $env:PATH += ";$cudaPath"
+          "$cudaPath\nvcc" -version
           nvcc --version
       - name: Check
         run: nvcc -version
