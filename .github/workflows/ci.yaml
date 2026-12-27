@@ -34,6 +34,7 @@ jobs:
           $env:CUDA_PATH = $cudaPath
           $env:PATH += ";$cudaPath\bin"
           "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$cudaPath\bin\x64" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
            "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           & "$cudaPath\bin\nvcc.exe" --version
           nvcc --version
@@ -47,6 +48,7 @@ jobs:
           cd aboba
           cmake -S . -B build
           cmake --build build --config Release
+          .\build\Release\x.exe
 
       # - name: Install llvm
       #   if: runner.os == 'Windows'
