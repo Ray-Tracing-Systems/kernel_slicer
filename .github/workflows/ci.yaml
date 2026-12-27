@@ -38,6 +38,8 @@ jobs:
           nvcc --version
       - name: Check
         run: |
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5"
+          $env:CUDA_PATH = $cudaPath
           nvcc --version
           cd aboba
           cmake -S . -B build
