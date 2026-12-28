@@ -94,7 +94,10 @@ function(kslicer_add_cuda target name)
   target_link_libraries(${target}_cuda PUBLIC CUDA::cudart)
   target_compile_definitions(${target}_cuda PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
   if(MSVC)
-    target_compile_options(${target}_cuda PRIVATE -Xcompiler=/Zc:preprocessor)
+    target_compile_options(${target}_cuda PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
+    "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
+    -Xcompiler=/openmp:llvm
+    )
   endif()
   target_sources(${target} PRIVATE ${name}.cpp)
   # kslicer writes <name>_optix.cu or removes it: configure again after each run of kslicer (it rewrites <name>_kernels.h)
@@ -111,6 +114,12 @@ function(kslicer_add_cuda target name)
     add_library(${target}_optix OBJECT ${name}_optix.cu)
     set_target_properties(${target}_optix PROPERTIES CUDA_OPTIX_COMPILATION ON)
     target_include_directories(${target}_optix PRIVATE ${OptiX_INCLUDE_DIR} $<TARGET_PROPERTY:${target}_cuda,INCLUDE_DIRECTORIES>)
+    if (MSVC) 
+    target_compile_options(${target}_optix PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
+    "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
+    -Xcompiler=/openmp:llvm
+    )
+    endif()
     set(embedded ${CMAKE_CURRENT_BINARY_DIR}/${symbol}.cpp)
     add_custom_command(OUTPUT ${embedded}
       COMMAND ${CMAKE_COMMAND} -DINPUT=$<TARGET_OBJECTS:${target}_optix> -DOUTPUT=${embedded} -DNAME=${symbol} -P ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake

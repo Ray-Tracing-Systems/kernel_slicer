@@ -31,6 +31,10 @@ if(NOT MSVC)
     add_compile_options(-Wno-attributes)
 endif()
 
+if (MSVC)
+    add_compile_options(-openmp:llvm)
+endif()
+
 add_subdirectory(../../volk volk)
 
 include_directories(
@@ -239,14 +243,19 @@ function(add_kslicer_test exe_name)
         # CrossRT is built with the test: the one of tests_common/build has no CUDA_MATH, and the host class shares BVH data with it
         if(NOT TARGET CrossRT)
             # kernels which trace rays with OptiX: OptixRT (CrossRT_optix), CrossRT is compiled here with CUDA_MATH
-            include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+            # include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
             add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing ${CMAKE_BINARY_DIR}/RayTracing)
+    # target_compile_options()(CrossRT PRIVATE )
+            target_include_directories(CrossRT SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
         endif()
         # Image2d.cpp is compiled here with CUDA_MATH, not taken from tests_common: with CUDA_MATH float4 is aligned to 16
         # and the layout of structs like LiteImage::Sampler differs from the one in tests_common (built without CUDA_MATH)
         target_sources(${exe_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/Image2d.cpp)
         kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
-        target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external ../../LiteMathAux) # LiteMathAux: neural.h of LiteNN
+        if (TARGET CrossRT_optix)
+            target_include_directories(CrossRT_optix SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+        endif()
+        # target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external ../../LiteMathAux ../../LiteMath/extended) # LiteMathAux: neural.h of LiteNN
 
         # get_target_property(x CUDA::cudart MSVC_RUNTIME_LIBRARY)
         # message(STATUS "x = ${x}")
