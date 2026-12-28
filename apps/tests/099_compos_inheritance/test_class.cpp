@@ -182,10 +182,20 @@ int MidRT::IntersectBoxes(float3 rayPos, float3 rayDirInv, float tNear, float tF
   return hitId;
 }
 
+static inline float3 SafeInverse(float3 d)
+{
+  const float ooeps = 1.0e-36f; // Avoid div by zero.
+  float3 res;
+  res.x = 1.0f / (std::abs(d.x) > ooeps ? d.x : std::copysign(ooeps, d.x));
+  res.y = 1.0f / (std::abs(d.y) > ooeps ? d.y : std::copysign(ooeps, d.y));
+  res.z = 1.0f / (std::abs(d.z) > ooeps ? d.z : std::copysign(ooeps, d.z));
+  return res;
+}
+
 int DerivedRT::RayTrace(float4 rayPosAndNear, float4 rayDirAndFar)
 {
   const float3 rayPos    = to_float3(rayPosAndNear);
-  const float3 rayDirInv = 1.0f/to_float3(rayDirAndFar);
+  const float3 rayDirInv = SafeInverse(to_float3(rayDirAndFar));
   const float  tNear     = rayPosAndNear.w;
   const float  tFar      = rayDirAndFar.w + testOffset;   // member of BaseRT
 
