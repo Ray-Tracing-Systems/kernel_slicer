@@ -76,12 +76,12 @@ set(KSLICER_CUDA_CMAKE_DIR ${CMAKE_CURRENT_LIST_DIR})
 add_compile_definitions(CUDA_MATH USE_CUDA)
 # without it nvcc computes division, sqrt and math functions exactly (IEEE) and keeps denormals, while Vulkan shaders (the main
 # back end) use relaxed precision: with fast math the CUDA code is up to 2 times faster (HydraCore3 path tracing, the same images)
-option(KSLICER_CUDA_FAST_MATH "nvcc --use_fast_math for kernels: approximate division, sqrt and functions, denormals are flushed to zero" ON)
-if(KSLICER_CUDA_FAST_MATH)
-  add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math>)
-endif()
+# option(KSLICER_CUDA_FAST_MATH "nvcc --use_fast_math for kernels: approximate division, sqrt and functions, denormals are flushed to zero" ON)
+# if(KSLICER_CUDA_FAST_MATH)
+#   add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math>)
+# endif()
 # LiteMath has constexpr host functions which are called from device code
-add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
+# add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
 
 function(kslicer_add_cuda target name)
   get_filename_component(dir ${name} DIRECTORY)
@@ -92,13 +92,14 @@ function(kslicer_add_cuda target name)
   # indirect dispatch launches kernels from kernels (dynamic parallelism): relocatable device code (CMake links the device runtime)
   set_target_properties(${target}_cuda PROPERTIES CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
   target_link_libraries(${target}_cuda PUBLIC CUDA::cudart)
-  target_compile_definitions(${target}_cuda PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
-  if(MSVC)
-    target_compile_options(${target}_cuda PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
-    "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
-    -Xcompiler=/openmp:llvm
-    )
-  endif()
+  # target_compile_definitions(${target}_cuda PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
+  # if(MSVC)
+  #   target_compile_options(${target}_cuda PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
+  #   "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
+  #   -Xcompiler=/openmp:llvm
+  #   )
+  # endif()
+  target_link_libraries(${target}_cuda PUBLIC LiteMath)
   target_sources(${target} PRIVATE ${name}.cpp)
   # kslicer writes <name>_optix.cu or removes it: configure again after each run of kslicer (it rewrites <name>_kernels.h)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${name}_kernels.h)
@@ -114,12 +115,13 @@ function(kslicer_add_cuda target name)
     add_library(${target}_optix OBJECT ${name}_optix.cu)
     set_target_properties(${target}_optix PROPERTIES CUDA_OPTIX_COMPILATION ON)
     target_include_directories(${target}_optix PRIVATE ${OptiX_INCLUDE_DIR} $<TARGET_PROPERTY:${target}_cuda,INCLUDE_DIRECTORIES>)
-    if (MSVC) 
-    target_compile_options(${target}_optix PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
-    "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
-    -Xcompiler=/openmp:llvm
-    )
-    endif()
+    # if (MSVC) 
+    # target_compile_options(${target}_optix PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
+    # "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
+    # -Xcompiler=/openmp:llvm
+    # )
+    # endif()
+    target_link_libraries(${target}_optix PUBLIC LiteMath)
     set(embedded ${CMAKE_CURRENT_BINARY_DIR}/${symbol}.cpp)
     add_custom_command(OUTPUT ${embedded}
       COMMAND ${CMAKE_COMMAND} -DINPUT=$<TARGET_OBJECTS:${target}_optix> -DOUTPUT=${embedded} -DNAME=${symbol} -P ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake

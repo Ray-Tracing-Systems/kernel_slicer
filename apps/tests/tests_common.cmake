@@ -10,6 +10,8 @@ set(CMAKE_CXX_STANDARD 17)
 
 set(CMAKE_CUDA_STANDARD 17)
 
+include(../../LiteMath.cmake)
+
 # set(CMAKE_CUDA_FLAGS "-O")
 # if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
 # set(CMAKE_CUDA_ARCHITECTURES 86)
@@ -18,7 +20,7 @@ if(USE_CUDA)
     include(${CMAKE_CURRENT_LIST_DIR}/../kslicer_cuda.cmake) # CUDA_MATH and USE_CUDA for all files, nvcc options
 endif()
 
-find_package(OpenMP REQUIRED)
+# find_package(OpenMP REQUIRED)
 
 add_compile_definitions(
     _CRT_SECURE_NO_WARNINGS
@@ -27,13 +29,13 @@ add_compile_definitions(
     USE_VOLK
 )
 
-if(NOT MSVC)
-    add_compile_options(-Wno-attributes)
-endif()
+# if(NOT MSVC)
+#     add_compile_options(-Wno-attributes)
+# endif()
 
-if (MSVC)
-    add_compile_options(-openmp:llvm)
-endif()
+# if (MSVC)
+#     add_compile_options(-openmp:llvm)
+# endif()
 
 add_subdirectory(../../volk volk)
 
@@ -51,7 +53,7 @@ include_directories(
 link_libraries(volk::volk)
 
 # # add_subdirectory(../../RayTracing RayTracing)
-link_libraries(OpenMP::OpenMP_CXX)
+# link_libraries(OpenMP::OpenMP_CXX)
 
 # file(GLOB sources CONFIGURE_DEPENDS LIST_DIRECTORIES OFF *.cpp)
 # list(FILTER sources EXCLUDE REGEX "_ispc\\.cpp$")
@@ -213,7 +215,8 @@ function(add_kslicer_test exe_name)
 
         # ../../LiteMath/Image2d.cpp
     )
-    target_compile_definitions(${exe_name} PRIVATE HALFFLOAT)
+    # target_compile_definitions(${exe_name} PRIVATE HALFFLOAT)
+    target_link_libraries(${exe_name} PRIVATE LiteMath)
 
     file(GLOB config_files "kmake*.json")
     list(GET config_files 0 config_file)
@@ -246,14 +249,16 @@ function(add_kslicer_test exe_name)
             # include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
             add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../RayTracing ${CMAKE_BINARY_DIR}/RayTracing)
     # target_compile_options()(CrossRT PRIVATE )
-            target_include_directories(CrossRT SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+            # target_include_directories(CrossRT SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+            target_link_libraries(CrossRT PUBLIC LiteMath)
         endif()
         # Image2d.cpp is compiled here with CUDA_MATH, not taken from tests_common: with CUDA_MATH float4 is aligned to 16
         # and the layout of structs like LiteImage::Sampler differs from the one in tests_common (built without CUDA_MATH)
         target_sources(${exe_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/Image2d.cpp)
         kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
         if (TARGET CrossRT_optix)
-            target_include_directories(CrossRT_optix SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+            # target_include_directories(CrossRT_optix SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
+            target_link_libraries(CrossRT_optix PUBLIC LiteMath)
         endif()
         # target_include_directories(${exe_name}_cuda SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external ../../LiteMathAux ../../LiteMath/extended) # LiteMathAux: neural.h of LiteNN
 
@@ -261,11 +266,11 @@ function(add_kslicer_test exe_name)
         # message(STATUS "x = ${x}")
     endif()
 
-    target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external ../../LiteMathAux)
+    # target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external ../../LiteMathAux)
 
-    if(MSVC)
-        target_compile_options(${exe_name} PRIVATE -openmp:llvm)
-    endif()
+    # if(MSVC)
+        # target_compile_options(${exe_name} PRIVATE -openmp:llvm)
+    # endif()
 
     # target_include_directories(${exe_name} PRIVATE $<TARGET_PROPERTY:tests_common,INCLUDE_DIRECTORIES>)
     target_link_directories(${exe_name} PRIVATE
@@ -279,11 +284,11 @@ function(add_kslicer_test exe_name)
     # tests_common and CrossRT are linked by name from tests_common/build. CMake adds dependencies of such a library from
     # the cache entry <name>_LIB_DEPENDS: a build folder configured earlier with add_subdirectory(RayTracing) keeps
     # CrossRT_LIB_DEPENDS=CrossRT_embree, then -lCrossRT_embree breaks linking. Real targets do not use these entries.
-    foreach(lib tests_common CrossRT)
-        if(NOT TARGET ${lib})
-            unset(${lib}_LIB_DEPENDS CACHE)
-        endif()
-    endforeach()
+    # foreach(lib tests_common CrossRT)
+        # if(NOT TARGET ${lib})
+            # unset(${lib}_LIB_DEPENDS CACHE)
+        # endif()
+    # endforeach()
     target_link_libraries(${exe_name} PRIVATE tests_common CrossRT tests_common embree3)
 
     add_custom_command(

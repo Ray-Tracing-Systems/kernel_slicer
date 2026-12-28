@@ -4,12 +4,7 @@ project(tests_common)
 
 set(CMAKE_CXX_STANDARD 17)
 
-find_package(OpenMP REQUIRED)
-link_libraries(OpenMP::OpenMP_CXX)
-
-if (MSVC)
-    add_compile_options(-openmp:llvm)
-endif()
+include(../../LiteMath.cmake)
 
 add_compile_definitions(
     _CRT_SECURE_NO_WARNINGS
@@ -34,9 +29,11 @@ link_libraries(volk::volk)
 
 add_subdirectory(../../RayTracing RayTracing)
 
-target_include_directories(CrossRT SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
+# target_include_directories(CrossRT SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
     
-link_libraries(CrossRT)
+# link_libraries(CrossRT)
+
+target_link_libraries(CrossRT PUBLIC LiteMath)
 
 add_library(tests_common STATIC
     ../../vkutils/geom/cmesh.cpp
@@ -61,3 +58,4 @@ add_library(tests_common STATIC
 
     ../../LiteMath/Image2d.cpp
 )
+target_link_libraries(tests_common PUBLIC CrossRT)
