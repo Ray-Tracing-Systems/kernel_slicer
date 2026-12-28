@@ -31,7 +31,7 @@ CMAKE_FLAGS = {
 GPU_FLAG = {'slang': '--gpu', 'glsl': '--gpu', 'ispc': '--ispc', 'cuda': '--gpu'}
 GPU_TAG  = {'slang': 'gpu', 'glsl': 'gpu', 'ispc': 'ispc', 'cuda': 'gpu'}
 # messages of vk_utils when the device lacks an extension or a feature required by a sample (e.g. hardware float atomics)
-UNSUPPORTED_DEVICE_ERRORS = ('ERROR_EXTENSION_NOT_PRESENT', 'ERROR_FEATURE_NOT_PRESENT', 'no CUDA-capable device is detected')
+UNSUPPORTED_DEVICE_ERRORS = ('ERROR_EXTENSION_NOT_PRESENT', 'ERROR_FEATURE_NOT_PRESENT', 'no CUDA-capable device is detected', 'cudaErrorInsufficientDriver')
 REQUIRED_TOOL = {'ispc': 'ispc', 'cuda': 'nvcc'}
 
 

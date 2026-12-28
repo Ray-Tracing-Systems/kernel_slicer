@@ -9,7 +9,7 @@
 #include <cstdlib>
 
 #define KSLICER_CUDA_CHECK(call) do { {{cuda}}Error_t err = (call); if(err != {{cuda}}Success) { \
-  fprintf(stderr, "[kslicer_cuda]: %s failed: %s (%s:%d)\n", #call, {{cuda}}GetErrorString(err), __FILE__, __LINE__); abort(); } } while(0)
+  fprintf(stderr, "[kslicer_cuda]: %s failed: %s (%s:%d)\n", #call, err == cudaErrorInsufficientDriver ? "cudaErrorInsufficientDriver" : {{cuda}}GetErrorString(err), __FILE__, __LINE__); abort(); } } while(0)
 
 namespace kslicer_cuda
 {
