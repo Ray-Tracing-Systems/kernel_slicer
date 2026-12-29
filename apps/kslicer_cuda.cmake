@@ -110,11 +110,16 @@ function(kslicer_add_cuda target name)
     if(CMAKE_VERSION VERSION_LESS 3.27)
       message(FATAL_ERROR "kslicer_add_cuda: ${name}_optix.cu needs CMake 3.27 or newer (CUDA_OPTIX_COMPILATION)")
     endif()
-    get_filename_component(base ${name} NAME)
-    string(MAKE_C_IDENTIFIER "${base}_optix_ir" symbol)  # the same name as OptixModule in tr_host_cuda.cpp
+    # get_filename_component(base ${name} NAME)
+    # string(MAKE_C_IDENTIFIER "${base}_optix_ir" symbol)  # the same name as OptixModule in tr_host_cuda.cpp
     add_library(${target}_optix OBJECT ${name}_optix.cu)
     set_target_properties(${target}_optix PROPERTIES CUDA_OPTIX_COMPILATION ON)
-    target_include_directories(${target}_optix PRIVATE ${OptiX_INCLUDE_DIR} $<TARGET_PROPERTY:${target}_cuda,INCLUDE_DIRECTORIES>)
+    target_include_directories(${target}_optix PRIVATE ${OptiX_INCLUDE_DIR})
+    add_custom_command(TARGET ${target}_cuda POST_BUILD COMMAND 
+      ${CMAKE_COMMAND} -E copy "$<TARGET_OBJECTS:${target}_optix>" "${CMAKE_CURRENT_SOURCE_DIR}/"
+    )
+    # target_link_libraries(${target}_optix PRIVATE LiteMath)
+    # target_include_directories(${target}_optix PRIVATE ${OptiX_INCLUDE_DIR} $<TARGET_PROPERTY:${target}_cuda,INCLUDE_DIRECTORIES>)
     # if (MSVC) 
     # target_compile_options(${target}_optix PRIVATE -Xcompiler=/Zc:preprocessor -Xcompiler=/external:W0 "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external"
     # "-Xcompiler=/external:I${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath"
@@ -122,12 +127,12 @@ function(kslicer_add_cuda target name)
     # )
     # endif()
     target_link_libraries(${target}_optix PUBLIC LiteMath)
-    set(embedded ${CMAKE_CURRENT_BINARY_DIR}/${symbol}.cpp)
-    add_custom_command(OUTPUT ${embedded}
-      COMMAND ${CMAKE_COMMAND} -DINPUT=$<TARGET_OBJECTS:${target}_optix> -DOUTPUT=${embedded} -DNAME=${symbol} -P ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
-      DEPENDS ${target}_optix $<TARGET_OBJECTS:${target}_optix> ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
-      COMMENT "Embedding OptiX IR of ${name}_optix.cu" VERBATIM)
-    target_sources(${target}_cuda PRIVATE ${embedded})
+    # set(embedded ${CMAKE_CURRENT_BINARY_DIR}/${symbol}.cpp)
+    # add_custom_command(OUTPUT ${embedded}
+    #   COMMAND ${CMAKE_COMMAND} -DINPUT=$<TARGET_OBJECTS:${target}_optix> -DOUTPUT=${embedded} -DNAME=${symbol} -P ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
+    #   DEPENDS ${target}_optix $<TARGET_OBJECTS:${target}_optix> ${KSLICER_CUDA_CMAKE_DIR}/kslicer_embed.cmake
+    #   COMMENT "Embedding OptiX IR of ${name}_optix.cu" VERBATIM)
+    # target_sources(${target}_cuda PRIVATE ${embedded})
     if(NOT TARGET CrossRT_optix)
       message(FATAL_ERROR "kslicer_add_cuda: ${name}_optix.cu needs OptixRT: include kslicer_cuda.cmake before add_subdirectory(RayTracing)")
     endif()

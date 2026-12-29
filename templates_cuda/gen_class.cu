@@ -28,8 +28,8 @@ typedef unsigned uint;
 {% if HasOptix %}
 
 // OptiX IR of {{OptixFile}}, embedded by kslicer_add_cuda (apps/kslicer_cuda.cmake)
-extern const unsigned char {{OptixModule}}[];
-extern const size_t        {{OptixModule}}_size;
+// extern const unsigned char {{OptixModule}}[];
+// extern const size_t        {{OptixModule}}_size;
 {% endif %}
 
 namespace {{DevNamespace}}
@@ -364,7 +364,25 @@ namespace {{DevNamespace}}
     pipelineOptions.usesPrimitiveTypeFlags           = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
     char   log[4096];
     size_t logSize = sizeof(log);
-    if(!OptixCheck(optixModuleCreate(pState->context, &moduleOptions, &pipelineOptions, (const char*){{OptixModule}}, {{OptixModule}}_size,
+
+    std::vector<char> ir_bytes;
+    {
+      std::string ir_path = "{{OptixModule}}";
+      ir_path.resize(ir_path.size() - 3);
+      ir_path.append(".optixir");
+      FILE* ir_file = fopen(ir_path.c_str(), "rb");
+      if (!ir_file) {
+        fprintf(stderr, "error: %s: %s\n", ir_path.c_str(), strerror(errno));
+        abort();
+      }
+      (void)fseek(ir_file, 0, SEEK_END);
+      ir_bytes.resize(ftell(ir_file));
+      (void)fseek(ir_file, 0, SEEK_SET);
+      fread(ir_bytes.data(), 1, ir_bytes.size(), ir_file);
+      fclose(ir_file);
+    }
+
+    if(!OptixCheck(optixModuleCreate(pState->context, &moduleOptions, &pipelineOptions, ir_bytes.data(), ir_bytes.size(),
                                      log, &logSize, &pState->module), "optixModuleCreate"))
     {
       std::cout << log << std::endl;
