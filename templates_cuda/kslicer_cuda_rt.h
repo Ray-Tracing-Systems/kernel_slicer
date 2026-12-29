@@ -13,6 +13,14 @@
 #include <vector>
 #include "LiteMath.h" // float4 and float2 of textures (CUDA_MATH: LiteMathCU.h)
 
+#ifdef IN
+#undef IN
+#endif
+
+#ifdef OUT
+#undef OUT
+#endif
+
 #define KSLICER_CUDA_ASYNC {% if CudaAsync %}1{% else %}0{% endif %} // '-cuda_async' of kslicer, for hand-written code which supports both variants
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
