@@ -254,11 +254,11 @@ function(add_kslicer_test exe_name)
         # endif()
         # Image2d.cpp is compiled here with CUDA_MATH, not taken from tests_common: with CUDA_MATH float4 is aligned to 16
         # and the layout of structs like LiteImage::Sampler differs from the one in tests_common (built without CUDA_MATH)
-        target_sources(${exe_name} PRIVATE ../../LiteMath/Image2d.cpp)
+        # target_sources(${exe_name} PRIVATE ../../LiteMath/Image2d.cpp)
         kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
-        if (TARGET ${exe_name}_optix)
-            target_sources(${exe_name} PRIVATE ../../RayTracing/OptixRT.cpp)
-        endif()
+        # if (TARGET ${exe_name}_optix)
+            # target_sources(${exe_name} PRIVATE ../../RayTracing/OptixRT.cpp)
+        # endif()
         # if (TARGET CrossRT_optix)
             # target_include_directories(CrossRT_optix SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteMath/external ${CMAKE_CURRENT_SOURCE_DIR}/../../LiteScene)
             # target_link_libraries(CrossRT_optix PUBLIC LiteMath)
@@ -267,6 +267,12 @@ function(add_kslicer_test exe_name)
 
         # get_target_property(x CUDA::cudart MSVC_RUNTIME_LIBRARY)
         # message(STATUS "x = ${x}")
+    endif()
+
+    if (USE_CUDA)
+        target_link_libraries(${exe_name} PRIVATE tests_common_cuda)
+    else()
+        target_link_libraries(${exe_name} PRIVATE tests_common)
     endif()
 
     # target_include_directories(${exe_name} SYSTEM PRIVATE ../../LiteMath ../../LiteMath/external ../../LiteMathAux)
@@ -292,7 +298,7 @@ function(add_kslicer_test exe_name)
             # unset(${lib}_LIB_DEPENDS CACHE)
         # endif()
     # endforeach()
-    target_link_libraries(${exe_name} PRIVATE tests_common tests_common embree3)
+    target_link_libraries(${exe_name} PRIVATE tests_common embree3)
 
     add_custom_command(
         TARGET ${exe_name}
