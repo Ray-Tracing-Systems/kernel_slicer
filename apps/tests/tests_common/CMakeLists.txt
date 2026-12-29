@@ -84,7 +84,7 @@ get_target_property(CrossRT_SOURCES CrossRT SOURCES)
 list(TRANSFORM CrossRT_SOURCES PREPEND ${CrossRT_DIR}/)
 
 add_library(tests_common STATIC
-    ${CrossRT_sources}
+    ${CrossRT_SOURCES}
     ${vkutils_SOURCES}
     ${LiteScene_SOURCES}
     ${LiteImage_SOURCES}
@@ -94,7 +94,7 @@ target_include_directories(tests_common PUBLIC ../.. ../../utils ../../vkutils .
 target_link_libraries(tests_common PUBLIC LiteMath volk::volk)
 
 add_library(tests_common_cuda STATIC
-    ${CrossRT_sources}
+    ${CrossRT_SOURCES}
     ${CrossRT_DIR}/OptixRT.cpp
     ${vkutils_SOURCES}
     ${LiteScene_SOURCES}
