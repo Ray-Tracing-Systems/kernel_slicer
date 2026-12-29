@@ -41,10 +41,6 @@ find_package(CUDAToolkit REQUIRED)
 
 find_path(OptiX_INCLUDE_DIR optix.h HINTS ${OptiX_INSTALL_DIR}/include $ENV{OptiX_INSTALL_DIR}/include /opt/optix/include)
 
-if(OptiX_INCLUDE_DIR AND NOT DEFINED USE_OPTIX)
-    set(USE_OPTIX ON)
-endif()
-
 add_subdirectory(${ROOT_DIR}/volk volk EXCLUDE_FROM_ALL)
 
 include(${ROOT_DIR}/LiteMath.cmake)
@@ -100,6 +96,6 @@ add_library(tests_common_cuda STATIC
     ${LiteScene_SOURCES}
     ${LiteImage_SOURCES}
 )
-target_compile_definitions(tests_common_cuda PUBLIC _CRT_SECURE_NO_WARNINGS USE_STB_IMAGE USE_VULKAN USE_VOLK CUDA_MATH)
+target_compile_definitions(tests_common_cuda PUBLIC _CRT_SECURE_NO_WARNINGS USE_STB_IMAGE USE_VULKAN USE_VOLK CUDA_MATH USE_OPTIX)
 target_include_directories(tests_common_cuda PUBLIC ../.. ../../utils ../../vkutils ../../RayTracing ${OptiX_INCLUDE_DIR})
 target_link_libraries(tests_common_cuda PUBLIC LiteMath volk::volk CUDA::cudart CUDA::cuda_driver)

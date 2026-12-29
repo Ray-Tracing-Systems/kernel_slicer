@@ -16,11 +16,54 @@ include(../../LiteMath.cmake)
 # if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
 # set(CMAKE_CUDA_ARCHITECTURES 86)
 # endif()
-if(USE_CUDA)
-    include(${CMAKE_CURRENT_LIST_DIR}/../kslicer_cuda.cmake) # CUDA_MATH and USE_CUDA for all files, nvcc options
-endif()
+# if(USE_CUDA)
+    # include(${CMAKE_CURRENT_LIST_DIR}/../kslicer_cuda.cmake) # CUDA_MATH and USE_CUDA for all files, nvcc options
+# endif()
 
 # find_package(OpenMP REQUIRED)
+
+if (USE_CUDA)
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+
+    execute_process(
+        COMMAND nvidia-smi --query-gpu=compute_cap --format=csv,noheader
+        RESULT_VARIABLE NVIDIA_SMI_RESULT
+        OUTPUT_VARIABLE NVIDIA_SMI_OUTPUT
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+
+    if(NVIDIA_SMI_RESULT EQUAL 0 AND NOT NVIDIA_SMI_OUTPUT STREQUAL "")
+
+        # Convert compute capabilities (e.g. 8.6) to CMake architectures (86).
+        string(REGEX REPLACE "[ \t\r\n]" "" NVIDIA_SMI_OUTPUT "${NVIDIA_SMI_OUTPUT}")
+        string(REGEX REPLACE "\\." "" NVIDIA_SMI_OUTPUT "${NVIDIA_SMI_OUTPUT}")
+        string(REPLACE "\n" ";" NVIDIA_SMI_OUTPUT "${NVIDIA_SMI_OUTPUT}")
+
+        # Remove duplicate architectures (multiple GPUs).
+        list(REMOVE_DUPLICATES NVIDIA_SMI_OUTPUT)
+
+        set(CMAKE_CUDA_ARCHITECTURES "${NVIDIA_SMI_OUTPUT}")
+
+        message(STATUS "Detected CUDA architectures: ${CMAKE_CUDA_ARCHITECTURES}")
+
+    else()
+
+        # Fallback when NVIDIA GPU or nvidia-smi is unavailable.
+        set(CMAKE_CUDA_ARCHITECTURES 75-virtual)
+
+        message(STATUS "No NVIDIA GPU detected. Using CUDA architecture 75-virtual")
+
+    endif()
+
+endif()
+
+find_path(OptiX_INCLUDE_DIR optix.h HINTS ${OptiX_INSTALL_DIR}/include $ENV{OptiX_INSTALL_DIR}/include /opt/optix/include)
+
+enable_language(CUDA)
+find_package(CUDAToolkit REQUIRED)
+set(CMAKE_CUDA_STANDARD 17)
+endif()
 
 add_compile_definitions(
     _CRT_SECURE_NO_WARNINGS
@@ -255,7 +298,7 @@ function(add_kslicer_test exe_name)
         # Image2d.cpp is compiled here with CUDA_MATH, not taken from tests_common: with CUDA_MATH float4 is aligned to 16
         # and the layout of structs like LiteImage::Sampler differs from the one in tests_common (built without CUDA_MATH)
         # target_sources(${exe_name} PRIVATE ../../LiteMath/Image2d.cpp)
-        kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
+        # kslicer_add_cuda(${exe_name} ${class}_generated_cuda)
         # if (TARGET ${exe_name}_optix)
             # target_sources(${exe_name} PRIVATE ../../RayTracing/OptixRT.cpp)
         # endif()
@@ -267,6 +310,26 @@ function(add_kslicer_test exe_name)
 
         # get_target_property(x CUDA::cudart MSVC_RUNTIME_LIBRARY)
         # message(STATUS "x = ${x}")
+        target_sources(${exe_name} PRIVATE ${class}_generated_cuda.cpp)
+        add_library(${exe_name}_cuda STATIC ${class}_generated_cuda.cu kslicer_cuda_rt.cu)
+        target_compile_definitions(${exe_name}_cuda PUBLIC USE_CUDA CUDA_MATH)
+        target_include_directories(${exe_name}_cuda PUBLIC ${OptiX_INCLUDE_DIR})
+        target_link_libraries(${exe_name}_cuda PUBLIC CUDA::cudart CUDA::cuda_driver LiteMath)
+        set_target_properties(${exe_name}_cuda PROPERTIES CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+        target_link_libraries(${exe_name} PRIVATE ${exe_name}_cuda)
+
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${class}_generated_cuda_kernels.h)
+        if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${class}_generated_cuda_optix.cu)
+          add_library(${exe_name}_optix OBJECT ${class}_generated_cuda_optix.cu)
+          set_target_properties(${exe_name}_optix PROPERTIES CUDA_OPTIX_COMPILATION ON)
+          target_include_directories(${exe_name}_optix PRIVATE ${OptiX_INCLUDE_DIR})
+          add_custom_command(TARGET ${exe_name}_cuda POST_BUILD COMMAND 
+            ${CMAKE_COMMAND} -E copy "$<TARGET_OBJECTS:${exe_name}_optix>" "${CMAKE_CURRENT_SOURCE_DIR}/"
+          )
+          target_link_libraries(${exe_name}_optix PUBLIC LiteMath)
+          target_compile_definitions(${exe_name}_optix PUBLIC USE_CUDA CUDA_MATH)
+          target_compile_definitions(${exe_name}_cuda PUBLIC USE_OPTIX)
+        endif()
     endif()
 
     if (USE_CUDA)
