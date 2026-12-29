@@ -292,7 +292,7 @@ function(add_kslicer_test exe_name)
             # unset(${lib}_LIB_DEPENDS CACHE)
         # endif()
     # endforeach()
-    target_link_libraries(${exe_name} PRIVATE tests_common CrossRT tests_common embree3)
+    target_link_libraries(${exe_name} PRIVATE tests_common tests_common embree3)
 
     add_custom_command(
         TARGET ${exe_name}

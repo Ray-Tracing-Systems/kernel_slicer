@@ -3,59 +3,52 @@ cmake_minimum_required(VERSION 3.20)
 project(tests_common)
 
 set(CMAKE_CXX_STANDARD 17)
+set(ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 
-include(../../LiteMath.cmake)
+add_subdirectory(${ROOT_DIR}/volk volk)
 
-add_compile_definitions(
-    _CRT_SECURE_NO_WARNINGS
-    USE_STB_IMAGE
-    USE_VULKAN
-    USE_VOLK
+include(${ROOT_DIR}/LiteMath.cmake)
+set(LiteImage_SOURCES ${LiteMath_DIR}/Image2d.cpp)
+
+set(vkutils_DIR ${ROOT_DIR}/vkutils)
+set(vkutils_SOURCES
+    geom/cmesh.cpp
+    vk_utils.cpp
+    vk_copy.cpp
+    vk_images.cpp
+    vk_buffers.cpp
+    vk_images.cpp
+    vk_context.cpp
+    vk_alloc_simple.cpp
+    vk_pipeline.cpp
+    vk_descriptor_sets.cpp
+    ray_tracing/vk_rt_utils.cpp
+    geom/vk_mesh.cpp
+    external/samplers_vk.cpp
 )
-# add_compile_options(-Wno-attributes)
-# add_compile_options(${OpenMP_CXX_FLAGS})
-add_subdirectory(../../volk volk)
+list(TRANSFORM vkutils_SOURCES PREPEND ${vkutils_DIR}/)
 
-include_directories(
-    .
-    ../..
-    ../../utils
-    # ../../LiteMath
-    # ../../LiteMath/external
-    ../../vkutils
+set(LiteScene_DIR ${ROOT_DIR}/LiteScene)
+set(LiteScene_SOURCES
+    hydraxml.cpp
+    scene_mgr.cpp
+    cmesh4.cpp
+    3rd_party/pugixml.cpp
+    3rd_party/tinyexr/miniz.c
 )
+list(TRANSFORM LiteScene_SOURCES PREPEND ${LiteScene_DIR}/)
 
-link_libraries(volk::volk)
-
-add_subdirectory(../../RayTracing RayTracing)
-
-# target_include_directories(CrossRT SYSTEM PUBLIC ../../LiteMath ../../LiteMath/external)
-    
-# link_libraries(CrossRT)
-
-target_link_libraries(CrossRT PUBLIC LiteMath)
+set(CrossRT_DIR ${ROOT_DIR}/RayTracing)
+add_subdirectory(${CrossRT_DIR} RayTracing EXCLUDE_FROM_ALL)
+get_target_property(CrossRT_SOURCES CrossRT SOURCES)
+list(TRANSFORM CrossRT_SOURCES PREPEND ${CrossRT_DIR}/)
 
 add_library(tests_common STATIC
-    ../../vkutils/geom/cmesh.cpp
-    ../../vkutils/vk_utils.cpp
-    ../../vkutils/vk_copy.cpp
-    ../../vkutils/vk_images.cpp
-    ../../vkutils/vk_buffers.cpp
-    ../../vkutils/vk_images.cpp
-    ../../vkutils/vk_context.cpp
-    ../../vkutils/vk_alloc_simple.cpp
-    ../../vkutils/vk_pipeline.cpp
-    ../../vkutils/vk_descriptor_sets.cpp
-    ../../vkutils/ray_tracing/vk_rt_utils.cpp
-    ../../vkutils/geom/vk_mesh.cpp
-    ../../vkutils/external/samplers_vk.cpp
-
-    ../../LiteScene/hydraxml.cpp
-    ../../LiteScene/scene_mgr.cpp
-    ../../LiteScene/cmesh4.cpp
-    ../../LiteScene/3rd_party/pugixml.cpp
-    ../../LiteScene/3rd_party/tinyexr/miniz.c
-
-    ../../LiteMath/Image2d.cpp
+    ${CrossRT_sources}
+    ${vkutils_SOURCES}
+    ${LiteScene_SOURCES}
+    ${LiteImage_SOURCES}
 )
-target_link_libraries(tests_common PUBLIC CrossRT)
+target_compile_definitions(tests_common PUBLIC _CRT_SECURE_NO_WARNINGS USE_STB_IMAGE USE_VULKAN USE_VOLK)
+target_include_directories(tests_common PUBLIC ../.. ../../utils ../../vkutils ../../RayTracing)
+target_link_libraries(tests_common PUBLIC LiteMath volk::volk)

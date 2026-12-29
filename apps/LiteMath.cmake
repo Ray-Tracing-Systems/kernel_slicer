@@ -1,13 +1,13 @@
 
 find_package(OpenMP REQUIRED)
 
-set(LITEMATH_DIR ${CMAKE_CURRENT_LIST_DIR}/LiteMath)
+set(LiteMath_DIR ${CMAKE_CURRENT_LIST_DIR}/LiteMath)
 add_library(LiteMath INTERFACE)
 
-set(LITEMATH_INCLUDE_DIRS
-    ${LITEMATH_DIR}
-    ${LITEMATH_DIR}/external
-    ${LITEMATH_DIR}/../LiteMathAux
+set(LiteMath_INCLUDE_DIRS
+    ${LiteMath_DIR}
+    ${LiteMath_DIR}/external
+    ${LiteMath_DIR}/../LiteMathAux
 )
 
 target_compile_options(LiteMath INTERFACE $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math>)
@@ -24,7 +24,7 @@ else()
     target_compile_options(LiteMath INTERFACE ${OpenMP_CXX_FLAGS})
 endif()
 
-foreach(i IN LISTS LITEMATH_INCLUDE_DIRS)
+foreach(i IN LISTS LiteMath_INCLUDE_DIRS)
     if(MSVC)
         target_include_directories(LiteMath SYSTEM INTERFACE $<$<COMPILE_LANGUAGE:CXX>:${i}>)
         target_compile_options(LiteMath INTERFACE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/external:I"${i}">)
