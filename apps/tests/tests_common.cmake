@@ -41,10 +41,9 @@ if(USE_CUDA)
         endif()
     endif()
 
-    find_path(OptiX_INCLUDE_DIR optix.h HINTS ${OptiX_INSTALL_DIR}/include $ENV{OptiX_INSTALL_DIR}/include /opt/optix/include)
-
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    set(OptiX_INCLUDE_DIR ../../OptiX/external/OptiX-9.1.0/include)
 endif()
 
 add_compile_definitions(

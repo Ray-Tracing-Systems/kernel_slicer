@@ -6,8 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 
 find_package(CUDAToolkit REQUIRED)
-
-find_path(OptiX_INCLUDE_DIR optix.h HINTS ${OptiX_INSTALL_DIR}/include $ENV{OptiX_INSTALL_DIR}/include /opt/optix/include)
+add_subdirectory(../../OptiX OptiX)
 
 add_subdirectory(${ROOT_DIR}/volk volk EXCLUDE_FROM_ALL)
 
@@ -75,5 +74,5 @@ target_link_libraries(tests_common PUBLIC LiteMath volk::volk)
 add_library(tests_common_cuda STATIC)
 target_sources(tests_common_cuda PRIVATE ${Runtime_SOURCES} ${CrossRT_DIR}/OptixRT.cpp)
 target_compile_definitions(tests_common_cuda PUBLIC ${Runtime_DEFINES} USE_OPTIX)
-target_include_directories(tests_common_cuda PUBLIC ${Runtime_INCLUDE_DIRS} ${OptiX_INCLUDE_DIR})
-target_link_libraries(tests_common_cuda PUBLIC LiteMath volk::volk CUDA::cudart CUDA::cuda_driver)
+target_include_directories(tests_common_cuda PUBLIC ${Runtime_INCLUDE_DIRS})
+target_link_libraries(tests_common_cuda PUBLIC LiteMath volk::volk CUDA::cudart CUDA::cuda_driver OptiX::OptiX)

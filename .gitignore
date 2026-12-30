@@ -179,3 +179,5 @@ apps/**/z_lines*.bmp
 apps/**/kslicer_cuda_rt.h
 apps/**/kslicer_cuda_rt.cu
 apps/**/kslicer_cuda_raster.h
+
+apps/OptiX/external
