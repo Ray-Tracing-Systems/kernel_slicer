@@ -73,6 +73,6 @@ target_link_libraries(tests_common PUBLIC LiteMath volk::volk)
 
 add_library(tests_common_cuda STATIC)
 target_sources(tests_common_cuda PRIVATE ${Runtime_SOURCES} ${CrossRT_DIR}/OptixRT.cpp)
-target_compile_definitions(tests_common_cuda PUBLIC ${Runtime_DEFINES} USE_OPTIX)
+target_compile_definitions(tests_common_cuda PUBLIC ${Runtime_DEFINES} CUDA_MATH USE_OPTIX)
 target_include_directories(tests_common_cuda PUBLIC ${Runtime_INCLUDE_DIRS})
 target_link_libraries(tests_common_cuda PUBLIC LiteMath volk::volk CUDA::cudart CUDA::cuda_driver OptiX::OptiX)
